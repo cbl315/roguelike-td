@@ -1,5 +1,5 @@
 ## lobby.gd — 按需触发的选择器面板（M2 重构：不自动弹，玩家点 HUD 按钮打开）
-## 羁绊选择器（需 build.bond_draw_cost() 金，递增 30→60）/ 装备升级。
+## 羁绊选择器（需 build.bond_draw_cost() 金，递增 30→60；每波超出原价额度的部分每张 +100）/ 装备升级。
 ## （技能选择器已移除：技能不走抽取——体系入口是种子卡。）
 ##
 ## 羁绊候选的三条规则（2026-12-06，见下方 _draw_paid / _locked_offers 注释）：
@@ -74,6 +74,7 @@ func open_bond() -> void:
 	if not build.spend(cost):
 		return   # 金币不足
 	build.bonds_drawn += 1   # 递增下一次抽羁绊成本
+	build.wave_bonds_drawn += 1   # 本波已拿的张数 +1（超出原价额度后每张加价；退款时回退）
 	build.last_bond_draw_paid = cost   # 没拿卡就关面板时按实付原额退款
 	_draw_paid = true
 	_current_tab = "bond"

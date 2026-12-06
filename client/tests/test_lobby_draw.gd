@@ -3,6 +3,7 @@
 ##   ① 候选只能由付费抽卡产生，只有已付费的候选才能拿 / 刷新；
 ##   ② 没拿卡就关面板 = 退全款；
 ##   ③ 退款时候选锁定到下一波开始——再抽卡是同样的候选，免费刷新次数不重置。
+## 每波节流（2026-12-06，测试 15–16）：每波前 6 张原价，之后每张 +100，下一波重置；额度 w18 起每波 +1。
 ## 背景（MCP 实测）：免费打开装备页再按 Tab 切到羁绊页，会不付钱刷出 3 张候选，每按一次 Tab 刷一轮，
 ## 点选直接白拿；池满取消退款后可以 0 成本无限重抽；「稍后再选 / ESC」白扣抽卡钱；
 ## 连续点取消会把抽卡计数刷回去。里程碑词条三选一期间按 ESC 会把词条丢掉。
@@ -366,6 +367,51 @@ func _run() -> void:
 	_check(not seed_realm0.is_empty() and seen_path and not seed_again,
 		"20 次抽卡：%s 第 1 境的羁绊出现，已选的种子卡不再出现" % seed_path,
 		"种子之后抽卡不对（体系卡 %s，种子重现 %s）" % [seen_path, seed_again])
+	lb.close()
+
+	# ── 测试 15：每波节流——每波前 6 张原价，第 7 张起每张 +100；下一波重新计（2026-12-06 后半局购买决策）──
+	# 此前会玩的 w15–17 就买完全部内容，之后十几波大厅空转。额度 w18 起每波 +1（GDD §14.8）。
+	print("\n[测试15] 每波超出原价额度后加价，下一波重置")
+	var b3 := BuildState.new()
+	b3.setup(pools, RandomNumberGenerator.new())
+	lb.set_build_ref(b3, pools)
+	b3.add_gold(3000.0)
+	var paid: Array = []
+	for _i in range(8):
+		lb.open_bond()
+		paid.append(b3.last_bond_draw_paid)
+		lb._on_pick(0)   # 拿一张卡 = 这次抽卡消费完毕
+	_check(paid[3] == 60.0 and paid[5] == 60.0 and paid[6] == 160.0 and paid[7] == 260.0
+			and b3.wave_bonds_drawn == 8 and b3.bonds_drawn == 8,
+		"同一波连拿 8 张的实付 %s：前 6 张原价，第 7、8 张 160 / 260" % str(paid),
+		"每波加价不对（实付 %s，本波 %d 张，本局 %d 张）" % [str(paid), b3.wave_bonds_drawn, b3.bonds_drawn])
+	b3.begin_draw_cycle(2)    # 波次结算进大厅：开新一轮
+	var reset_ok: bool = b3.wave_bonds_drawn == 0 and is_equal_approx(b3.bond_draw_cost(), 60.0)
+	b3.begin_draw_cycle(24)   # w24 的原价额度 = 6 + (24 − 18)
+	var allowance_ok: bool = b3.bond_wave_allowance() == 12
+	b3.wave_bonds_drawn = 11          # 已拿 11 张 → 下一张是第 12 张
+	var over_ok: bool = is_equal_approx(b3.bond_draw_cost(), 60.0)
+	b3.wave_bonds_drawn = 12          # 第 13 张
+	over_ok = over_ok and is_equal_approx(b3.bond_draw_cost(), 160.0)
+	_check(reset_ok and allowance_ok and over_ok,
+		"下一轮张数清零、回到原价 60；w24 额度 12：第 12 张仍 60，第 13 张 160",
+		"额度重置 / 增长不对（重置 %s，w24 额度 %d，额度内 %s）" % [reset_ok, b3.bond_wave_allowance(), over_ok])
+
+	# ── 测试 16：没拿卡就关面板 = 退款，不占本轮额度；词条的增减 / 倍率照常叠在加价之后的总价上 ──
+	print("\n[测试16] 退款不占额度；词条照常叠加")
+	b3.wave_bonds_drawn = 12          # 第 13 张刚付了 160，还没拿卡
+	b3.bonds_drawn = 20
+	b3.last_bond_draw_paid = 160.0
+	var g16: float = b3.gold
+	b3.refund_bond_draw()
+	var refund_ok: bool = b3.wave_bonds_drawn == 11 and b3.bonds_drawn == 19 \
+			and is_equal_approx(b3.gold, g16 + 160.0) and is_equal_approx(b3.bond_draw_cost(), 60.0)
+	b3.wave_bonds_drawn = 12
+	b3.accumulated_effects.append({"bond_draw_cost_delta": -5.0, "draw_cost_mult": -0.2})
+	var affix_ok: bool = is_equal_approx(b3.bond_draw_cost(), 124.0)   # (160 − 5) × 0.8
+	_check(refund_ok and affix_ok,
+		"退款：本波 12 → 11 张、原额退回、下一张回到 60；带 −5 / ×0.8 词条时第 13 张 124",
+		"退款或词条叠加不对（退款 %s，含词条 %.1f）" % [refund_ok, b3.bond_draw_cost()])
 	lb.close()
 
 	lb.queue_free()

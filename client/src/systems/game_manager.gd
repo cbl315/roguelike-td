@@ -342,12 +342,15 @@ func _on_wave_finished(cleared: bool = true) -> void:
 	var bonus: float = (30.0 + 5.0 * current_wave) * share + time_bonus
 	_stats_gold_earned += bonus
 	_build.earn(bonus)   # 清波奖励是收入：吃金币乘区 + 双倍金币
+	# 进大厅 = 开新一轮抽卡额度：接下来买的卡属于下一波，本波的原价张数重新计（见 BuildState.begin_draw_cycle）
+	_build.begin_draw_cycle(current_wave + 1)
 	if not cleared and _hud:
 		_hud.show_toast("⏰ 时间到 · 场上还有 %d 只 · 清波奖励 ×%.0f%%" % [leftovers, share * 100.0],
 			Color(1.0, 0.6, 0.35), 3.5)
 	_refresh_boss_forecast()   # 波间：更新下一个 Boss 预告（换/删道具入口）
 	EventBus.gold_changed.emit(_build.gold)
 	if _hud: _hud.update_gold(_build.gold)
+	if _hud: _hud.update_bond_cost(_build.bond_draw_cost())   # 新一轮的原价额度：按钮价格回到原价
 	_break_timer = wave_break
 
 

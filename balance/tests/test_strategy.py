@@ -107,6 +107,34 @@ def test_draw_cost_is_run_cumulative_and_capped():
     assert current_bond_draw_cost(state, econ) <= 60.0
 
 
+def test_draw_cost_overage_counts_only_cards_kept_this_wave():
+    """每波超出原价额度的部分每张 +100；下一波重新计。"""
+    econ, state, pools, strat = _ctx(seed=8, gold=5000.0)
+    state.path_realm = {"zhutian": 0}
+    strat.starting_path = "zhutian"
+    state.begin_wave()
+    acts = strat.spend_lobby(state, pools, econ, wave=10)   # DPS 不安全 → 钱都去抽羁绊；本波原价额度 6
+    paid = [a.cost for a in acts if a.type == ActionType.DRAW_BOND]
+    assert len(paid) >= 9
+    assert paid[5] == 60.0                      # 本波第 6 张：原价（已封顶）
+    assert paid[6:9] == [160.0, 260.0, 360.0]   # 第 7 张起每张 +100
+    assert state.wave_bonds_drawn == len(paid)
+    state.begin_wave()                          # 下一波：本波张数清零，只剩整局累计的原价
+    assert state.wave_bonds_drawn == 0 and current_bond_draw_cost(state, econ) == 60.0
+
+
+def test_refunded_draw_does_not_use_up_the_wave_allowance():
+    """没拿卡就关面板 = 原额退款，本局计数与本波张数一起回退（客户端 lobby.close → refund_bond_draw）。"""
+    econ, state, _, _ = _ctx(gold=100.0)
+    state.begin_wave()
+    state.spend(30.0)
+    state.mark_bond_draw(30.0)
+    assert (state.bonds_drawn, state.wave_bonds_drawn, state.gold) == (1, 1, 70.0)
+    state.refund_bond_draw()
+    assert (state.bonds_drawn, state.wave_bonds_drawn, state.gold) == (0, 0, 100.0)
+    assert current_bond_draw_cost(state, econ) == 30.0
+
+
 def test_free_reroll_cap():
     """每次付费抽卡 1 次免费刷新；「三思后行」+1；封印之手 −1 可抵到 0。"""
     econ, state, _, _ = _ctx()

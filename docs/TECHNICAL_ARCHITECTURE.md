@@ -262,7 +262,7 @@ res://
 | Core | `wave_curves.gd` | 读 waves.json，算 hp/count/duration（每波 ×1.11；w17–20 逐波放大；w21–30 逐波表 `late.growth_table`，与 Python `curves.py` 同式） |
 | Systems | `game_manager.gd` | 波次状态机（WAVE_IN_PROGRESS→WAVE_CLEARED→WON/LOST），连接 spawner/hero/hud/lobby；传 room_rect；另管大招充能 / 释放、Boss Debuff 挂接、联动横幅 |
 | Systems | `wave_spawner.gd` | Timer 节点驱动刷怪；房间边缘随机出生（离英雄≥300px）；setup(hero, room_rect)；Boss 召唤物登记、外部击杀登记（`on_external_died`）、超时按已击杀血量比例折算清波奖励（`wave_killed_ratio`） |
-| Systems | `build_state.gd` | 已解锁体系（抽到种子）、羁绊池（容量 10，「断舍离」可压到 8 并强制丢弃）、境界与吞噬、装备等级 / 守卫 / 里程碑词条、累积 effect；bond_draw_cost()=min(60, 30+10n)；assemble_stats() / assemble_pet_stats()→CombatStats（联动在这里生效） |
+| Systems | `build_state.gd` | 已解锁体系（抽到种子）、羁绊池（容量 10，「断舍离」可压到 8 并强制丢弃）、境界与吞噬、装备等级 / 守卫 / 里程碑词条、累积 effect；bond_draw_cost()=min(60, 30+10n) + 100×max(0, 本波第几张 − 原价额度)（额度 6，w18 起每波 +1；`begin_draw_cycle` 每次波次结算开新一轮，退款回退计数）；assemble_stats() / assemble_pet_stats()→CombatStats（联动在这里生效） |
 | Systems | `event_bus.gd` | autoload 全局信号总线（enemy_killed/reached_core/gold_changed/...） |
 | Systems | `target_priority.gd` | 目标选择（最近/最远/最高血/最低血） |
 | Scenes | `hero.gd` | 英雄=核心：max_hp/take_damage、WASD/方向键移动（320px/s）、450px 圆形攻击范围自动开火、HP 环显示、点击切换目标优先级、房间边界约束 |
@@ -474,7 +474,7 @@ class_name SynergyEngine
 
 ### 9.1 测试基建
 
-- **Python**：207 用例（`cd balance && uv run pytest`；曲线锚点 / 经济 / 联动 / 策略 / 波内模拟 / 胜率复现 / 效果键守卫）
+- **Python**：211 用例（`cd balance && uv run pytest`；曲线锚点 / 经济 / 联动 / 策略 / 波内模拟 / 胜率复现 / 效果键守卫）
 - **Godot headless**：17 套 `-s` 脚本测试，`tools/run_headless_tests.sh` 一键跑（合计 18 项：第 1 项是整工程 headless 启动 20 帧抓解析错误）
   —— `BuildState` 已解耦 `EventBus` autoload（改自有 signal `realm_devoured`，game_manager 桥接），headless 可测
 - **交互回归**：`tools/gmcp/regression.py`（种子→吞噬→Boss→换删道具→大招，10/10）

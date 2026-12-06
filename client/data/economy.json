@@ -14,6 +14,9 @@
     "draw_bond": 30,
     "bond_draw_increment": 10,
     "bond_draw_cap": 60,
+    "bond_wave_allowance": 6,
+    "bond_wave_overage": 100,
+    "bond_wave_allowance_growth_from": 18,
     "equipment_upgrade_base": 20,
     "equipment_upgrade_per_level": 8,
     "devour": 0

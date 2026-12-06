@@ -4,7 +4,8 @@ Strategy.spend_lobby(state, pools, econ, wave, wave_params, reroll_delta) -> lis
   在一波开始前的大厅里按客户端规则花钱，返回操作记录。
 
 客户端大厅规则（lobby.gd / build_state.gd）：
-  - 点"羁绊"：付 bond_draw_cost（30 + 10×本局已抽，封顶 60；词条增减），本次已抽 +1，出 3 张候选；
+  - 点"羁绊"：付 bond_draw_cost（30 + 10×本局已抽，封顶 60；每波前若干张按这个价，超出后每张加价、
+    下一波重置，额度从 w18 起每波 +1；词条增减），本次已抽 +1，出 3 张候选；
     之后 3 选 1 与刷新都免费（每次抽卡 1 次免费刷新，词条「三思后行」+1，封印之手 −1）。
   - 池未满：选卡入池；池满：替换模式——选一张丢弃来换，或取消并原额退款（已抽次数回退）。
   - 没拿卡就关面板（稍后再选 / ESC / 池满取消）= 退全款，候选锁定到下一波开始。
@@ -114,8 +115,10 @@ def add_gold(state, amount: float, econ: EconomyParams | None = None) -> float:
 
 
 def bond_draw_cost_with_affixes(times_drawn: int, econ: EconomyParams, state) -> float:
-    """抽羁绊成本：基础曲线 → + 词条固定增减 → × 词条倍率，下限 1（客户端 BuildState.bond_draw_cost 同式）。"""
-    cost = bond_draw_cost(times_drawn, econ) + effect_sum(state, "bond_draw_cost_delta")
+    """抽羁绊成本：基础曲线（含本波超出原价额度的加价）→ + 词条固定增减 → × 词条倍率，
+    下限 1（客户端 BuildState.bond_draw_cost 同式）。"""
+    cost = bond_draw_cost(times_drawn, econ, wave=state.wave,
+                          wave_draws=state.wave_bonds_drawn) + effect_sum(state, "bond_draw_cost_delta")
     cost *= 1.0 + effect_sum(state, "draw_cost_mult")
     return max(1.0, cost)
 
@@ -348,6 +351,7 @@ class SimpleStrategy(Strategy):
         self._state = state
         self._lobby_gold = state.gold
         self._reroll_delta = reroll_delta
+        state.wave = wave   # 本波原价额度按这个波次算（每波的张数在 PlayerState.begin_wave 清零）
         actions: list[Action] = []
 
         def do(action: Action) -> None:
@@ -392,8 +396,7 @@ class SimpleStrategy(Strategy):
         cost = current_bond_draw_cost(state, econ)
         if not state.spend(cost):
             return
-        state.bonds_drawn += 1
-        state.last_bond_draw_paid = cost
+        state.mark_bond_draw(cost)
         rerolls_left = reroll_cap_of(state, econ, self._reroll_delta) if self.uses_reroll() else 0
         seed = self.pick_seed(offers, pools)
         while seed is None and rerolls_left > 0:
@@ -402,8 +405,7 @@ class SimpleStrategy(Strategy):
             do(Action(ActionType.BOND_REROLL, detail="免费刷新（找种子）"))
             seed = self.pick_seed(offers, pools)
         if seed is None:
-            state.bonds_drawn -= 1
-            state.add_gold(cost)
+            state.refund_bond_draw()
             do(Action(ActionType.REFUND_DRAW, cost=cost, detail="没抽到种子 → 关面板退款"))
             return
         do(Action(ActionType.DRAW_BOND, cost=cost, detail=seed.name))
@@ -500,8 +502,7 @@ class SimpleStrategy(Strategy):
         cost = current_bond_draw_cost(state, econ)
         if not state.spend(cost):
             return False
-        state.bonds_drawn += 1
-        state.last_bond_draw_paid = cost
+        state.mark_bond_draw(cost)
         rerolls_left = reroll_cap_of(state, econ, self._reroll_delta) if self.uses_reroll() else 0
 
         offers = self._offers(state, pools, needed)
@@ -519,8 +520,7 @@ class SimpleStrategy(Strategy):
         # 种子和补票卡不占池位：池满时拿到它们不需要替换
         slot_free = any(self._no_slot(o, state, pools) for o in wanted)
         if not wanted or (state.bond_pool_full and not slot_free and not self.good_enough(score, True)):
-            state.bonds_drawn -= 1
-            state.add_gold(cost)
+            state.refund_bond_draw()
             do(Action(ActionType.REFUND_DRAW, cost=cost,
                       detail="池满且无更优卡 → 关面板退款" if wanted else "没有想要的卡 → 关面板退款"))
             return False

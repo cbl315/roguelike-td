@@ -47,6 +47,8 @@ class PlayerState:
     equip_guard_cleared: int = 0   # 装备里程碑守卫已通过级（5/10/15/20）
     bond_pool_capacity: int = 10
     bonds_drawn: int = 0                   # 本局已抽羁绊次数（递增成本，整局累计不清零）
+    wave: int = 0                          # 当前波次（大厅对应的那一波；strategy.spend_lobby 开头写入）
+    wave_bonds_drawn: int = 0              # 本波已拿卡的抽卡次数（每波原价额度用；每波清零）
     last_bond_draw_paid: float = 0.0       # 最近一次抽卡的实付金额（取消替换时原额退款）
     # 已吞噬池（套系 id）—— 旧字段，保留兼容
     devoured_sets: list[str] = field(default_factory=list)
@@ -66,8 +68,21 @@ class PlayerState:
         return len(self.bond_pool) >= self.bond_pool_capacity
 
     def begin_wave(self) -> None:
-        """每波开始：开新的操作组。"""
+        """每波开始：开新的操作组；本波的抽卡原价额度重新计。"""
         self.history.append([])
+        self.wave_bonds_drawn = 0
+
+    def mark_bond_draw(self, cost: float) -> None:
+        """付费抽卡（客户端 lobby.open_bond）：本局计数 +1、本波计数 +1、记实付。"""
+        self.bonds_drawn += 1
+        self.wave_bonds_drawn += 1
+        self.last_bond_draw_paid = cost
+
+    def refund_bond_draw(self) -> None:
+        """没拿卡就关面板（客户端 lobby.close → BuildState.refund_bond_draw）：原额退款，两个计数回退。"""
+        self.bonds_drawn -= 1
+        self.wave_bonds_drawn -= 1
+        self.add_gold(self.last_bond_draw_paid)
 
     def add_gold(self, amount: float) -> None:
         self.gold += amount

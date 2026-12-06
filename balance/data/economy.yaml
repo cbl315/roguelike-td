@@ -3,7 +3,8 @@
 # 客户端对应实现：
 #   enemy.gd（击杀奖励 2.5/4/8，分裂 mini 一半，Boss 召唤物 3）
 #   game_manager.gd（清波奖励 30 + 5×波次，提前清完剩余时间每秒 2 金；每秒金币走 earn）
-#   build_state.gd（收入 ×金币乘区 ×(1+双倍概率) 再 ×1.03；抽卡 30+10×本局已抽 封顶 60；装备 20+8×等级）
+#   build_state.gd（收入 ×金币乘区 ×(1+双倍概率) 再 ×1.03；抽卡 30+10×本局已抽 封顶 60，
+#                  每波前 6 张原价、超出每张 +100、额度 w18 起每波 +1；装备 20+8×等级）
 #   lobby.gd（每次付费抽卡 1 次免费刷新；池满可替换，取消原额退款）
 #
 # 收入（击杀/清波/被动/一次性金币）全部走"收入结算"：
@@ -33,6 +34,14 @@ costs:
   draw_bond: 30              # 抽羁绊：30 + 10×本局已抽次数，封顶 60
   bond_draw_increment: 10    # 整局累计（不清零）
   bond_draw_cap: 60
+  # 每波节流（2026-12-06，后半局购买决策）：每波前 bond_wave_allowance 张按上面的价，超出后每张
+  # + bond_wave_overage，下一波重置；从第 bond_wave_allowance_growth_from 波起，每波的原价额度 +1。
+  # 目的：会玩的 w15–17 就买完全部内容，之后十几波大厅空转。按「本波已拿卡数」涨价，节流的只是开局
+  # 就滚起来的快购买；启动慢的玩家（新手的爆发购买在 w16–24）后期每波能原价买的更多，有追上来的通道。
+  # 额度必须随波次增长——固定额度的版本新手通关掉到 5–20%。校准见 docs/GAME_DESIGN.md §14.8。
+  bond_wave_allowance: 6
+  bond_wave_overage: 100
+  bond_wave_allowance_growth_from: 18
   equipment_upgrade_base: 20 # 装备升级：cost = 20 + 8×当前等级（每级给 +1 金/秒 或 +0.5/击杀）
   equipment_upgrade_per_level: 8
   devour: 0                  # 吞噬自动触发且免费

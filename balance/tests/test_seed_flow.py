@@ -172,3 +172,16 @@ def test_client_and_simulator_share_the_realm_rule():
     src = (CLIENT_ROOT / "src/core/rogue_pools.gd").read_text(encoding="utf-8")
     assert "const REALM_REQUIRED := %d" % REALM_REQUIRED in src
     assert (CLIENT_ROOT / "tests/test_seed_flow.gd").exists()
+
+
+def test_client_draw_cost_constants_match_economy_yaml():
+    """抽卡成本的常量：客户端 build_state.gd = economy.yaml（客户端不读 economy.json 的 costs，常量写死在源码里）。"""
+    src = (CLIENT_ROOT / "src/systems/build_state.gd").read_text(encoding="utf-8")
+    e = load_economy_params()
+    assert "const BOND_DRAW_BASE := %.1f" % e.draw_bond in src
+    assert "const BOND_DRAW_INC := %.1f" % e.bond_draw_increment in src
+    assert "const BOND_DRAW_CAP := %.1f" % e.bond_draw_cap in src
+    assert "const BOND_WAVE_ALLOWANCE := %d" % e.bond_wave_allowance in src
+    assert "const BOND_WAVE_OVERAGE := %.1f" % e.bond_wave_overage in src
+    assert "const BOND_ALLOWANCE_GROWTH_FROM := %d" % e.bond_wave_allowance_growth_from in src
+    assert (CLIENT_ROOT / "tests/test_lobby_draw.gd").read_text(encoding="utf-8").count("[测试15]") == 1   # 每波节流的客户端用例

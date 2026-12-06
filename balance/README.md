@@ -36,7 +36,7 @@ uv run python validate.py --site      # 同上 + 生成 site/ 静态站点
 # 一键：跑全部单测 + 打印 30 波曲线表 + 第 15 波走查
 python validate.py
 
-# 仅跑测试（207 用例）
+# 仅跑测试（211 用例）
 uv run pytest -q
 ```
 
@@ -66,7 +66,7 @@ balance/
   export_json.py       yaml → client/data/*.json（改了数据必跑）
   validate.py          一键验证；run_report.py / diag_paths.py / scan_params.py 见上
   reports/             曲线表 / build 走查输出
-  tests/               单测（207；含 GDD §8 走查基线、两端效果键对照）
+  tests/               单测（211；含 GDD §8 走查基线、两端效果键对照）
 ```
 
 ## 修改流程

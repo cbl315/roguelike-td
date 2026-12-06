@@ -4,8 +4,9 @@
   - 收入全部走"收入结算"（strategy.earn）：× 金币乘区 × (1 + 双倍金币概率) × econ_mult；花费不乘。
   - 击杀奖励按怪物类型：普通 2 / 精英波整波精英 4 / Boss 8；分裂 mini、Boss 召唤物有额外击杀。
   - 清波奖励 30 + 5×波次（计时器归零也发）；提前清完再加 ceil(剩余秒)×2。
-  - 抽羁绊 30 + 10×本局已抽（整局累计），封顶 60；装备升级 20 + 8×等级；吞噬免费；
-    每次付费抽卡 reroll_cap_per_draw 次免费刷新。
+  - 抽羁绊 30 + 10×本局已抽（整局累计），封顶 60；每波前 bond_wave_allowance 张按这个价，
+    超出后每张 + bond_wave_overage（下一波重置；该额度从 bond_wave_allowance_growth_from 波起每波 +1）；
+    装备升级 20 + 8×等级；吞噬免费；每次付费抽卡 reroll_cap_per_draw 次免费刷新。
 
 纯逻辑、可单测。
 """
@@ -38,6 +39,9 @@ class EconomyParams:
     draw_bond: float
     bond_draw_increment: float
     bond_draw_cap: float                # 抽取成本上限
+    bond_wave_allowance: int            # 每波按原价的抽卡次数
+    bond_wave_overage: float            # 超出原价额度后，每张加价
+    bond_wave_allowance_growth_from: int  # 从这一波起，每波的原价额度 +1
     equipment_upgrade_base: float
     equipment_upgrade_per_level: float
     devour: float                       # 吞噬消耗（客户端免费）
@@ -140,9 +144,18 @@ def wave_income(wave: int, econ: EconomyParams | None = None, p: WaveParams | No
 
 # ── 支出成本 ──
 
-def bond_draw_cost(times_drawn: int, econ: EconomyParams) -> float:
-    """抽羁绊成本：base + increment×本局已抽次数，封顶 cap（整局累计，不清零）。"""
-    return min(econ.draw_bond + econ.bond_draw_increment * times_drawn, econ.bond_draw_cap)
+def bond_wave_allowance(wave: int, econ: EconomyParams) -> int:
+    """这一波按原价卖的抽卡次数：allowance，从 growth_from 波起每波 +1。
+    涨价只节流开局就滚起来的快购买；启动慢的玩家到后期每波能原价买的更多，有追上来的通道。"""
+    return econ.bond_wave_allowance + max(0, wave - econ.bond_wave_allowance_growth_from)
+
+
+def bond_draw_cost(times_drawn: int, econ: EconomyParams, wave: int = 1, wave_draws: int = 0) -> float:
+    """抽羁绊成本：base + increment×本局已抽次数，封顶 cap（整局累计，不清零）；
+    再加 overage × max(0, 这是本波第几张 − 本波原价额度)。wave_draws = 本波已拿卡的张数（退款回退），
+    所以「前 6 张原价」= 第 7 张起加价。"""
+    base = min(econ.draw_bond + econ.bond_draw_increment * times_drawn, econ.bond_draw_cap)
+    return base + econ.bond_wave_overage * max(0, wave_draws + 1 - bond_wave_allowance(wave, econ))
 
 
 def equip_upgrade_cost(current_level: int, econ: EconomyParams) -> float:

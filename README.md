@@ -7,8 +7,9 @@ Python 数值模拟双端同步（同一套数据 SSOT）。
 ## 当前状态（2026-12）
 
 - **核心玩法全闭环**：开局无体系、抽卡抽到种子才解锁体系→ 羁绊三选一（付费抽卡，每次送 1 次免费刷新）→ 升装备 / 里程碑词条（装备守关者考核）→ Boss Debuff 应对（换/删）→ 手动大招
-- **数值**：贪心 42% / 新手 29%（蒙特卡洛，标准种子 400 局 × 2 画像）。满配构筑几乎同档，通关率对终局阈值是台阶——贪心 50-55% 的目标带目前没有稳健落点，原因与下一步见 GDD §14.7
-- **测试**：Python 207 用例 + Godot headless 17 套（`tools/run_headless_tests.sh`，含整工程启动检查），全绿；两端各有一份效果键守卫互相对照
+- **数值**：贪心 42% / 新手 29%（蒙特卡洛，标准种子 400 局 × 2 画像）。抽卡每波节流之后会玩的也要到 w24 才买完全部内容（GDD §14.8）；满配构筑仍几乎同档，通关率对终局阈值是台阶——
+  贪心 50-55% 的目标带目前没有稳健落点，原因见 GDD §14.7
+- **测试**：Python 211 用例 + Godot headless 17 套（`tools/run_headless_tests.sh`，含整工程启动检查），全绿；两端各有一份效果键守卫互相对照
 - 已完成 Web 导出 + 虚拟摇杆；iOS/Android 打包与服务端在 TODO
 - **已知待决**：四个起点的强度差很大（新手：斗破 74.5% / 宠魅 13.2%）；大招依赖度高于验收口径——见 [TODO](docs/TODO.md)
 
@@ -33,7 +34,7 @@ tools/run_headless_tests.sh
 
 # 数值端：
 cd balance
-uv run pytest -q                    # 全部单测（207）
+uv run pytest -q                    # 全部单测（211）
 uv run python validate.py           # 全部单测 + 30 波曲线表 + build 走查
 uv run python run_report.py -n 1000 # 蒙特卡洛胜率报告
 uv run python diag_paths.py -n 300  # 分体系胜率诊断

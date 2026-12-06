@@ -8,6 +8,7 @@ from __future__ import annotations
 from td_balance import curves
 from td_balance.economy import (
     bond_draw_cost,
+    bond_wave_allowance,
     equip_upgrade_cost,
     load_economy_params,
     reroll_cap,
@@ -31,6 +32,9 @@ def test_load_params_mirror_client():
     assert e.econ_mult == 1.03            # 所有到账金币 ×1.03
     assert e.draw_bond == 30              # 30 + 10×本局已抽，封顶 60
     assert e.bond_draw_cap == 60
+    assert e.bond_wave_allowance == 6      # 每波前 6 张按原价（2026-12-06 后半局购买决策）
+    assert e.bond_wave_overage == 100      # 超出后每张 +100
+    assert e.bond_wave_allowance_growth_from == 18   # w18 起每波原价额度 +1
     assert e.equipment_upgrade_base == 20  # 装备升级 20 + 8×等级
     assert e.equipment_upgrade_per_level == 8
     assert e.devour == 0                  # 吞噬免费
@@ -103,6 +107,20 @@ def test_bond_draw_cost_runs_cumulative_with_cap():
     assert bond_draw_cost(0, e) == 30
     assert bond_draw_cost(3, e) == 60   # 30+10×3=60，恰好封顶
     assert bond_draw_cost(100, e) == 60
+
+
+def test_bond_draw_cost_overage_is_per_wave():
+    """每波前 N 张按原价（N = 6，w18 起每波 +1），第 N+1 张起每张 +100；整局累计的那部分照常封顶 60。"""
+    e = load_economy_params()
+    assert bond_wave_allowance(1, e) == 6 and bond_wave_allowance(18, e) == 6
+    assert bond_wave_allowance(19, e) == 7 and bond_wave_allowance(30, e) == 18
+    # wave_draws = 本波已拿的张数，定价的是下一张
+    assert [bond_draw_cost(100, e, wave=10, wave_draws=k) for k in (0, 4, 5)] == [60, 60, 60]   # 第 1–6 张不加价
+    assert [bond_draw_cost(100, e, wave=10, wave_draws=k) for k in (6, 7, 8)] == [160, 260, 360]  # 第 7 张起
+    assert bond_draw_cost(0, e, wave=10, wave_draws=6) == 130    # 加价叠在还没封顶的原价上
+    assert bond_draw_cost(100, e, wave=24, wave_draws=11) == 60  # w24 的额度是 6 + 6：第 12 张仍原价
+    assert bond_draw_cost(100, e, wave=24, wave_draws=12) == 160
+    assert bond_draw_cost(100, e) == 60                          # 不给波次 / 本波张数 = 只有原价曲线
 
 
 def test_equip_upgrade_cost_formula():

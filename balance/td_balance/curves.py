@@ -32,20 +32,20 @@ class WaveParams:
     boss_share: float = 0.4          # Boss 占总血量比例（UI 用，不影响 required_dps）
     elite_every_n: int = 5
     main_quest_waves: int = 30
-    # 后段（2026-12-06 重做后 10 波）：玩家 w10–16 滚雪球、约 w15–17 买完全部内容，纯指数曲线
-    # 在 w15 之后形同虚设。late_from_wave 之后每波系数再乘 late_accel^(波次 − late_from_wave)
-    # （逐波放大）；到 late_peak_wave 为止，之后的波次改查逐波表 late_growth_table（相邻两波的单怪
-    # 血量系数，必须覆盖 peak+1..主线波数）——满配战力几乎同档，尾段难度要能逐波手调。
+    # 后段（2026-12-06 重做后 10 波）：玩家 w10 起滚雪球，纯指数曲线在 w15 之后形同虚设。
+    # late_from_wave 之后每波系数再乘 late_accel^(波次 − late_from_wave)（逐波放大）；到 late_peak_wave
+    # 为止，之后的波次改查逐波表 late_growth_table（相邻两波的单怪血量系数，必须覆盖 peak+1..主线波数）
+    # ——满配战力几乎同档，尾段难度要能逐波手调。
     # 表里缺的波按 growth 兜底；late_from_wave 大于总波数 = 关闭。
     late_from_wave: int = 16
-    late_accel: float = 1.44
+    late_accel: float = 1.3     # 2026-12-06 五：1.44 → 1.3（抽卡每波节流后慢构筑的战力到位更晚，GDD §14.8）
     late_peak_wave: int = 20
-    # 第 21–30 波逐波系数（与 data/waves.yaml 对齐，2026-12-06 重做后 10 波）
+    # 第 21–30 波逐波系数（与 data/waves.yaml 对齐，2026-12-06 五：w21–23 缓冲、w24–27 爬坡、w28 最后一步）
     late_growth_table: dict[int, float] = field(default_factory=lambda: dict(_LATE_GROWTH_TABLE))
 
 
-_LATE_GROWTH_TABLE = {21: 37.17, 22: 25.47, 23: 25.14, 24: 24.36, 25: 22.21,
-                      26: 1.573, 27: 1.306, 28: 1.295, 29: 1.252, 30: 1.303}
+_LATE_GROWTH_TABLE = {21: 4.594, 22: 4.4857, 23: 4.9848, 24: 8.6616, 25: 14.6406,
+                      26: 24.9574, 27: 26.6231, 28: 11.0069, 29: 1.252, 30: 1.303}
 
 
 # ── 单项曲线 ──

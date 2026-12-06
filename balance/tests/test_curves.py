@@ -6,9 +6,9 @@
   wave 5  hp≈151.8,     count=16   (round(15.5)=16)
   wave 10 hp≈255.8,     count=23
   wave 16 hp≈478.5      count=30   前 16 波纯指数，不变
-  wave 20 hp≈2.78e4     超指数段：w17 起每波系数 ×1.11×1.44^(w-16)
-  wave 26 hp≈6.97e11    峰点（最后一步 ×42.6）
-  wave 30 hp≈1.65e12    尾段 w27–30 每波 ×1.24
+  wave 20 hp≈1.00e4    超指数段：w17 起每波系数 ×1.11×1.3^(w-16)
+  wave 26 hp≈3.26e9     逐波表爬坡段（w24–27 每波 ×8.7–26.6）
+  wave 30 hp≈1.56e12    w28 最后一步 ×11，w29–30 ×1.25–1.3（2026-12-06 五，抽卡每波节流后重排）
 """
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ def test_default_params_from_yaml():
     assert p.boss_every_n == 10
     assert p.boss_share == 0.4
     # 后段（2026-12-06 重做后 10 波）：w17–20 逐波放大到第 20 波，w21–30 逐波表，必须覆盖到主线最后一波
-    assert (p.late_from_wave, p.late_accel, p.late_peak_wave) == (16, 1.44, 20)
+    assert (p.late_from_wave, p.late_accel, p.late_peak_wave) == (16, 1.3, 20)   # 2026-12-06 五：accel 1.44 → 1.3
     assert sorted(p.late_growth_table) == list(range(p.late_peak_wave + 1, p.main_quest_waves + 1))
     assert p == curves.WaveParams()      # dataclass 默认值与 yaml 同步
 
@@ -40,9 +40,9 @@ def test_enemy_hp_curve():
     assert math.isclose(curves.enemy_hp(10, p), 255.8, rel_tol=0.01)
     assert math.isclose(curves.enemy_hp(15, p), 431.0, rel_tol=0.01)
     assert math.isclose(curves.enemy_hp(16, p), 478.5, rel_tol=0.01)
-    assert math.isclose(curves.enemy_hp(20, p), 2.78459e4, rel_tol=0.001)
-    assert math.isclose(curves.enemy_hp(26, p), 5.64031e11, rel_tol=0.001)
-    assert math.isclose(curves.enemy_hp(30, p), 1.55620e12, rel_tol=0.001)   # 后 10 波逐波表（2026-12-06）
+    assert math.isclose(curves.enemy_hp(20, p), 1.00131e4, rel_tol=0.001)
+    assert math.isclose(curves.enemy_hp(26, p), 3.25533e9, rel_tol=0.001)
+    assert math.isclose(curves.enemy_hp(30, p), 1.55621e12, rel_tol=0.001)   # 后 10 波逐波表（2026-12-06 五）
 
 
 # ── 后段：逐波放大（2026-12-04）+ 逐波表（2026-12-06）──
@@ -64,7 +64,7 @@ def test_late_ramp_accelerates_each_wave_until_peak():
         expected = p.hp_growth * p.late_accel ** (w - p.late_from_wave)
         assert math.isclose(curves.hp_growth_factor(w, p), expected, rel_tol=1e-12)
     factors = [curves.hp_growth_factor(w, p) for w in range(17, p.late_peak_wave + 1)]
-    assert factors == sorted(factors) and factors[-1] > 4.0      # ×1.6 一路涨到 w20 的 ×4.8
+    assert factors == sorted(factors) and factors[-1] > 3.0      # ×1.44 一路涨到 w20 的 ×3.17
 
 
 def test_growth_table_drives_the_last_ten_waves():
@@ -73,17 +73,23 @@ def test_growth_table_drives_the_last_ten_waves():
     for w, factor in p.late_growth_table.items():
         assert math.isclose(curves.hp_growth_factor(w, p), factor, rel_tol=1e-12)
     factors = [curves.hp_growth_factor(w, p) for w in range(21, 31)]
-    # w21–25 把「追滚雪球」摊到 5 波（每波 ×22–26），w26 起放缓（×1.25–1.6）：单波系数都低于旧曲线 w26 的 ×42.6
-    assert all(20.0 < f < 40.0 for f in factors[:5]) and all(1.2 < f < 1.7 for f in factors[5:])
-    assert max(factors) == factors[0]
-    # 对满配战力（约 1.35e12 DPS）的余量逐波收窄，最后一步落在 Boss 波
+    # w21–23 缓冲（×4.5–5）、w24–27 爬坡（逐波放大到 ×26.6）、w28 最后一步 ×11、w29–30 放缓（×1.25–1.3）：
+    # 单波系数都低于旧曲线 w26 的 ×42.6，最陡的一步在 w27
+    assert all(4.0 < f < 5.5 for f in factors[:3])
+    assert factors[3:7] == sorted(factors[3:7]) and all(8.0 < f < 30.0 for f in factors[3:7])   # w24–27
+    assert 10.0 < factors[7] < 12.0                                                            # w28 最后一步
+    assert all(1.2 < f < 1.4 for f in factors[8:])                                             # w29–30
+    assert max(factors) == factors[6]
+    # 所需 DPS 逐波收紧到 Boss 波：w27 是 w30 的 5%、w28 是 60%（终局三波不动）
     required = [curves.required_dps(w, p) for w in range(21, 31)]
-    assert required == sorted(required) and math.isclose(required[4] / required[9], 0.22, rel_tol=0.01)
+    assert required == sorted(required)
+    assert math.isclose(required[6] / required[9], 0.0533, rel_tol=0.01)
+    assert math.isclose(required[7] / required[9], 0.600, rel_tol=0.01)
 
 
 def test_growth_table_missing_wave_falls_back_to_growth():
     """表里缺的波按纯指数兜底；没有表 = 峰点后沿用 growth。"""
-    p = replace(curves.WaveParams(), late_growth_table={21: 37.17, 22: 25.47})
+    p = replace(curves.WaveParams(), late_growth_table={21: 4.594, 22: 4.4857})
     assert math.isclose(curves.hp_growth_factor(23, p), p.hp_growth, rel_tol=1e-12)
     assert math.isclose(curves.hp_growth_factor(30, p), p.hp_growth, rel_tol=1e-12)
     bare = replace(curves.WaveParams(), late_growth_table=None)
@@ -136,17 +142,17 @@ def test_required_dps_monotonic_increase():
 
 def test_required_dps_anchor_values():
     """对照公式 SSOT 的所需 DPS 锚点（允许 ±1% 容差）。
-    实际值（脚本算出，作为回归基线；growth=1.110 + count 1.50/波 + 后段逐波放大/逐波表，2026-12-06）：
+    实际值（脚本算出，作为回归基线；growth=1.110 + count 1.50/波 + 后段逐波放大/逐波表，2026-12-06 五）：
       wave 1:  100.0×10/26      = 38.5
       wave 5:  151.8×16/30      = 81.0
       wave 10: 255.8×23/35      = 168.1
       wave 15: 431.0×30/40      = 323.3      （前 16 波纯指数）
-      wave 20: 2.78e4×38/45     = 2.35e4     逐波放大段（到 w20 为止）
-      wave 26: 5.64e11×47/51    = 5.20e11    逐波表（后 10 波重做，2026-12-06）
+      wave 20: 1.00e4×38/45     = 8.46e3     逐波放大段（到 w20 为止）
+      wave 26: 3.26e9×47/51     = 3.00e9     逐波表爬坡段（2026-12-06 五重排）
       wave 30: 1.56e12×53/55    = 1.50e12    逐波表，Boss 波
     """
     p = curves.WaveParams()
-    anchors = {1: 38.5, 5: 81.0, 10: 168.1, 15: 323.3, 20: 2.35143e4, 26: 5.19793e11, 30: 1.49961e12}
+    anchors = {1: 38.5, 5: 81.0, 10: 168.1, 15: 323.3, 20: 8455.54, 26: 3.00001e9, 30: 1.49962e12}
     for w, expected in anchors.items():
         actual = curves.required_dps(w, p)
         assert math.isclose(actual, expected, rel_tol=0.01), \

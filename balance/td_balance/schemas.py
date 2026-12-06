@@ -129,6 +129,9 @@ class CostDef:
     draw_bond: float
     bond_draw_increment: float
     bond_draw_cap: float = 60.0          # 抽取成本上限
+    bond_wave_allowance: int = 6         # 每波前 N 张按原价
+    bond_wave_overage: float = 100.0     # 超出后每张加价（下一波重置）
+    bond_wave_allowance_growth_from: int = 18   # 从这一波起每波原价额度 +1
     equipment_upgrade_base: float = 20.0
     equipment_upgrade_per_level: float = 8.0
     devour: float = 0.0                  # 客户端吞噬自动且免费

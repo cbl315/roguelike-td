@@ -30,6 +30,8 @@ var bond_pool: Array = []              # Array[String] 当前羁绊 id（容量�
 var bond_pool_capacity: int = BOND_POOL_CAPACITY_BASE   # 基础 10 + 词条增减（诅咒「断舍离」-2）
 var devoured_bonds: Array = []         # Array[String] 已吞噬的羁绊 id（仍算 owned，联动不丢失）
 var bonds_drawn: int = 0               # 本局已抽羁绊次数（用于递增成本）
+var draw_cycle_wave: int = 1           # 当前这轮抽卡对应的波次（大厅里买的卡属于下一波；开局默认第 1 波）
+var wave_bonds_drawn: int = 0          # 本轮已拿卡的抽卡次数（每波原价额度用；每轮清零）
 var last_bond_draw_paid: float = 0.0   # 最近一次抽羁绊的实付金额（池满取消时原额退款用）
 var path_realm: Dictionary = {}        # {path_id: 已完成境界数}
 var rng: RandomNumberGenerator
@@ -39,10 +41,14 @@ var active_synergies: Array = []       # 当前已触发的联动（缓存，供
 var equip_level: int = 0               # 装备等级 0-9
 var equip_affixes: Array = []          # 里程碑抽到的词条 [{id, name, polarity, effect}]
 
-# 抽羁绊成本：30 + 10×已抽次数，上限 60（GDD §4.4 / DESIGN L145,L158）
+# 抽羁绊成本：30 + 10×已抽次数，上限 60；每波前 6 张按这个价，超出后每张 +100，下一波重置，
+# 原价额度从 w18 起每波 +1（GDD §4.4 / DESIGN L145,L158；每波节流见 GDD §14.8）
 const BOND_DRAW_BASE := 30.0
 const BOND_DRAW_INC := 10.0
 const BOND_DRAW_CAP := 60.0
+const BOND_WAVE_ALLOWANCE := 6            # 每波按原价的张数
+const BOND_WAVE_OVERAGE := 100.0          # 超出后每张加价
+const BOND_ALLOWANCE_GROWTH_FROM := 18    # 从这一波起，每波的原价额度 +1
 const REROLL_BASE := 1   # 每次付费抽卡的免费刷新次数（刷新本就免费，稀缺的是次数）
 
 
@@ -52,10 +58,25 @@ func reroll_cap(debuff_delta: int = 0) -> int:
 	return maxi(0, REROLL_BASE + debuff_delta + int(_sum_effect("reroll_cap_delta")))
 
 
-## 下一次抽羁绊的成本：30 + 10×已抽次数，上限 60；
+## 开新一轮抽卡额度：这一轮买的卡属于第 for_wave 波（game_manager 在每波结算进大厅时调用）。
+## 一轮 = 上次结算到下次结算：波内暂停买的卡和之后大厅里的卡算同一轮。开局默认第 1 轮，不用调。
+func begin_draw_cycle(for_wave: int) -> void:
+	draw_cycle_wave = for_wave
+	wave_bonds_drawn = 0
+
+
+## 这一波按原价的抽卡张数：6，w18 起每波 +1——涨价只节流开局就滚起来的快购买，
+## 启动慢的玩家后期每波能原价买的更多，有追上来的通道。
+func bond_wave_allowance() -> int:
+	return BOND_WAVE_ALLOWANCE + maxi(0, draw_cycle_wave - BOND_ALLOWANCE_GROWTH_FROM)
+
+
+## 下一次抽羁绊的成本：30 + 10×已抽次数，上限 60，再加本轮超出原价额度的部分每张 +100
+## （这是本轮第 wave_bonds_drawn + 1 张：前 6 张原价 = 第 7 张起加价）；
 ## 再叠加词条（固定增减 → 倍率），下限 1（与 Python strategy 的抽卡成本同式）
 func bond_draw_cost() -> float:
-	var cost: float = minf(BOND_DRAW_CAP, BOND_DRAW_BASE + BOND_DRAW_INC * bonds_drawn)
+	var over: int = maxi(0, wave_bonds_drawn + 1 - bond_wave_allowance())
+	var cost: float = minf(BOND_DRAW_CAP, BOND_DRAW_BASE + BOND_DRAW_INC * bonds_drawn) + BOND_WAVE_OVERAGE * over
 	cost += _sum_effect("bond_draw_cost_delta")
 	cost *= 1.0 + _sum_effect("draw_cost_mult")
 	return maxf(1.0, cost)
@@ -81,11 +102,13 @@ func discard_bond(bid: String) -> bool:
 	changed.emit()
 	return true
 
-## 退回上一次抽羁绊的扣款（取消选择时用）：原额退款 + 回退 bonds_drawn。
+## 退回上一次抽羁绊的扣款（取消选择时用）：原额退款 + 回退 bonds_drawn 和本轮张数
+## （退款的抽卡不占本轮原价额度）。
 ## 不走 add_gold——它对到账金币 ×1.03，会比实付多退 3%，配合计数回退可无限刷金币。
 func refund_bond_draw() -> void:
 	if bonds_drawn > 0:
 		bonds_drawn -= 1
+		wave_bonds_drawn = maxi(0, wave_bonds_drawn - 1)
 		gold += last_bond_draw_paid
 		last_bond_draw_paid = 0.0
 		changed.emit()
