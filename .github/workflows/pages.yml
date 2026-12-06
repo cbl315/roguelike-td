@@ -2,7 +2,7 @@ name: Build & Deploy Pages
 
 # 把 balance/ 的数据可视化 + 验证结论发布到 GitHub Pages。
 # 改数据(YAML)或脚本后，push 自动重跑脚本、重建站点、发布。
-# 通关模拟 3200 局在 runner 上约 8 分钟，整个构建约 11 分钟。
+# 主要是通关模拟 3200 局，整个构建约 7–11 分钟。
 #
 # 前置：GitHub 仓库 Settings → Pages → Source = "GitHub Actions"（已开启）
 
