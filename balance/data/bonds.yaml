@@ -213,7 +213,7 @@ bonds:
   name: 兵字秘·御万兵
   set: zhutian
   rarity: UR
-  effect: {armor_pen: 0.15}
+  effect: {armor_pen_delta: 0.15}   # 2026-12-06：原写成 armor_pen——两端都只认 armor_pen_delta，未知键静默忽略，这张 UR 一直没有效果
   note: 九秘之一（化龙境）——穿甲
 - id: zt_jm_zu
   name: 组字秘·万阵之祖
@@ -897,92 +897,97 @@ bonds:
   effect: {pet_atk_pct_delta: 0.16, attack_speed_delta: 0.08}
   note: 第三魂宠·缚风灵（法术/速攻）专属——选风进池
 paths:
+# ── 2026-12-06 伤害类型对齐：遮天九个境界的奖励各加一条物理伤害（合计 +199%）────────────────────────
+# 弹道只吃主体系（第一个种子）那一种伤害类型：物理弹道吃物伤%、法术弹道吃法伤%，其余乘区全体系共享。
+# 满配后全内容的法伤合计 +314%（星辰变 194 + 斗破 60 + 符文 60），物伤只有 +115%（遮天 17 + 宠魅 44 +
+# 符文 54）——同样是四体系全满，遮天 / 宠魅起点的战力只有星辰变 / 斗破起点的一半（模拟 2.23 倍），
+# 四起点通关率因此是 29% / 33% 对 90% / 90%。这里把物伤合计补到 +314% 与法伤持平；只增强、不削任何体系。
 - id: zhutian
   name: 遮天
   realms:
   - name: 轮海
     bonds: [zt_lunhai_daojing, zt_lunhai_kuhai, zt_lunhai_mingquan, zt_lunhai_shenqiao, zt_jm_jie]
-    reward: {atk_pct_delta: 0.22, attack_speed_delta: 0.1}
+    reward: {atk_pct_delta: 0.22, attack_speed_delta: 0.1, physical_dmg_pct_delta: 0.12}
     note: 苦海聚精气，肉身筑基
   - name: 道宫
     bonds: [zt_daogong_heart, zt_daogong_liver, zt_daogong_spleen, zt_daogong_lung, zt_daogong_kidney, zt_jm_dou]
-    reward: {atk_pct_delta: 0.24, crit_rate_delta: 0.08}
+    reward: {atk_pct_delta: 0.24, crit_rate_delta: 0.08, physical_dmg_pct_delta: 0.16}
     note: 五脏神觉醒，build 第一个分支点
   - name: 四极
     bonds: [zt_siji_left_arm, zt_siji_right_arm, zt_siji_left_leg, zt_siji_right_leg, zt_jm_xing]
-    reward: {atk_pct_delta: 0.26, attack_speed_delta: 0.18}
+    reward: {atk_pct_delta: 0.26, attack_speed_delta: 0.18, physical_dmg_pct_delta: 0.2}
     note: 淬炼四肢，装备槽/属性成型
   - name: 化龙
     bonds: [zt_hualong_spine_1, zt_hualong_spine_2, zt_hualong_spine_3, zt_jm_bing]
-    reward: {atk_pct_delta: 0.28, final_dmg_mult: 0.07}
+    reward: {atk_pct_delta: 0.28, final_dmg_mult: 0.07, physical_dmg_pct_delta: 0.22}
     note: 脊柱化龙，中期爆发
   - name: 仙台
     bonds: [zt_xiantai_zhandao, zt_xiantai_saint, zt_xiantai_dasheng, zt_jm_zu]
-    reward: {atk_pct_delta: 0.32, final_dmg_mult: 0.09}
+    reward: {atk_pct_delta: 0.32, final_dmg_mult: 0.09, physical_dmg_pct_delta: 0.22}
     note: 仙台三重（斩道/圣人/大圣）
   - name: 准帝
     bonds: [zt_zhundi_tribulation, zt_zhundi_curse_break, zt_jm_qian]
-    reward: {final_dmg_mult: 0.12, crit_dmg_delta: 0.32}
+    reward: {final_dmg_mult: 0.12, crit_dmg_delta: 0.32, physical_dmg_pct_delta: 0.24}
     note: 圣体破诅咒成准帝，全书最大爽点
   - name: 大帝
     bonds: [zt_dadi_dao, zt_dadi_cauldron, zt_dadi_busiyao, zt_dadi_diershi, zt_dadi_xianlu, zt_jm_lin]
-    reward: {final_dmg_mult: 0.12}
-    synergy_unlock: zhutian_emperor_fist
-    note: 成帝→不死药→活出第二世→成仙路开启；解锁天帝拳联动
+    reward: {final_dmg_mult: 0.12, physical_dmg_pct_delta: 0.27}
+    note: 成帝→不死药→活出第二世→成仙路开启（联动「天帝之拳」的触发条件在 synergies.yaml：修满整个体系）
   - name: 红尘仙
     bonds: [zt_hongchen_nihuo, zt_hongchen_zikhan, zt_hongchen_jiqu, zt_hongchen_xian, zt_jm_zhe]
-    reward: {final_dmg_mult: 0.14}
+    reward: {final_dmg_mult: 0.14, physical_dmg_pct_delta: 0.28}
     note: 逆活第三世→自斩一刀→汲取不死物质→红尘为仙
   - name: 天帝
     bonds: [zt_tiandi_wandao, zt_tiandi_quan, zt_tiandi_duduan, zt_tiandi, zt_jm_shu]
-    reward: {final_dmg_mult: 0.22, status: heaven_emperor}
-    synergy_unlock: zhutian_emperor_fist
+    # 2026-12-06 清理：这里原有 status: heaven_emperor 和 synergy_unlock 两个字段，两端都不读
+    # （联动触发看 synergies.yaml；「天帝 status」客户端没有对应机制），是死字段。
+    reward: {final_dmg_mult: 0.22, physical_dmg_pct_delta: 0.28}
     note: 万道相合→天帝拳成→独断万古→天帝果位
 - id: xingchenbian
   name: 星辰变
   realms:
   - name: 星云
     bonds: [xc_xy_xingchen, xc_xy_yunqi, xc_xy_linggen]
-    reward: {magic_dmg_pct_delta: 0.096, hp_pct_delta: 0.1, atk_pct_delta: 0.1}
+    reward: {magic_dmg_pct_delta: 0.096, hp_pct_delta: 0.1, atk_pct_delta: 0.22, attack_speed_delta: 0.1}
     note: 气态凝聚，法术萌芽
   - name: 流星
     bonds: [xc_lx_liuxing, xc_lx_liuxinglei, xc_lx_poeng]
-    reward: {magic_dmg_pct_delta: 0.128, attack_speed_delta: 0.064, hp_pct_delta: 0.08}
+    reward: {magic_dmg_pct_delta: 0.128, attack_speed_delta: 0.064, hp_pct_delta: 0.08, atk_pct_delta: 0.22}
     note: 破空而出，速度爆发
   - name: 星核
     bonds: [xc_xh_xinhe, xc_xh_faize, xc_xh_yuanshen]
-    reward: {magic_dmg_pct_delta: 0.128, final_dmg_mult: 0.048}
+    reward: {magic_dmg_pct_delta: 0.128, final_dmg_mult: 0.048, atk_pct_delta: 0.22, attack_speed_delta: 0.08}
     note: 凝聚核心，法术成型
   - name: 行星
     bonds: [xc_xx_guidao, xc_xx_wuxing, xc_xx_dunjia]
-    reward: {magic_dmg_pct_delta: 0.16, elemental_dmg_mult: 0.064}
+    reward: {magic_dmg_pct_delta: 0.16, elemental_dmg_mult: 0.064, atk_pct_delta: 0.2}
     note: 稳定轨道，全面成长
   - name: 渡劫
     bonds: [xc_dj_leijie, xc_dj_duomie, xc_dj_leijian]
-    reward: {final_dmg_mult: 0.096, elemental_dmg_mult: 0.064}
+    reward: {final_dmg_mult: 0.096, elemental_dmg_mult: 0.064, atk_pct_delta: 0.22}
     note: 天劫洗礼，质变门槛
   - name: 恒星
     bonds: [xc_hx_hengguang, xc_hx_taoyang, xc_hx_hengxing]
-    reward: {magic_dmg_pct_delta: 0.16, elemental_dmg_mult: 0.064}
+    reward: {magic_dmg_pct_delta: 0.16, elemental_dmg_mult: 0.064, atk_pct_delta: 0.2}
     note: 自身发光，法术巅峰
   - name: 暗星
     bonds: [xc_ax_ansu, xc_ax_xuanying, xc_ax_zhulai]
-    reward: {final_dmg_mult: 0.12, crit_rate_delta: 0.04}
+    reward: {final_dmg_mult: 0.12, crit_rate_delta: 0.04, atk_pct_delta: 0.22}
     note: 暗物质，隐藏力量
   - name: 黑洞
     bonds: [xc_hd_tunshi, xc_hd_xumie, xc_hd_yinli]
-    reward: {magic_dmg_pct_delta: 0.05}
+    reward: {magic_dmg_pct_delta: 0.05, atk_pct_delta: 0.26, attack_speed_delta: 0.1}
     note: 吞噬万物，终极法术
   - name: 宇宙
     bonds: [xc_yz_yuzhou, xc_yz_hongmeng, xc_yz_chuangshi]
-    reward: {final_dmg_mult: 0.16, magic_dmg_pct_delta: 0.12}
+    reward: {final_dmg_mult: 0.16, magic_dmg_pct_delta: 0.12, atk_pct_delta: 0.22}
     note: 自成一界，造物之主
 - id: chongmei
   name: 宠魅
   realms:
   - name: 魂徒
     bonds: [cm_ht_baiyanmeng, cm_ht_moxie, cm_ht_yanmojuedi, cm_ht_hunian]
-    reward: {atk_pct_delta: 0.05}
+    reward: {atk_pct_delta: 0.22, attack_speed_delta: 0.1, elemental_dmg_mult: 0.06}
     note: 白魇魔签订+莫邪签订，魇魔绝地求生
   - name: 魂士
     bonds: [cm_hs_liuwei, cm_hs_banmo_first, cm_hs_xiashou]
@@ -990,11 +995,11 @@ paths:
     note: 六尾妖狐+半魔首觉，击败夏广寒
   - name: 魂师
     bonds: [cm_hs_jiuwei, cm_hs_qiudao, cm_hs_baiyanmeng_gain, cm_hs_hundian]
-    reward: {atk_pct_delta: 0.22, elemental_dmg_mult: 0.11, hp_pct_delta: 0.06}
+    reward: {atk_pct_delta: 0.22, elemental_dmg_mult: 0.11, hp_pct_delta: 0.06, attack_speed_delta: 0.1}
     note: 九尾炎狐+囚岛淬炼+魂殿赐技
   - name: 魂主
     bonds: [cm_hz_baiyanmeng_awaken, cm_hz_moxie_tongling, cm_hz_xuanwu, cm_hz_baiyanmeng_fanshi]
-    reward: {atk_pct_delta: 0.22, hp_pct_delta: 0.08, elemental_dmg_mult: 0.08}
+    reward: {atk_pct_delta: 0.22, hp_pct_delta: 0.08, elemental_dmg_mult: 0.08, crit_rate_delta: 0.06}
     note: 白魇魔觉醒+莫邪统领级
   - name: 魂皇
     bonds: [cm_hz_banmo_stable, cm_hz_moxie_peak, cm_hz_yunjing]
@@ -1006,11 +1011,11 @@ paths:
     note: 七罪狐+白魇魔完全体+主宰级
   - name: 魂朽
     bonds: [cm_hxiu_shezui, cm_hxiu_buxiu, cm_hxiu_zuiyan]
-    reward: {damage_reduction_delta: 0.04}
+    reward: {damage_reduction_delta: 0.04, atk_pct_delta: 0.25, attack_speed_delta: 0.12}
     note: 赦罪之狐+触碰不朽（白魇魔被吞噬，半魔化觉醒）
   - name: 千年最强
     bonds: [cm_qn_zidi, cm_qn_qisi, cm_qn_qiannian]
-    reward: {final_dmg_mult: 0.14, atk_pct_delta: 0.15}
+    reward: {final_dmg_mult: 0.14, atk_pct_delta: 0.15, attack_speed_delta: 0.18}
     note: 幽冥狐尊·紫帝降临（第三魂宠登场）
   - name: 万年强者
     bonds: [cm_wn_moren_wanquan, cm_wn_moxie_zhuanji, cm_wn_wannian]
@@ -1033,7 +1038,7 @@ paths:
     note: 斗气外放+学院历练
   - name: 大斗师
     bonds: [dp_ds_xinyan, dp_ds_sanshou, dp_ds_huiqi, dp_ds_qiangbang]
-    reward: {atk_pct_delta: 0.05}
+    reward: {atk_pct_delta: 0.32}
     note: 第二异火+强榜扬名
   - name: 斗灵
     bonds: [dp_ling_yiyao, dp_ling_sanqian, dp_ling_guling, dp_ling_jindi]

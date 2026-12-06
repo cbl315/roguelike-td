@@ -96,39 +96,38 @@ flowchart TB
 
 ## 3. 数据驱动内容（核心设计）
 
-> 原则：**技能/装备/羁绊/词条/联动 = 数据，不是代码**。策划在 Godot Inspector 或表格里改数值，无需改代码、无需重新编译。
+> 原则：**技能/装备/羁绊/词条/联动 = 数据，不是代码**。策划在 `balance/data/*.yaml` 里改数值，无需改代码、无需重新编译。
 
-### 3.1 用 Godot `Resource`（.tres）定义内容
+### 3.1 现行管线：`balance/data/*.yaml`（SSOT）→ JSON → 客户端
 
-```
-# res://data/skills/emperor_fist.tres  (SkillDefinition)
-# 注：重构后技能 = 体系入口（每体系 1 个起点技能），不再有 base_affixes/affix_pool
-# 强化改由境界 reward 的 skill_upgrade 提供
-name = "天帝拳"
-rarity = "SR"
-tags = ["physical", "single_target"]
-atk_ratio = 1.5
-note = "遮天体系入口——随境界突破自动升级"
-```
+> 2026-12-06 更新。最初设想的 `.tres` Resource 方案没有落地，下面是实际在跑的管线。
 
 ```
-# res://data/synergies/zhutian_emperor_fist.tres  (SynergyRule)
-# 注：重构后触发条件用 bond_devoured_set / path_realm，不再用 SkillOwned
-id = "zhutian_emperor_fist"
-trigger = { all = [ BondDevouredSet("zhutian") ] }
-effect = { final_dmg_mult = 1.0 }
+balance/data/*.yaml ──(python3 balance/export_json.py)──▶ client/data/*.json ──▶ DataLoader 按需读取
+  skills / bonds / equipment / synergies / waves / economy / boss_debuffs / consumables
 ```
 
-### 3.2 联动规则引擎（实现"1+2+3 联动"）
+- **为什么是 yaml 而不是 `.tres`**：同一份数据要同时喂 Python 模拟器（`balance/td_balance/`）和 Godot 客户端——两端共用一套数值，"模拟 = 实机"才成立。Python 端直接读 yaml，客户端读导出的 JSON，零依赖。
+- **改数值的流程**：改 yaml → `cd balance && uv run pytest` → `python3 balance/export_json.py` → 重启客户端。
+- **守卫**（防"文档写了、实现没接"）：
+  - `balance/tests/test_effect_key_parity.py` 与 `client/tests/test_effect_keys.gd` 成对：两端处理的 key 集合一致、每个战斗类 key 喂进去属性必须变化、解析器不留没人用的分支、每个 key 都有中文显示模板、`client/data/*.json` 与 yaml 逐项一致。
+  - 背景：UR 羁绊「兵字秘」把键写错成 `armor_pen`，两端静默忽略，两个多月没人发现。
+- **effect key 落在哪**：
+  - 战斗类 → `CombatStats`（客户端 `effect_resolver.gd` / Python `combat_stats.PlayerCombat`）：攻击、暴击、攻速、物 / 法 / 元素伤、最终伤害、真伤、穿甲、弹数、连锁弹射、吸血等，现行 26 个分支。
+  - 经济 / 结构类 → `BuildState`（Python `PlayerState`）：抽卡价格、升级价格、刷新次数、池上限、抽卡倍率、传说概率、一次性金币。
+- **现行内容量**：技能 4（每体系 1 个起点技能，未接线——现行开局不选体系、抽到种子才解锁）、羁绊 170、装备词条 27（19 正面 + 8 诅咒）、联动 11、Boss Debuff 17、应对道具（换 / 删各 3 档）。
 
-- `SynergyEngine` 在关键事件（羁绊吞噬、境界突破、词条变化）时**重算 active 规则**。
-- 战斗结算时，`DamagePipeline` 向 `SynergyEngine` 查询当前生效的 `final_mult` 等修饰。
-- 新增联动 = 加一个 `.tres` 文件，**零代码**。这是本作可扩展性的基石。
+### 3.2 联动规则引擎——✅ 已实现
 
-### 3.3 内容管线（可选，量大了再做）
+- `SynergyEngine`（客户端 `core/synergy_engine.gd` / Python `synergy_engine.py` 同构）在 `assemble_stats()` 时按各体系境界和已选装备词条求 active 规则。
+- 触发条件三种：`bond_devoured_set`（体系修满）、`path_realm`（某体系 ≥N 境）、`equipment_affix`（持有某词条）；`trigger.all` 是 AND。
+- 效果两类：数值加成（当普通 effect 累加）、`chain_extra_bounces`（连锁弹射）。
+- 每条联动每局首次生效时 `BuildState.synergy_triggered` → `game_manager` → `HUD.show_synergy_banner`（青色大字 + 效果说明；升境大字期间排队）。
+- 新增联动 = 加一条数据 + 过守卫（`test_synergy.gd` / `test_synergy_engine.py` 校验每条的触发条件可达：词条条件必须引用池内词条）。
 
-- 小团队：直接在 Godot 里编辑 `.tres`。
-- 量大后：Google Sheet → 导出 JSON → 导入为 `.tres`，让非技术策划批量调数值。
+### 3.3 换表格 / 导入工具——未做
+
+现量级（170 羁绊 / 27 词条）直接编辑 yaml 够用；Google Sheet → yaml 的导入器等非技术策划加入再做。
 
 ---
 
@@ -150,6 +149,8 @@ res://
   save/                 # 存档读写
   tests/                # 单元测试（GUT 框架）
 ```
+
+> **实际落地（2026-12）与上图不同**：没有 `res://data/skills/…` 分目录，也没有 GUT。现为 `client/data/*.json`（平铺）、`client/src/{core,systems,scenes,ui,assets}/`、`client/tests/test_*.gd`（一次性 `-s` 脚本，无测试框架）、`client/addons/`（godot_mcp 实测插件，导出前移除）；`save/`、`platform/` 尚未建立。
 
 ---
 
@@ -219,6 +220,13 @@ res://
 - **平衡调试面板**（仅 debug build）：一键加资源、刷波、强制刷指定词条/羁绊、显示实时 DPS。
 - **DPS/经济曲线工具**：从数据计算理论 DPS 与所需 DPS 曲线（可做成一个独立小脚本/表格），playtest 前先做静态校验。
 
+> **现状（2026-12-06）**
+> - 单元测试没用 GUT：客户端是 `client/tests/test_*.gd` 一次性 headless 脚本（17 套，`tools/run_headless_tests.sh` 一键跑，第一项是整工程启动 20 帧抓解析错误——`game_manager.gd` / `hud.gd` 引用 autoload，`-s` 单测编译不到它们）；Python 端 `cd balance && uv run pytest`（191 用例）。两端各有一份效果键守卫互相对照。
+> - 调试面板已实现（`client/src/ui/debug_panel.gd`；调试键 G=+500 金 / B=跳 Boss 波 / N=秒杀 / Q=大招 / R=重开 / M=静音）。
+> - DPS / 经济曲线工具已实现：`balance/validate.py` 曲线表、`run_report.py` 蒙特卡洛、`diag_paths.py` 分体系诊断、`scan_params.py` 扫参；理论 DPS 之外还有按客户端机制逐拍模拟的 `wave_sim.py`（承压 / 回血 / 大招）。
+> - 真机实测走 MCP：`godot_run_project` + `godot_exec` 注入 GDScript 读运行态（§9.2）。
+
+
 ---
 
 ## 8. 开发路线（建议分阶段，避免摊大饼）
@@ -228,15 +236,15 @@ res://
 | **M0 引擎与骨架** ✅ | Godot 项目、分层架构、EventBus autoload、数据 JSON 接入、debug 面板 | `client/` 能打开运行，显示数据加载校验（20技能/71羁绊/8路径/29词条/9联动） |
 | **M1 核心战斗循环** ✅ | 英雄自动战斗 + 波次刷怪 + 基础敌人曲线 + Master Pipeline | 能"打怪、清波、看血条" |
 | **M2 技能 3 选 1** ✅ | 抽取池、词条、3 选 1 UI、羁绊抽取、英雄=核心、弹道锁定、卡片加成显示 | **第一个可玩 vertical slice**（注：技能抽取已在后续重构中改为"体系入口"，见 [`archive/skill_refactor_design.md`](archive/skill_refactor_design.md)；此处为里程碑历史记录） |
-| **M3 装备经济** ✅ | 升级/里程碑词条（+3/+6/+9 抽词条 70%正面30%诅咒）、诅咒（代价换收益）、经济循环（gold_per_sec/per_kill/gold_mult/double_gold） | 经济滚雪球 |
-| **M4 联动引擎** ✅ | SynergyEngine 11 条联动（9 两重 + 2 三重 EX）、连锁弹射、规则匹配引擎 | 1+2+3 缝合完成 |
+| **M3 装备经济** ✅ | 升级 / 里程碑词条（当时 +3/+6/+9；现行 +5/+10/+15/+20、+20 保底正面、升级 20+8n，见 GDD §5）、诅咒（代价换收益）、经济循环（gold_per_sec/per_kill/gold_mult/double_gold） | 经济滚雪球 |
+| **M4 联动引擎** ✅ | SynergyEngine 11 条联动（现行 4 条 SSR + 7 条 EX，清单见 GDD §7）、连锁弹射、规则匹配引擎 | 1+2+3 缝合完成 |
 | **M5 内容与平衡**（持续） | 多套系、多技能、曲线调参 | 可玩性达标 |
 | **M5.5 美术替换**（1 周） | AI 批量出图 → 逐类替换占位色块 → 精灵接入 + 图集合并 → 移动端性能验证 | 占位素材全部替换为正式美术 |
 | **M6 跨端与发布**（2–3 周） | iOS/Android/Web 导出、IAP/广告、云存档 | 上架/itch.io |
 
 > 建议 **M2 结束就做第一次 playtest**，验证"羁绊 3 选 1 + 自动战斗"是否好玩，再决定后续投入。
 
-### 8.1 客户端实现现状（M0–M2 + 房间生存重构，截至 2026-07-11）
+### 8.1 客户端实现现状（M0–M2 + 房间生存重构，截至 2026-07-11；表格 2026-12-06 按现行代码校订）
 
 > 本节记录 Godot 客户端**实际落地**的架构，与上方"建议路线"对照。
 
@@ -249,29 +257,30 @@ res://
 | 层 | 文件 | 职责 |
 |---|---|---|
 | Core | `combat_stats.gd` | Master Damage Pipeline（移植自 Python，常量一致：ATK=50/暴击5%/暴伤1.5/攻速1.0/护甲K=100） |
-| Core | `effect_resolver.gd` | ~25 个 effect key → CombatStats（atk_pct/crit/攻速/物法伤/元素/最终/真伤/穿甲/弹数 + atk_ratio_delta） |
-| Core | `rogue_pools.gd` | 羁绊抽取（74 池，排除已拥有，50% prefer 境界/50% 全池）+ 境界吞噬；加载 skills/affixes/bonds JSON。技能改为选体系自动获得（不再抽取） |
-| Core | `wave_curves.gd` | 读 waves.json，算 hp/count/duration（曲线 1.05^wave） |
-| Systems | `game_manager.gd` | 波次状态机（WAVE_IN_PROGRESS→WAVE_CLEARED→WON/LOST），连接 spawner/hero/hud/lobby；传 room_rect |
-| Systems | `wave_spawner.gd` | Timer 节点驱动刷怪；房间边缘随机出生（离英雄≥300px）；setup(hero, room_rect) |
-| Systems | `build_state.gd` | 金币/已选体系(chosen_paths)/羁绊池/境界/累积 effect；bond_draw_cost()=min(60, 30+10n)；assemble_stats()→CombatStats。起点技能随选体系自动赋予 |
+| Core | `effect_resolver.gd` | 26 个战斗类 effect key → CombatStats（攻击 / 暴击 / 攻速 / 物法元素伤 / 最终 / 真伤 / 穿甲 / 弹数 / 连锁弹射 / 吸血 + atk_ratio_delta）；经济类 key 不在这里处理 |
+| Core | `rogue_pools.gd` | 羁绊抽取（170 张，严格阶梯：已选体系当前境界及之前境界里还没拿到的——升境只要 3 张，多出的是补票卡；+ 符文各系已解锁档位；已拥有 / 已吞噬不重复；当前境界所需羁绊加权 ×4；无体系时候选 = 4 张种子 + 初级符文）+ 装备词条池（27 条）与里程碑三选一；加载 bonds / equipment JSON。技能不抽取（4 个起点技能是未接线的占位） |
+| Core | `wave_curves.gd` | 读 waves.json，算 hp/count/duration（每波 ×1.11；w17–20 逐波放大；w21–30 逐波表 `late.growth_table`，与 Python `curves.py` 同式） |
+| Systems | `game_manager.gd` | 波次状态机（WAVE_IN_PROGRESS→WAVE_CLEARED→WON/LOST），连接 spawner/hero/hud/lobby；传 room_rect；另管大招充能 / 释放、Boss Debuff 挂接、联动横幅 |
+| Systems | `wave_spawner.gd` | Timer 节点驱动刷怪；房间边缘随机出生（离英雄≥300px）；setup(hero, room_rect)；Boss 召唤物登记、外部击杀登记（`on_external_died`）、超时按已击杀血量比例折算清波奖励（`wave_killed_ratio`） |
+| Systems | `build_state.gd` | 已解锁体系（抽到种子）、羁绊池（容量 10，「断舍离」可压到 8 并强制丢弃）、境界与吞噬、装备等级 / 守卫 / 里程碑词条、累积 effect；bond_draw_cost()=min(60, 30+10n)；assemble_stats() / assemble_pet_stats()→CombatStats（联动在这里生效） |
 | Systems | `event_bus.gd` | autoload 全局信号总线（enemy_killed/reached_core/gold_changed/...） |
 | Systems | `target_priority.gd` | 目标选择（最近/最远/最高血/最低血） |
 | Scenes | `hero.gd` | 英雄=核心：max_hp/take_damage、WASD/方向键移动（320px/s）、450px 圆形攻击范围自动开火、HP 环显示、点击切换目标优先级、房间边界约束 |
 | Scenes | `enemy.gd` | Node2D 自主追击英雄（120/90/60 px/s）；set_current_hp setter；数据驱动 kill_reward/leak_damage；接触英雄伤害+冷却；房间边界约束 |
 | Scenes | `projectile.gd` | **追踪锁定**：持有 target 引用，飞到目标当前位置才结算伤害（不会误伤途中敌人） |
-| Scenes | `hud.gd` | 波次/敌人数/金币/英雄血条 + 技能/羁绊触发按钮（按需打开 lobby） |
-| Scenes | `lobby.gd` | 按需选择器：羁绊 3 选 1 卡片显示加成数值（黄色 desc）、刷新/Tab 切换、z_index=100 不被怪遮挡。注：原技能 tab/技能抽取 UI 已删除 |
+| Scenes | `hud.gd` | 波次 / 倒计时 / 敌人数 / 金币 / 英雄血条 / Boss 大血条（含 debuff 说明）/ 大招能量条与释放 / 升境与联动大字横幅 / 角色面板 / 结算画面（差距诊断）；羁绊 / 装备按钮按需打开 lobby |
+| Scenes | `lobby.gd` | 构筑大厅：羁绊页（3 选 1，显示加成数值；付费抽卡送 1 次免费刷新）/ 装备页（升级 + 里程碑词条三选一）/ 池满替换与强制丢弃（断舍离）；Tab 切页、z_index=100 不被怪遮挡。原技能 tab / 技能抽取 UI 已删除 |
 
-**数据管线**：`balance/data/*.yaml`（Python SSOT）→ `export_json.py` → `client/data/*.json`（Godot 原生读取，零依赖）。
+**数据管线**：`balance/data/*.yaml`（Python SSOT）→ `export_json.py` → `client/data/*.json`（Godot 原生读取，零依赖）。导出后由两端的效果键守卫锁定与 yaml 一致（§3.1）。
 
 **已知缺口（后续里程碑补）**：
 - ~~联动精确效果（transform/chain/followup）~~ ✅ M4 已实现（chain_extra_bounces 连锁弹射）
 - ~~装备系统~~ ✅ M3 已实现（升级 + 里程碑词条 + 诅咒 + 经济循环）
 - 服务端未做（M6+）
-- 技能/羁绊数值偏强（房间生存可走位躲怪）→ 留 M5 统一调参
+- 存档 / 续局未做（RunState 序列化；目前只有音量设置写 `user://settings.cfg`）
 - 装备掉落轨（精英/Boss 掉成品）→ 后续 spice，首版不做
-- 诅咒的生存层效果（dmg_taken_mult 等）→ 生存模型未做，暂不生效
+- ~~诅咒的生存层效果（dmg_taken_mult 等）~~ ✅ 已生效（2026-12-06 核对）：受伤倍率在 `hero.gd` 结算伤害处，每 5 秒流失在 `game_manager._apply_hp_tick`（走 `apply_raw_damage`，无视减伤和无敌帧）；Python `run_sim` 同式
+- 心流设计里还没做的（敌人血池进度条、伤害数字逐段弹出、付费递增重投 / 单卡锁定、技能随境界升级、图鉴）按优先级记在 `TODO.md`「实现与设计对齐轮」
 
 ### 8.2 M2.5 计划：手感打磨（已 review 通过，待实现）
 
@@ -314,7 +323,7 @@ res://
 
 ### 8.3 M4 联动引擎设计（已 review 通过后实现）
 
-> **状态：待 review。** Python 端已完整建模（`synergy_engine.py` + `combat_stats.py` Special），客户端需移植 + 接入战斗管线。
+> **状态：✅ 已实现（2026-11）。本节保留为当初的设计稿。** 现行 11 条联动 = 四体系各 1 条 SSR（修满即触发）+ 7 条 EX（修满之外再叠一个条件：4 条要持有「联动增幅」、2 条要某符文系 ≥2 境、「九秘合一·神禁」只要求修满遮天）。下表 9 条是旧名单，只有「天帝之拳」留到现在，现行清单见 GDD §7。下面「不做的」里：`equipment_affix` 已按已选词条精确判断、变身（transform）已从数据移除、触发横幅已补（2026-12-06）；追击（followup）仍无。
 
 **联动 = 三大系统（羁绊×技能×装备）之间的交叉触发奖励。** 单个系统给基础加成，跨系统组合触发额外大倍率效果。这是"1+2+3 缝合"的核心卖点（GDD §7）。
 
@@ -459,16 +468,17 @@ class_name SynergyEngine
 
 ---
 
-## 9. 实现现状增补（截至 2026-11-02）
+## 9. 实现现状增补（截至 2026-12-06）
 
 > §8.1 之后落地的架构演进。
 
 ### 9.1 测试基建
 
-- **Python**：109 用例（曲线锚点/经济/联动/策略/胜率复现）
-- **Godot headless**：7 套 `-s` 脚本测试（boss_debuffs/bugfix/draw_debug/equipment/synergy/ult_combo/winrate）
+- **Python**：207 用例（`cd balance && uv run pytest`；曲线锚点 / 经济 / 联动 / 策略 / 波内模拟 / 胜率复现 / 效果键守卫）
+- **Godot headless**：17 套 `-s` 脚本测试，`tools/run_headless_tests.sh` 一键跑（合计 18 项：第 1 项是整工程 headless 启动 20 帧抓解析错误）
   —— `BuildState` 已解耦 `EventBus` autoload（改自有 signal `realm_devoured`，game_manager 桥接），headless 可测
 - **交互回归**：`tools/gmcp/regression.py`（种子→吞噬→Boss→换删道具→大招，10/10）
+- **运行态实测**：MCP `godot_run_project` / `godot_exec`（注入 GDScript 读 `GameManager` 的 build / HUD / spawner）/ `godot_screenshot`。数值改动后的验收以这条链路的读数为准（例：大招保底 12% → 单发 ×8 = 512.5 时，对 1e9 血的怪恰好扣 1.2e8）
 
 ### 9.2 godot_mcp 工具链（`tools/gmcp/`）
 
@@ -488,7 +498,8 @@ class_name SynergyEngine
 `assemble_stats()`（本体）/`assemble_pet_stats(pet)`（宠物 ×0.55 基础）——
 Python `resolve_player`/`resolve_pets` 同构，魂朽境(realm 6) 白魇魔并入本体。
 
-### 9.4 突破守关者
+### 9.4 装备守关者
 
-客户端：`pending_breakthrough` gate（path_realm 不推进 = 卡池自动锁）+ 波间挑战 +
-守关者实体战斗。Python：吞噬需波间 DPS ≥ 当前波需求 ×0.55（`strategy.BREAKTHROUGH_DPS_REQ`）。
+升装备到里程碑档（+5 / +10 / +15 / +20）时，该档词条被守关者看守：`BuildState.equip_upgrade()` 发 `equip_guard_required` → `BreakthroughController` 在波间召唤守关者（HP = 当前波怪血 ×11 ×(1 + (档位/5 − 1) × 20%)，紫色、Boss 待遇、击杀 60 金）→ 击杀后 `clear_equip_guard` 解锁；活到波末撤退，波间可再挑战。升境（吞噬）本身不看守关者——集齐羁绊即升。
+
+Python 不模拟这场战斗：波间 DPS ≥ 当前波需求 ×0.55（`strategy.BREAKTHROUGH_DPS_REQ`）即视为通过，否则先去抽羁绊——所以守卫战在模拟里几乎没有压力（见 `TODO.md`「模拟精度」）。

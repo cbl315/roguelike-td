@@ -1,10 +1,14 @@
 # 联动规则 (GDD §7) — 重构后：触发条件用 path_realm（修到某境界），取代 skill_owned
 # trigger.all 全部满足才触发。effect 走 final_dmg_mult 等乘区。
 #
-# 触发条件语义：
-#   bond_devoured_set  该体系已修满所有境界。
-#   path_realm         {path_id: ">=N"}  某体系修到第 N 境（0-indexed）。
-#   equipment_affix    装备了该词条。
+# 触发条件语义（两端引擎同口径：客户端 synergy_engine.gd / 模拟 td_balance/synergy_engine.py）：
+#   bond_devoured_set  <path_id>          该体系已修满所有境界。
+#   path_realm         {path_id: ">=N"}   该体系已完成境界数 ≥ N（path_realm[path_id] 即已完成数）。
+#   equipment_affix    <affix_id>         装备了该词条（须是 equipment.yaml 池里存在的词条）。
+#
+# 2026-12 修订：「黑洞·吞噬万物」「紫帝降临」原条件 equipment_affix: magic_amp——词条池里没有
+# 这条词条，永不可达。改为本体系联动：体系修满 + 同流派符文系已吞噬 2 境（星辰变=法术→奥术，
+# 宠魅=召唤→灵契）。
 synergies:
   # ── 天帝之拳（修满遮天 + 起点技能自动满足）──
   - id: zhutian_emperor_fist
@@ -15,7 +19,9 @@ synergies:
         - bond_devoured_set: zhutian        # 修满遮天
     effect:
       final_dmg_mult: 1.0                   # 最终伤害 +100%
-    note: 选了遮天体系（起点技能=天帝拳），修满即触发
+      physical_dmg_pct_delta: 0.28          # 物理伤害 +28%（2026-12-06：与「星辰变·星耀」的法伤 +28% 对称，见 bonds.yaml 遮天路径头注释）
+    note: 修满遮天即触发。2026-12-06 补物理伤害：星辰变两条必然触发的联动给全体构筑 +60% 法伤，
+      遮天的只给最终伤害——弹道只吃主体系那一种类型，物理起点因此少了这一截
 
   # ── 三重联动：天帝雷罚（修满 + 装备联动增幅）──
   - id: emperor_thunder_judgment
@@ -40,6 +46,7 @@ synergies:
         - bond_devoured_set: zhutian        # 修满遮天 = 集齐全部 9 个九秘羁绊
     effect:
       final_dmg_mult: 2.0                   # 最终伤害 +200%
+      physical_dmg_pct_delta: 0.32          # 物理伤害 +32%（2026-12-06：与「黑洞·吞噬万物」的法伤 +32% 对称）
     note: 九秘从技能转为羁绊，修满 9 境界自动集齐触发
 
   # ══ 星辰变联动 ══
@@ -55,18 +62,18 @@ synergies:
       magic_dmg_pct_delta: 0.28
     note: 修满星辰变境界，法伤 +50%
 
-  # ── 黑洞·吞噬万物（法术终极，三重联动）──
+  # ── 黑洞·吞噬万物（法术终极，本体系联动）──
   - id: xingchenbian_blackhole
     name: 黑洞·吞噬万物
     rarity: EX
     trigger:
       all:
         - bond_devoured_set: xingchenbian
-        - equipment_affix: magic_amp
+        - path_realm: { generic_magic: ">=2" }   # 符文·奥术 已吞噬初级+中级（修至高级）
     effect:
       final_dmg_mult: 0.85
       magic_dmg_pct_delta: 0.32
-    note: 法术流终极——星辰变+黑洞+法术增幅
+    note: 法术流终极——星辰变修满 + 同流派符文（奥术）修至高级
 
   # ── 宇宙诞生（法术流天花板）──
   - id: xingchenbian_universe
@@ -108,18 +115,18 @@ synergies:
       lifesteal_pct: 0.05
     note: 吞噬白魇魔灵魂，化身魔人——宠魅体系招牌
 
-  # ── 紫帝降临（终极）──
+  # ── 紫帝降临（终极，本体系联动）──
   - id: chongmei_zidi
     name: 幽冥狐尊·紫帝降临
     rarity: EX
     trigger:
       all:
         - bond_devoured_set: chongmei
-        - equipment_affix: magic_amp
+        - path_realm: { generic_summon: ">=2" }  # 符文·灵契 已吞噬初级+中级（修至高级）
     effect:
       final_dmg_mult: 1.0
       atk_pct_delta: 0.30
-    note: 召唤流天花板——魔人+紫帝双终极
+    note: 召唤流天花板——宠魅修满 + 同流派符文（灵契）修至高级
 
   # ── 斗破体系联动 ──
   # ── 炎帝之路（修满斗破）──

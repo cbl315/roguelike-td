@@ -14,11 +14,11 @@ import yaml
 
 from .curves import WaveParams
 from .schemas import (
-    AffixDef,
     BondDef,
     CostDef,
     EnemyCountCurve,
     EnemyHpCurve,
+    EquipAffixDef,
     IncomeDef,
     PathDef,
     RealmDef,
@@ -50,9 +50,15 @@ def load_wave_params() -> WaveParams:
     boss = d["boss"]
     elite = d["elite"]
     mq = d["main_quest"]
+    late = hp.get("late") or {}
     return WaveParams(
         hp_base=hp["base"],
         hp_growth=hp["growth"],
+        late_from_wave=int(late.get("from_wave", 10 ** 9)),
+        late_accel=float(late.get("accel", 1.0)),
+        late_peak_wave=int(late.get("peak_wave", 0)),
+        late_growth_table=({int(k): float(v) for k, v in late["growth_table"].items()}
+                           if late.get("growth_table") else None),
         count_base=cnt["base"],
         count_per_wave=cnt["per_wave"],
         duration_base=dur["base_seconds"],
@@ -68,7 +74,9 @@ def load_wave_config() -> WaveConfig:
     """完整 WaveConfig（schemas），供需要原始结构的模块用。"""
     d = _load("waves")
     return WaveConfig(
-        enemy_hp=EnemyHpCurve(**d["enemy_hp"]),
+        enemy_hp=EnemyHpCurve(
+            base=d["enemy_hp"]["base"], growth=d["enemy_hp"]["growth"],
+            late=dict(d["enemy_hp"].get("late") or {}) or None),
         enemy_count=EnemyCountCurve(**d["enemy_count"]),
         wave_duration=WaveDurationCurve(**d["wave_duration"]),
         boss_every_n=d["boss"]["every_n_waves"],
@@ -90,25 +98,27 @@ def load_costs() -> CostDef:
     return CostDef(**d)
 
 
-# ── affixes ──
+# ── equipment（装备里程碑词条池 = 客户端 equipment.json 的 affixes，两端同一池）──
 
-def load_affixes() -> list[AffixDef]:
-    d = _load("affixes")
-    return [
-        AffixDef(
-            id=a["id"],
-            name=a["name"],
-            rarity=a["rarity"],
-            stacking=a["stacking"],
-            effect=a.get("effect", {}),
-            note=a.get("note", ""),
-        )
-        for a in d["affixes"]
-    ]
+def load_equipment() -> dict:
+    return _load("equipment")
 
 
-def load_rarity_weights() -> dict[str, float]:
-    return _load("affixes")["rarity_weights"]
+def load_equipment_affixes() -> list[EquipAffixDef]:
+    """装备里程碑 3 选 1 的词条池（equipment.yaml affixes）。
+
+    诅咒词条的 cost + benefit 在此合并为 effect（与客户端
+    RoguePools.draw_milestone_affix_options 同口径）。
+    """
+    out: list[EquipAffixDef] = []
+    for a in load_equipment()["affixes"]:
+        polarity = a.get("polarity", "positive")
+        effect = dict(a.get("effect") or {})
+        if polarity == "curse" and not effect:
+            for part in ("cost", "benefit"):
+                effect.update(a.get(part) or {})
+        out.append(EquipAffixDef(id=a["id"], name=a["name"], polarity=polarity, effect=effect))
+    return out
 
 
 # ── skills ──
@@ -122,7 +132,6 @@ def load_skills() -> list[SkillDef]:
             rarity=s["rarity"],
             tags=s.get("tags", []),
             atk_ratio=s.get("atk_ratio", 1.0),
-            base_affixes=s.get("base_affixes", []),
             note=s.get("note", ""),
         )
         for s in d["skills"]
@@ -165,7 +174,6 @@ def load_paths() -> list[PathDef]:
                 name=r["name"],
                 bonds=r.get("bonds", []),
                 reward=r.get("reward", {}),
-                synergy_unlock=r.get("synergy_unlock", ""),
             )
             for r in p.get("realms", [])
         ]

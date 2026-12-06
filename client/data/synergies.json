@@ -12,9 +12,10 @@
         ]
       },
       "effect": {
-        "final_dmg_mult": 1.0
+        "final_dmg_mult": 1.0,
+        "physical_dmg_pct_delta": 0.28
       },
-      "note": "选了遮天体系（起点技能=天帝拳），修满即触发"
+      "note": "修满遮天即触发。2026-12-06 补物理伤害：星辰变两条必然触发的联动给全体构筑 +60% 法伤， 遮天的只给最终伤害——弹道只吃主体系那一种类型，物理起点因此少了这一截"
     },
     {
       "id": "emperor_thunder_judgment",
@@ -48,7 +49,8 @@
         ]
       },
       "effect": {
-        "final_dmg_mult": 2.0
+        "final_dmg_mult": 2.0,
+        "physical_dmg_pct_delta": 0.32
       },
       "note": "九秘从技能转为羁绊，修满 9 境界自动集齐触发"
     },
@@ -78,7 +80,9 @@
             "bond_devoured_set": "xingchenbian"
           },
           {
-            "equipment_affix": "magic_amp"
+            "path_realm": {
+              "generic_magic": ">=2"
+            }
           }
         ]
       },
@@ -86,7 +90,7 @@
         "final_dmg_mult": 0.85,
         "magic_dmg_pct_delta": 0.32
       },
-      "note": "法术流终极——星辰变+黑洞+法术增幅"
+      "note": "法术流终极——星辰变修满 + 同流派符文（奥术）修至高级"
     },
     {
       "id": "xingchenbian_universe",
@@ -155,7 +159,9 @@
             "bond_devoured_set": "chongmei"
           },
           {
-            "equipment_affix": "magic_amp"
+            "path_realm": {
+              "generic_summon": ">=2"
+            }
           }
         ]
       },
@@ -163,7 +169,7 @@
         "final_dmg_mult": 1.0,
         "atk_pct_delta": 0.3
       },
-      "note": "召唤流天花板——魔人+紫帝双终极"
+      "note": "召唤流天花板——宠魅修满 + 同流派符文（灵契）修至高级"
     },
     {
       "id": "doupo_yandi",

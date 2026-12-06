@@ -85,3 +85,36 @@ GDScript exec、截图、ZCode 原生 MCP 工具桥。详见 [`gmcp/README.md`](
 ```bash
 python3 tools/gmcp/regression.py   # 一键交互回归（种子→吞噬→Boss→道具→大招）
 ```
+
+---
+
+# build_ui_font_subset — 界面字体子集重建
+
+界面字体 `client/src/assets/fonts/NotoSansSC-subset.otf` 是裁过的子集。数据 / 界面文案里写了子集外的字，
+运行时不报错，只是交给系统字体回退。`client/tests/test_font_coverage.gd` 会把这些字列出来；
+想让它们也用同一套字体渲染，就用本脚本重建（只做超集：现有子集的字一个不丢，布局不变）。
+
+```bash
+# 全量字体不在仓库里，先下载（约 18MB）
+curl -L -o /tmp/NotoSansSC-VF.ttf \
+  "https://github.com/google/fonts/raw/main/ofl/notosanssc/NotoSansSC%5Bwght%5D.ttf"
+
+uv run tools/build_ui_font_subset.py /tmp/NotoSansSC-VF.ttf --out /tmp/new.otf   # 先出一份对比
+uv run tools/build_ui_font_subset.py /tmp/NotoSansSC-VF.ttf                      # 覆盖
+```
+
+---
+
+# run_headless_tests — 客户端 headless 回归
+
+```bash
+tools/run_headless_tests.sh                      # Godot 路径取 $GODOT_BIN，否则用 ~/Downloads/Godot.app 里的
+GODOT_BIN=/path/to/Godot tools/run_headless_tests.sh
+```
+
+两步：① 整工程 headless 启动 20 帧，抓脚本的解析 / 加载错误；② 逐个跑 `client/tests/test_*.gd`，
+退出码和输出里的 `FAIL` / `SCRIPT ERROR` 都算失败（脚本中途出错时退出码可能仍是 0）。
+每个测试有超时（`PER_TEST_TIMEOUT`，默认 150 秒），卡死会被杀掉。Python 侧另跑：`cd balance && uv run pytest -q`。
+
+> 为什么要有 ①：`game_manager.gd` / `hud.gd` 这类脚本引用了 autoload，`-s` 模式的单测编译不到它们，
+> 解析错误只在真正启动时暴露。

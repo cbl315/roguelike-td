@@ -6,6 +6,7 @@
       "debuff": {
         "crit_dmg_mult_delta": -0.5
       },
+      "desc": "暴击伤害 -50%",
       "counters": "暴击流"
     },
     {
@@ -14,6 +15,7 @@
       "debuff": {
         "crit_rate_delta": -0.3
       },
+      "desc": "暴击率 -30%",
       "counters": "暴击流（率向，配合致盲之眼形成双重软克制）"
     },
     {
@@ -22,6 +24,7 @@
       "debuff": {
         "armor_pen_mult_delta": -1.0
       },
+      "desc": "护甲穿透归零",
       "counters": "穿甲流"
     },
     {
@@ -30,6 +33,7 @@
       "debuff": {
         "projectile_delta": -2
       },
+      "desc": "弹数 -2（至少保留 1 发）",
       "counters": "多重射流"
     },
     {
@@ -38,6 +42,7 @@
       "debuff": {
         "immune_cc": true
       },
+      "desc": "敌人免疫控制",
       "counters": "控制流"
     },
     {
@@ -46,6 +51,7 @@
       "debuff": {
         "gold_gain_mult_delta": -0.5
       },
+      "desc": "击杀金币 -50%",
       "counters": "经济流"
     },
     {
@@ -54,6 +60,7 @@
       "debuff": {
         "bond_effect_mult_delta": -0.3
       },
+      "desc": "造成的伤害 -30%",
       "counters": "数值堆叠流"
     },
     {
@@ -62,6 +69,7 @@
       "debuff": {
         "draw_reroll_delta": -1
       },
+      "desc": "Boss 波之后的大厅：免费刷新 -1",
       "counters": "抽取流"
     },
     {
@@ -70,6 +78,7 @@
       "debuff": {
         "magic_dmg_taken_mult": 0.5
       },
+      "desc": "法术伤害 -50%",
       "counters": "法术流"
     },
     {
@@ -78,6 +87,7 @@
       "debuff": {
         "physical_dmg_taken_mult": 0.5
       },
+      "desc": "物理伤害 -50%",
       "counters": "物理流"
     },
     {
@@ -86,15 +96,18 @@
       "debuff": {
         "enemy_speed_mult": 1.5
       },
+      "desc": "敌人移速 +50%",
       "counters": "慢速重击流"
     },
     {
       "id": "mirror_armor",
       "name": "镜面之甲",
       "debuff": {
-        "reflect_pct": 0.2
+        "reflect_hp_pct_per_hit": 0.005,
+        "reflect_hp_pct_per_sec": 0.01
       },
-      "counters": "高频低伤流"
+      "desc": "每次命中敌人：扣 0.5% 最大生命（每秒最多 1%）",
+      "counters": "高频 / 多重射流"
     },
     {
       "id": "ult_seal",
@@ -102,6 +115,7 @@
       "debuff": {
         "ult_energy_mult": 0.2
       },
+      "desc": "大招能量获取 -80%",
       "counters": "大招流"
     },
     {
@@ -110,6 +124,7 @@
       "debuff": {
         "core_hp_loss_per_hit": 0.005
       },
+      "desc": "每次被敌人碰到：额外扣 0.5% 最大生命",
       "counters": "挂机流"
     },
     {
@@ -118,6 +133,7 @@
       "debuff": {
         "boss_hp_mult": 1.5
       },
+      "desc": "Boss 血量 +50%",
       "counters": "DPS 不足"
     },
     {
@@ -126,6 +142,7 @@
       "debuff": {
         "boss_regen_pct_per_5s": 0.05
       },
+      "desc": "Boss 每 5 秒回复 5% 血量",
       "counters": "无斩杀"
     },
     {
@@ -134,6 +151,7 @@
       "debuff": {
         "healing_mult": 0.3
       },
+      "desc": "回血 -70%（吸血 / 节拍回复 / 击杀回血）",
       "counters": "生存/回血流"
     }
   ],

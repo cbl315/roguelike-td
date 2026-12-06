@@ -11,6 +11,8 @@ enum State { READY, WAVE_IN_PROGRESS, WAVE_CLEARED, RUN_WON, RUN_LOST }
 var state: int = State.READY
 var current_wave: int = 0
 
+const NumFmt := preload("res://src/core/num_fmt.gd")   # 大数缩写（飘字 / 结算共用）
+
 var _spawner: WaveSpawner
 var _hero: Hero
 var _hud: HUD
@@ -18,6 +20,7 @@ var _lobby: Lobby
 var _break_timer: float = 0.0
 var _wave_timer: float = 0.0   # #2: 波次倒计时剩余秒
 var _gold_tick: float = 0.0   # M3: gold_per_sec 累积器
+var _hp_tick: float = 0.0     # 词条生命节拍累积器（每 5s）
 var _build: BuildState
 var _pools: RoguePools
 var _started: bool = false
@@ -37,12 +40,15 @@ var _fb_hit: FeedbackPlayerLite = null        # 英雄受击
 # Boss Debuff 系统（GDD §12）
 var _boss_debuffs := BossDebuffs.new()
 var _lobby_reroll_delta: int = 0   # 封印之手：Boss 波后大厅刷新次数增减
+# 镜面之甲：_wave_elapsed = 本波开打后的秒数（滑动窗口的时刻基准）；_mirror_window = 最近 1 秒的 [[时刻, 已扣], …]
+var _wave_elapsed: float = 0.0
+var _mirror_window: Array = []
 
 # 大招系统（GDD §11）—— 数值定稿（2026-10 数值轮，模拟胜率 ~54%）
 const ULT_DMG_MULT := 8.0          # 倍率：expected_hit_dmg × 8（继承 build 乘区，前期全额生效）
-const ULT_PER_ENEMY_FLOOR := 0.18  # 每怪保底 = max_hp×18%（后期单发缩小后大招不清屏的修复）
+const ULT_PER_ENEMY_FLOOR := 0.12  # 每怪保底 = max_hp×12%（2026-12-06 由 18% 下调：18% 是道悬崖，贪心通关率 61%→38%，见 GDD §14）
 const ULT_PER_ENEMY_CAP := 0.45    # 每怪上限 = max_hp×45%（防一刀秒 Boss，前期由 hit×8 主导）
-const ULT_BOSS_CAP := 0.15         # Boss 上限 = max_hp×15%（Boss 血大，单独压）
+const ULT_BOSS_CAP := 0.15         # Boss 固定扣 max_hp×15%（Boss 血大，单独压；不吃 18% 保底）
 var _ult_energy: float = 0.0       # 0..1
 var _fb_ult: FeedbackPlayerLite = null
 
@@ -98,6 +104,8 @@ func _ready() -> void:
 	# 境界吞噬桥接（build_state 不引 EventBus autoload，保持 headless -s 可测）
 	_build.realm_devoured.connect(func(p: String, r: int, n: String): EventBus.bond_devoured.emit(p, r, n))
 	_build.realm_devoured.connect(func(_p, _r, _n): _refresh_evolutions())
+	# 联动首次触发 → HUD 横幅（此前 EventBus.synergy_triggered 定义了却没人发：触发联动毫无反馈）
+	_build.synergy_triggered.connect(_on_synergy_triggered)
 	# 突破守关者（2026-11-03 改版）：装备里程碑(+5/10/15/20)考核——
 	# 羁绊吞噬已恢复自动升境，守卫只看守装备词条
 	_breakthrough = preload("res://src/systems/breakthrough_controller.gd").new()
@@ -119,13 +127,17 @@ func _ready() -> void:
 	_hud.boss_debuff_reroll_requested.connect(_on_reroll_debuff)
 	_hud.boss_debuff_remove_requested.connect(_on_remove_debuff)
 	EventBus.bond_devoured.connect(func(_p, _r, _n): _stats_breakthroughs += 1)   # 局内统计
-	# 种子机制：开局直接开始第一波（体系种子在羁绊池里选）
+	# 其他体系靠抽到种子卡解锁（种子始终在羁绊池里，已选的不重复出现）
 	_lobby.set_build_ref(_build, _pools)
 	# Boss Debuff：每局抽 3 个绑定 Boss 波
 	_boss_debuffs.setup(_rng)
 	_spawner.boss_debuffs = _boss_debuffs
 	# Sparkle Lite：创建场景级反馈播放器
 	_setup_feedbacks()
+	# 种子机制（2026-12-06 确认为正式流程，模拟器同口径）：开局不选体系，直接开第 1 波。
+	# 无体系时羁绊池里只有 4 张种子和初级符文，抽到种子才解锁对应体系（种子返 30 金，不加属性）。
+	# 英雄全程 1.0 倍技能倍率——GDD 原写的"选体系获得起点技能"没有实现，文档已按实情改。
+	_lobby.set_build_ref(_build, _pools)
 	call_deferred("_start_next_wave")
 
 
@@ -174,6 +186,16 @@ func _setup_feedbacks() -> void:
 	_fb_hit.feedbacks = [hit_shake, hit_flash]
 	add_child(_fb_hit)
 
+	# 暴击弹道发射：微震动（爽感放大器。震动对象是 RefCounted，必须挂在播放器里才生效）
+	_fb_crit = FeedbackPlayerLite.new()
+	_fb_crit.name = "FBCrit"
+	var crit_shake := FeedbackCameraShake2DLite.new()
+	crit_shake.position_amplitude = Vector2(2, 2)
+	crit_shake.rotation_amplitude = 0.5
+	crit_shake.duration_ms = 60.0
+	_fb_crit.feedbacks = [crit_shake]
+	add_child(_fb_crit)
+
 	# 大招释放：金色强闪 + 强震动 + 顿帧
 	_fb_ult = FeedbackPlayerLite.new()
 	_fb_ult.name = "FBUlt"
@@ -190,15 +212,6 @@ func _setup_feedbacks() -> void:
 	ult_flash.fade_out_duration_ms = 350.0
 	_fb_ult.feedbacks = [ult_shake, ult_pause, ult_flash]
 	add_child(_fb_ult)
-
-
-func _show_path_selection() -> void:
-	# 先把 build/pools 传给 lobby（体系选择需要调 build.choose_path）
-	_lobby.set_build_ref(_build, _pools)
-	# 暂停游戏，弹体系选择面板
-	get_tree().paused = true
-	_lobby.process_mode = Node.PROCESS_MODE_ALWAYS   # 暂停时 lobby 仍可交互
-	_lobby.open_path_selection()
 
 
 func _process(delta: float) -> void:
@@ -221,18 +234,24 @@ func _process(delta: float) -> void:
 					if _hud:
 						_hud.update_kill_streak(0)
 			_wave_timer -= delta
+			_wave_elapsed += delta
 			_hud.update_timer(_wave_timer)
-			# M3: gold_per_sec 每秒结算
+			# M3: gold_per_sec 每秒结算（收入：吃金币乘区 + 双倍金币）
 			_gold_tick += delta
 			if _gold_tick >= 1.0:
 				_gold_tick -= 1.0
 				var gps: float = _build.gold_per_sec()
 				if gps > 0.0:
-					_build.add_gold(gps)
+					_build.earn(gps)
 					_hud.update_gold(_build.gold)
+			# 词条生命节拍（每 5s）：回复（生机核心）/ 流失（诅咒「焚天」）
+			_hp_tick += delta
+			if _hp_tick >= 5.0:
+				_hp_tick -= 5.0
+				_apply_hp_tick()
 			if _wave_timer <= 0.0:
 				if _spawner: _spawner.stop_spawning()
-				_on_wave_finished()
+				_on_wave_finished(false)   # 计时器归零：场上还有怪就不算清场
 		State.WAVE_CLEARED:
 			_break_timer -= delta
 			if _break_timer <= 0.0:
@@ -254,11 +273,14 @@ func _start_next_wave() -> void:
 	var deb: Dictionary = _boss_debuffs.on_wave_started(current_wave)
 	if not deb.is_empty():
 		EventBus.boss_debuff_revealed.emit(deb.get("id", ""), current_wave)
-		if _hud: _hud.show_boss_debuff_banner(deb.get("name", ""), current_wave)
+		if _hud: _hud.show_boss_debuff_banner(deb.get("name", ""), current_wave, str(deb.get("desc", "")))
 	_refresh_boss_forecast()
 	# #2: 设置波次倒计时
 	_wave_timer = WaveCurves.wave_duration(current_wave)
+	_wave_elapsed = 0.0
+	_mirror_window.clear()   # 镜面之甲的滑动窗口不跨波
 	_lobby.set_build_ref(_build, _pools)
+	_lobby.on_wave_started()   # 上一波没拿卡的抽卡候选到此作废（见 lobby._locked_offers）
 	_hud.update_gold(_build.gold)
 	_hud.update_bond_cost(_build.bond_draw_cost())
 	_hud.update_equip_state(_build.equip_level, _pools.equip_upgrade_cost(_build.equip_level))
@@ -282,28 +304,47 @@ func _start_next_wave() -> void:
 	if _spawner: _spawner.start_wave(current_wave)
 
 
-func _on_wave_finished() -> void:
+## 波结束：全清（wave_finished 信号，无参）或计时器归零（game_manager 传 false）。
+## 清波奖励：清场发全款（提前清完另有时间奖励）；超时没清完按本波已击杀血量比例折算
+## （2026-12-06 起；此前超时也发全款，拖时间白拿）。一只不杀拿 0，漏 1–2 只拿九成多——
+## 完全不发不可行：单弹构筑从第 5 波起每波都漏 1–2 只，会整波断粮（模拟 1000 局新手胜率 0.6%）。
+func _on_wave_finished(cleared: bool = true) -> void:
 	if state != State.WAVE_IN_PROGRESS:
 		return   # 防重复（超时 + 全清可能同时触发）
 	state = State.WAVE_CLEARED
 	_breakthrough.withdraw()   # 守关者活到波末 → 撤退（pending 保留）
+	# 清场判定：场上没有活着的敌人。计时器归零那一瞬怪正好死光、或只剩被撤走的守关者，也算清场
+	var leftovers: int = 0
+	if _spawner != null and is_instance_valid(_spawner):
+		for e in _spawner.active_enemies():
+			if is_instance_valid(e) and not (e as Enemy)._dead:
+				leftovers += 1
+	cleared = cleared and leftovers == 0
 	if _hud:
 		_hud.hide_boss_ui()   # Boss 波结束：清氛围/血条
-	EventBus.wave_cleared.emit(current_wave)
+	if cleared:
+		EventBus.wave_cleared.emit(current_wave)
 	# Boss Debuff：波结束 → 停用效果；封印之手作用于之后的大厅
 	var was_debuff_wave: bool = _boss_debuffs.is_active()
 	_lobby_reroll_delta = _boss_debuffs.reroll_cap_delta() if was_debuff_wave else 0
 	_boss_debuffs.on_wave_finished()
 	_hero.refresh_stats()   # 恢复无 debuff 属性
-	# #2: 清完怪提前结束 → 剩余时间奖励金币（每秒 2 金）
+	# 清完怪提前结束 → 剩余时间奖励金币（每秒 2 金）
 	var time_bonus: float = 0.0
-	if _wave_timer > 0.0:
+	if cleared and _wave_timer > 0.0:
 		time_bonus = ceilf(_wave_timer) * 2.0
 	_wave_timer = 0.0
 	if _hud: _hud.update_timer(-1.0)   # 隐藏倒计时
-	var bonus := 30.0 + 5.0 * current_wave + time_bonus
+	# 超时没清完：清波奖励 × 本波已击杀血量比例（守关者已撤走，不计入场上剩余）
+	var share: float = 1.0
+	if not cleared and _spawner != null and is_instance_valid(_spawner):
+		share = _spawner.wave_killed_ratio()
+	var bonus: float = (30.0 + 5.0 * current_wave) * share + time_bonus
 	_stats_gold_earned += bonus
-	_build.add_gold(bonus)
+	_build.earn(bonus)   # 清波奖励是收入：吃金币乘区 + 双倍金币
+	if not cleared and _hud:
+		_hud.show_toast("⏰ 时间到 · 场上还有 %d 只 · 清波奖励 ×%.0f%%" % [leftovers, share * 100.0],
+			Color(1.0, 0.6, 0.35), 3.5)
 	_refresh_boss_forecast()   # 波间：更新下一个 Boss 预告（换/删道具入口）
 	EventBus.gold_changed.emit(_build.gold)
 	if _hud: _hud.update_gold(_build.gold)
@@ -376,13 +417,19 @@ func _build_death_diagnosis() -> Dictionary:
 	var st: CombatStats = _hero.get_stats() if is_instance_valid(_hero) and _hero.get_stats() != null else null
 	if st == null:
 		return {}
-	var hero_dps: float = st.expected_dps(20.0 + 1.5 * current_wave)
+	# 口径与角色面板 / 大厅一致：敌人护甲恒定 20（enemy.gd，不随波次涨）。原先按 20 + 1.5×波次估甲，
+	# 第 30 波按 65 甲算（减伤 39% vs 实际 17%），把玩家 DPS 低估约 27%、差距虚高。
+	var hero_dps: float = st.expected_dps(20.0)
 	var req_dps: float = WaveCurves.required_dps(current_wave)
+	# Boss 波实际总血量 ≈ 曲线的 1.4 倍（首只是 Boss：曲线总血 ×boss_share，其余 count−1 只满血）
+	if WaveCurves.is_boss_wave(current_wave):
+		var n: int = WaveCurves.enemy_count(current_wave)
+		req_dps *= WaveCurves.boss_share() + float(n - 1) / float(maxi(n, 1))
 	var gap_pct: float = (req_dps - hero_dps) / maxf(req_dps, 1.0) * 100.0
 	# 乘区短板：各项贡献 vs 健康基准（同波次应达水平），取最弱 2 项
 	var advice: Array = []
 	if st.projectile_count <= 1:
-		advice.append("弹数只有 1——多重射/弹数类羁绊收益最大")
+		advice.append("弹数只有 1——符文吞噬弹数奖励（初级 +1 / 中级 +2 / 高级 +3）收益最大")
 	if st.attack_speed < 1.2:
 		advice.append("攻速仅 ×%.2f——迅捷/攻速类符文或体系攻速卡" % st.attack_speed)
 	if st.crit_rate < 0.15:
@@ -458,19 +505,42 @@ func _on_enemy_reached_hero(enemy: Node, dmg: float) -> void:
 		_fb_hit.play()
 
 
+## 词条生命节拍（波内每 5s）：按最大血量比例回复 / 流失。
+## 流失走 apply_raw_damage（绕过无敌帧与减伤）——与模拟端"诅咒代价无视减伤"一致。
+func _apply_hp_tick() -> void:
+	if not is_instance_valid(_hero):
+		return
+	var st: CombatStats = _hero.get_stats()
+	if st == null:
+		return
+	if st.regen_per_5s > 0.0:
+		_hero.heal(_hero.max_hp * st.regen_per_5s * _boss_debuffs.healing_mult())   # 禁疗之印（2026-12-06：节拍回复也吃）
+	if st.core_hp_loss_per_5s > 0.0:
+		_hero.apply_raw_damage(_hero.max_hp * st.core_hp_loss_per_5s)
+
+
+## 联动触发反馈（BuildState 首次发现某条联动生效时发信号；HUD 出横幅）。
+## 同时发 EventBus.synergy_triggered——总线上的这条信号此前只声明、从没人发（图鉴等后续系统从总线订阅）。
+func _on_synergy_triggered(syn: Dictionary) -> void:
+	EventBus.synergy_triggered.emit(str(syn.get("id", "")))
+	if _hud:
+		_hud.show_synergy_banner(syn, _pools._effect_to_text(syn.get("effect", {})) if _pools else "")
+
+
 ## 击杀奖励：金额由 enemy.kill_reward 数据驱动 + 装备经济加成（M3）
 func _on_enemy_killed(enemy: Node) -> void:
 	var e: Enemy = enemy as Enemy
-	var reward: float = e.kill_reward if e != null else 2.0
-	# M3: 装备经济效果
+	var reward: float = e.kill_reward if e != null else 2.25   # 兜底值与 enemy.gd 普通怪 kill_reward 一致
+	# 装备经济词条：击杀金币加成 → Boss Debuff 金币修正 → 收入结算（金币乘区 + 双倍金币）
 	reward += _build.per_kill_bonus()           # per_kill_gold_delta
-	reward *= _build.gold_multiplier()          # gold_mult 乘区
 	reward = _boss_debuffs.modify_gold(reward)  # Boss Debuff：贪婪之噬（Boss 波内金币减半）
-	if randf() < _build.double_gold_chance():   # double_gold_chance 概率翻倍
-		reward *= 2.0
-	_build.add_gold(reward)
+	_build.earn(reward)
 	EventBus.gold_changed.emit(_build.gold)
 	_hud.update_gold(_build.gold)
+	# 词条「圣泉」：击杀回血（占最大血量比例）
+	var st: CombatStats = _hero.get_stats() if is_instance_valid(_hero) else null
+	if st != null and st.heal_on_kill_pct > 0.0:
+		_hero.heal(_hero.max_hp * st.heal_on_kill_pct * _boss_debuffs.healing_mult())   # 禁疗之印：击杀回血也吃
 	# 击杀碎裂（有贴图=碎片飞散，无贴图=仅粒子）
 	if e != null and e._sprite_tex != null:
 		_spawn_kill_shatter(e.global_position, e._sprite_tex, e._skel.get_root_scale().x)
@@ -504,10 +574,11 @@ func _charge_ult(delta: float) -> void:
 	_gain_ult(delta / _ult_full_time())
 
 
+## 大招能量入账（被动 / 受击 / 击杀充能都走这里）。Boss Debuff「大招禁制」：获取倍率一并乘。
 func _gain_ult(amount: float) -> void:
 	if _ult_energy >= 1.0:
 		return   # 满了就停（不溢出，也不重复发信号）
-	_ult_energy = minf(1.0, _ult_energy + amount)
+	_ult_energy = minf(1.0, _ult_energy + amount * _boss_debuffs.ult_energy_mult())
 	EventBus.ult_energy_changed.emit(_ult_energy)
 	if _ult_energy >= 1.0:
 		_hud.on_ult_ready()   # 就绪提示（音效+按钮点亮）
@@ -547,39 +618,86 @@ func _try_release_ult() -> void:
 		var tw := get_tree().create_tween()
 		tw.tween_property(fx, "modulate:a", 0.0, 0.6)
 		tw.tween_callback(fx.queue_free)
-	# 结算：全屏敌人受 clamp(expected×8, max_hp×18%, max_hp×45%)——
-	# 前期 hit×8 主导（全额爽）；后期保底 18% 血（清屏感回来了）；Boss 单独 15% 上限
+	# 结算：普通怪 clamp(expected×8, max_hp×12%, max_hp×45%)——
+	# 前期 hit×8 主导（全额爽）；后期吃保底 12% 血。保底 2026-12-06 由 18% 下调：18% 是道悬崖
+	# （贪心通关率 61% → 38%，通关率对大招的依赖 46% → 13%），见 GDD §14.6。
+	# Boss 固定扣 max_hp×15%（模拟端 wave_sim.cast_ult 同式）。2026-12-06 修正：原先对 Boss 写的是
+	# clampf(hit×8, 18%, 15%)，下限高于上限——Godot clampf 先判下限，hit×8 不到 18% 的弱构筑反而吃 18%，
+	# 够到的强构筑只有 15%（越强打得越少）。上限就是上限：Boss 一律 15%，不吃保底。
 	var killed := 0
 	for e in _spawner.active_enemies().duplicate():
 		if not is_instance_valid(e):
 			continue
 		var enemy: Enemy = e as Enemy
-		var cap: float = ULT_BOSS_CAP if enemy.is_boss else ULT_PER_ENEMY_CAP
-		var dmg: float = clampf(_hero.get_stats().expected_hit_dmg(enemy.armor) * ULT_DMG_MULT,
-			enemy.max_hp * ULT_PER_ENEMY_FLOOR, enemy.max_hp * cap)
+		var dmg: float
+		if enemy.is_boss:
+			dmg = enemy.max_hp * ULT_BOSS_CAP
+		else:
+			dmg = clampf(_hero.get_stats().expected_hit_dmg(enemy.armor) * ULT_DMG_MULT,
+				enemy.max_hp * ULT_PER_ENEMY_FLOOR, enemy.max_hp * ULT_PER_ENEMY_CAP)
 		_stats_damage += dmg
-		FloatingText.spawn(self, enemy.global_position, "%d" % int(round(dmg)), false, true)
+		FloatingText.spawn(self, enemy.global_position, NumFmt.short(dmg, 1000.0), false, true)
 		enemy.take_damage(dmg)
 		killed += 1
 
 
 func _on_hero_fired(target: Node, dmg: float, is_crit: bool) -> void:
 	SoundManager.play("fire", -10.0)
-	# 暴击额外微震（普通击杀有 kill_shake，暴击弹道发射时也震——爽感放大器）
-	if is_crit:
-		var crit_shake := FeedbackCameraShake2DLite.new()
-		crit_shake.position_amplitude = Vector2(2, 2)
-		crit_shake.rotation_amplitude = 0.5
-		crit_shake.duration_ms = 60.0
-	var proj := Projectile.new()
-	add_child(proj)
-	proj.setup(_hero.global_position, target, dmg, is_crit)
-	# 美术：弹道贴图（随机元素；暴击升级 t2 特效——伤害等级视觉反馈）
+	# 暴击额外微震（普通击杀有 kill_shake，暴击开火时也震——爽感放大器）
+	if is_crit and _fb_crit != null:
+		_fb_crit.play()
 	var ptex: Texture2D = SpriteAtlas.get_projectile_t2_tex(_rng) if is_crit else SpriteAtlas.get_projectile_tex(_rng)
-	if ptex:
-		proj.set_sprite(ptex)
-	# 吸血：projectile 命中时按 lifesteal_pct 回血
-	proj.hit_target.connect(_on_projectile_hit)
+	# 多重射齐射：弹数取英雄当前属性（符文吞噬奖励 / Boss Debuff 增减）
+	var count: int = 1
+	if _hero != null and is_instance_valid(_hero) and _hero.get_stats() != null:
+		count = _hero.get_stats().projectile_count
+	_spawn_volley(_hero.global_position, target as Node2D, dmg, is_crit, count, ptex)
+
+
+# ── 多重射齐射 ──
+const SCATTER_RADIUS := 320.0    # 散射弹：主目标此半径内的其它敌人可选为目标
+const VOLLEY_GAP := 14.0         # 齐射发射点左右交替间距
+const SPREAD_SPEED := 300.0      # 散射弹外扩初速（每圈；Projectile.SPREAD_DECAY 线性衰减）
+
+
+## 多重射齐射：1 发主弹（全额）+ (n-1) 发散射弹（各 ×MULTISHOT_PER_PROJ_DMG_MULT）。
+## 每次开火总伤害 = 单发 × (1 + (n-1)×0.85)，与 CombatStats.expected_dps /
+## Python damage.expected_dps 同模型。散射弹优先飞向主目标附近的其它敌人
+## （Projectile.pick_scatter_targets；不足则全部打主目标）；
+## 发射点左右交替错开 + 外扩初速 → 扇形齐射观感。
+func _spawn_volley(from: Vector2, target: Node2D, dmg: float, is_crit: bool, count: int, ptex: Texture2D) -> void:
+	if target == null or not is_instance_valid(target):
+		return
+	var scatter: Array = Projectile.pick_scatter_targets(target, _live_enemies(), count - 1, SCATTER_RADIUS)
+	var aim: Vector2 = target.global_position - from
+	var perp: Vector2 = Vector2(-aim.y, aim.x).normalized() if aim.length() > 0.01 else Vector2.UP
+	for i in range(maxi(1, count)):
+		var t: Node2D = target
+		var launch: Vector2 = from
+		var spread: Vector2 = Vector2.ZERO
+		var d: float = dmg
+		if i > 0:
+			if i - 1 < scatter.size():
+				t = scatter[i - 1] as Node2D
+			d = dmg * CombatStats.MULTISHOT_PER_PROJ_DMG_MULT   # 每根额外弹 ×0.85（散射递减）
+			var side: float = 1.0 if i % 2 == 1 else -1.0   # 左右交替外扩
+			var ring: float = ceilf(i / 2.0)                 # i=1,2 → 第 1 圈；3,4 → 第 2 圈 …
+			var reach: float = sqrt(ring)                    # 外扩幅度按圈数开方（横向摆幅 ≈ 20/41/61px）
+			launch = from + perp * side * VOLLEY_GAP * ring
+			spread = perp * side * SPREAD_SPEED * reach
+		# 吸血：projectile 命中时按 lifesteal_pct 回血
+		var proj := Projectile.new()
+		add_child(proj)
+		proj.setup(launch, t, d, is_crit, spread)
+		if ptex:
+			proj.set_sprite(ptex)
+		proj.hit_target.connect(_on_projectile_hit)
+
+
+func _live_enemies() -> Array:
+	if _spawner != null and is_instance_valid(_spawner):
+		return _spawner.active_enemies()
+	return []
 
 
 func _on_projectile_hit(target: Node, damage: float, is_crit: bool) -> void:
@@ -587,8 +705,7 @@ func _on_projectile_hit(target: Node, damage: float, is_crit: bool) -> void:
 	_stats_damage += damage
 	# 伤害数字（普通白 / 暴击金大字）
 	if is_instance_valid(target):
-		FloatingText.spawn(self, (target as Node2D).global_position,
-			"%d" % int(round(damage)), is_crit)
+		FloatingText.spawn(self, (target as Node2D).global_position, NumFmt.short(damage), is_crit)
 	if _hero == null or not is_instance_valid(_hero):
 		return
 	if _hero.build == null:
@@ -597,10 +714,23 @@ func _on_projectile_hit(target: Node, damage: float, is_crit: bool) -> void:
 	var lifesteal: float = stats.lifesteal_pct
 	if lifesteal > 0.0:
 		_hero.heal(damage * lifesteal * _boss_debuffs.healing_mult())   # 禁疗之印
-	# Boss Debuff：镜面之甲（命中反弹，绕过无敌帧直接扣血）
-	var reflect: float = _boss_debuffs.reflect_dmg(damage)
-	if reflect > 0.0:
-		_hero.apply_raw_damage(reflect)
+	# Boss Debuff：镜面之甲（按命中次数扣最大生命 %，任意 1 秒内合计封顶；绕过无敌帧直接扣血）
+	if _boss_debuffs.is_active():
+		_apply_mirror_drain()
+
+
+## 镜面之甲：额度由 BossDebuffs.mirror_drain 按滑动窗口算（纯逻辑、可单测），这里只负责记账与扣血。
+func _apply_mirror_drain() -> void:
+	if not is_instance_valid(_hero) or _hero.build == null:
+		return
+	var per_hit: float = _boss_debuffs.reflect_per_hit(_hero.max_hp)
+	if per_hit <= 0.0:
+		return
+	var drain: float = BossDebuffs.mirror_drain(_mirror_window, _wave_elapsed, per_hit,
+		_boss_debuffs.reflect_cap_per_sec(_hero.max_hp))
+	if drain > 0.0:
+		_mirror_window.append([_wave_elapsed, drain])
+		_hero.apply_raw_damage(drain)
 
 
 # ── 召唤单位（宠魅体系）──
@@ -832,15 +962,11 @@ func _on_summon_fired(target: Node, dmg: float, is_crit: bool, source: Node) -> 
 		var fl: Enemy = target as Enemy
 		if fl != null:
 			fl.apply_slow(0.30, 1.5)
-	var proj := Projectile.new()
-	add_child(proj)
-	proj.setup(source.global_position, target, dmg, is_crit)
-	# 美术：弹道贴图
-	var ptex: Texture2D = SpriteAtlas.get_projectile_tex(_rng)
-	if ptex:
-		proj.set_sprite(ptex)
-	# 吸血：projectile 命中时按 lifesteal_pct 回血（命中 hero.heal）
-	proj.hit_target.connect(_on_projectile_hit)
+	# 多重射齐射：弹数取该召唤单位的当前属性（与英雄同一模型）
+	var count: int = 1
+	if "stats" in source and source.stats != null:
+		count = source.stats.projectile_count
+	_spawn_volley(source.global_position, target as Node2D, dmg, is_crit, count, SpriteAtlas.get_projectile_tex(_rng))
 
 
 ## #6: 由 HUD 的 Tab 键回调，切换角色面板 + 暂停

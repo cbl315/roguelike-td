@@ -64,13 +64,21 @@ func play_attack_fx() -> void:
 func take_damage(amount: float) -> void:
 	if _dmg_cooldown > 0.0:
 		return   # 全局无敌帧内，不受伤
-	current_hp = maxf(0.0, current_hp - amount)
+	current_hp = maxf(0.0, current_hp - _mitigated(amount))
 	hp_changed.emit(current_hp, max_hp)
 	_juice.play_flash()
 	queue_redraw()
 	_dmg_cooldown = DMG_INTERVAL   # 进入 0.3s 无敌
 	if current_hp <= 0.0:
 		destroyed.emit()
+
+
+## 受伤结算：× (1 - 减伤) × (1 + 受伤倍率)。减伤可为负（诅咒「易碎」→ 受伤更多）。
+## apply_raw_damage（反弹/生命流失）不走这里——与模拟端"无视减伤"一致。
+func _mitigated(amount: float) -> float:
+	if _stats == null:
+		return amount
+	return amount * (1.0 - _stats.damage_reduction) * (1.0 + _stats.dmg_taken_mult)
 
 
 func _load_animations() -> void:
@@ -114,12 +122,17 @@ func refresh_stats() -> void:
 	# 从 CombatStats 更新 max_hp（hp_pct_delta 生效）
 	var new_max: float = _stats.effective_max_hp() if _stats != null else 1000.0
 	if new_max != max_hp:
-		# 保持当前血量比例（升 max_hp 时不掉血）
-		var ratio: float = current_hp / maxf(max_hp, 1.0)
+		# 最大血量变化：差值直接加到当前血量（升 max 补满差值、降 max 同步扣掉），再夹到新上限。
+		# 回归 1（2026-12 真实场景实测）：旧写法先把 max_hp 覆盖成 new_max 再算 (new_max - max_hp)，
+		# 差值恒为 0 → 加生命的羁绊/词条从不补当前血量。
+		# 回归 2（2026-12 MCP 实测）：降上限会把残血英雄直接扣到 0（100/1500 丢弃 +50% 生命的羁绊）
+		# → 下限留 1 血，属性变化不致死。升降仍然对称，反复换同一张生命羁绊刷不出血量。
+		var was_alive: bool = current_hp > 0.0
+		var diff: float = new_max - max_hp
 		max_hp = new_max
-		current_hp = minf(max_hp, current_hp + (new_max - max_hp))   # max_hp 增加时，补满差值
-		if current_hp > max_hp:
-			current_hp = max_hp
+		current_hp = clampf(current_hp + diff, 0.0, max_hp)
+		if current_hp <= 0.0 and was_alive:
+			current_hp = 1.0
 		hp_changed.emit(current_hp, max_hp)
 
 

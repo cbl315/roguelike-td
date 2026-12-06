@@ -49,20 +49,30 @@ func _init():
 		failed += 1
 
 	# ── 测试 4：升级到 +5（里程碑）→ 出 3 选 1 词条候选（milestones=5/10/15/20）──
-	print("\n[测试4] 升级到 +5（里程碑）→ 词条三选一")
+	print("\n[测试4] 里程碑守卫：+5 先被拦截 → 通过后词条三选一")
+	# 先升到 +4（非里程碑，畅通）
+	while build.equip_level < 4:
+		build.add_gold(1000)
+		build.equip_upgrade()
+	# 下一级 +5 是里程碑且守关者未击杀 → 拦截：不扣费、不升级
+	var gold_before: float = build.gold
+	var blocked: Dictionary = build.equip_upgrade()
+	var guard_ok: bool = blocked.get("blocked", false) and int(blocked.get("milestone", 0)) == 5 \
+		and is_equal_approx(build.gold, gold_before) and build.equip_level == 4
+	# 击杀守关者 → 解锁；再升级直接通过并出 3 选 1 词条候选
 	var ms5_opts: Array = []
-	while build.equip_level < 5:
+	if guard_ok:
+		build.clear_equip_guard(5)
 		build.add_gold(1000)
 		var r: Dictionary = build.equip_upgrade()
-		if build.equip_level == 5:
-			ms5_opts = r.get("milestone_options", [])
-	if build.equip_level == 5 and ms5_opts.size() == 3:
+		ms5_opts = r.get("milestone_options", [])
+	if guard_ok and build.equip_level == 5 and ms5_opts.size() == 3:
 		var pick0: Dictionary = ms5_opts[0]
 		build.take_milestone_affix(pick0)
-		print("  ✅ PASS: level=5, 3 候选, 已选 %s (%s)" % [pick0.get("name", "?"), pick0.get("polarity", "?")])
+		print("  ✅ PASS: +5 被拦截（不扣费），守关者通过后 3 候选，已选 %s (%s)" % [pick0.get("name", "?"), pick0.get("polarity", "?")])
 		passed += 1
 	else:
-		print("  ❌ FAIL: level=%d opts=%d" % [build.equip_level, ms5_opts.size()])
+		print("  ❌ FAIL: guard_ok=%s level=%d opts=%d" % [guard_ok, build.equip_level, ms5_opts.size()])
 		failed += 1
 
 	# ── 测试 5：升满 +20（max_level=20），每个里程碑选一个词条 ──
@@ -70,6 +80,11 @@ func _init():
 	while build.equip_level < pools.equip_max_level():
 		build.add_gold(1000)
 		var r := build.equip_upgrade()
+		if r.get("blocked", false):
+			# 里程碑守卫拦截（+10/+15/+20）：模拟击杀守关者后重试
+			# （旧写法无视拦截直接重试 → equip_level 不变 → 死循环）
+			build.clear_equip_guard(int(r["milestone"]))
+			continue
 		if r.is_empty():
 			print("  ❌ FAIL: upgrade failed at level %d" % build.equip_level)
 			failed += 1

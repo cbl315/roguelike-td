@@ -65,12 +65,22 @@ func _init():
 		_print_active(build)
 		print("  ❌ FAIL: 联动未触发")
 		failed += 1
+	# 反向断言：没选「联动增幅」时，组合联动「天帝雷罚」不该触发
+	# （旧实现 _has_affix 恒为 true → 无需词条即可白拿；2026-12 改为按已选词条精确判断）
+	if _has_synergy(build, "emperor_thunder_judgment"):
+		print("  ❌ FAIL: 未选「联动增幅」却触发了天帝雷罚")
+		failed += 1
+	else:
+		print("  ✅ PASS: 无「联动增幅」→ 天帝雷罚不触发")
 
 	# ── 测试 3：修满遮天 + 装备词条 → 天帝雷罚 ──
 	print("\n[测试3] 修满遮天 + 装备词条(synergy_amp) → 天帝雷罚 (final +200%)")
 	build.path_realm = {"zhutian": 9}
 	build.bond_pool = []
 	build.devoured_bonds = _ZHUTIAN_DEVOURED.duplicate()
+	# 真的选上「联动增幅」（走里程碑选词条的正式入口）
+	build.take_milestone_affix({"id": "synergy_amp", "name": "联动增幅", "polarity": "positive",
+		"effect": {"synergy_effect_mult": 0.20}})
 	var stats3: Object = build.assemble_stats()
 	if _has_synergy(build, "emperor_thunder_judgment"):
 		print("  ✅ PASS: 天帝雷罚触发, final_mult=%.2f" % _final_mult(stats3))
@@ -107,6 +117,76 @@ func _init():
 		print("  ❌ FAIL: 不该有联动触发")
 		failed += 1
 
+	# ── 测试 6：「黑洞·吞噬万物」本体系联动：星辰变修满 + 符文·奥术 ≥2 境 ──
+	# （原条件 equipment_affix: magic_amp——词条池里不存在，永不可达；2026-12 改为本体系联动）
+	print("\n[测试6] 黑洞·吞噬万物：星辰变修满 + 奥术已吞噬 2 境")
+	build.equip_affixes = []
+	build.bond_pool = []
+	build.devoured_bonds = []
+	build.path_realm = {"xingchenbian": pools.path_max_realm("xingchenbian")}
+	build.assemble_stats()
+	var ok6a: bool = not _has_synergy(build, "xingchenbian_blackhole")
+	build.path_realm["generic_magic"] = 1
+	build.assemble_stats()
+	var ok6b: bool = not _has_synergy(build, "xingchenbian_blackhole")
+	build.path_realm["generic_magic"] = 2
+	build.assemble_stats()
+	var ok6c: bool = _has_synergy(build, "xingchenbian_blackhole")
+	if ok6a and ok6b and ok6c:
+		print("  ✅ PASS: 0 境/1 境不触发，2 境触发")
+		passed += 1
+	else:
+		_print_active(build)
+		print("  ❌ FAIL: 无奥术=%s 1境=%s 2境=%s" % [ok6a, ok6b, ok6c])
+		failed += 1
+
+	# ── 测试 7：「紫帝降临」本体系联动：宠魅修满 + 符文·灵契 ≥2 境 ──
+	print("\n[测试7] 紫帝降临：宠魅修满 + 灵契已吞噬 2 境")
+	build.path_realm = {"chongmei": pools.path_max_realm("chongmei")}
+	build.assemble_stats()
+	var ok7a: bool = not _has_synergy(build, "chongmei_zidi")
+	build.path_realm["generic_summon"] = 2
+	build.assemble_stats()
+	var ok7b: bool = _has_synergy(build, "chongmei_zidi")
+	if ok7a and ok7b:
+		print("  ✅ PASS: 无灵契不触发，灵契 2 境触发")
+		passed += 1
+	else:
+		_print_active(build)
+		print("  ❌ FAIL: 无灵契=%s 2境=%s" % [ok7a, ok7b])
+		failed += 1
+
+	# ── 测试 8：可达性守卫——联动条件引用的词条/体系必须真实存在 ──
+	print("\n[测试8] 可达性守卫：条件引用的词条与体系必须存在")
+	var affix_ids: Dictionary = {}
+	for a in pools._equip_affixes:
+		affix_ids[str(a.get("id", ""))] = true
+	var path_ids: Dictionary = {}
+	for p in pools._paths:
+		path_ids[str(p.get("id", ""))] = true
+	var bad_refs: Array = []
+	for syn in build.synergy_engine._synergies:
+		var sid: String = str(syn.get("id", "?"))
+		for cond in syn.get("trigger", {}).get("all", []):
+			for key in cond.keys():
+				var raw: Variant = cond[key]
+				if key == "equipment_affix" or key == "affix_owned":
+					if not affix_ids.has(str(raw)):
+						bad_refs.append("%s.%s=%s（词条池里没有）" % [sid, key, raw])
+				elif key == "bond_devoured_set":
+					if not path_ids.has(str(raw)):
+						bad_refs.append("%s.%s=%s（体系不存在）" % [sid, key, raw])
+				elif key == "path_realm" and raw is Dictionary:
+					for pid in raw.keys():
+						if not path_ids.has(str(pid)):
+							bad_refs.append("%s.path_realm=%s（体系不存在）" % [sid, pid])
+	if bad_refs.is_empty():
+		print("  ✅ PASS: 所有联动条件引用的词条/体系均存在")
+		passed += 1
+	else:
+		print("  ❌ FAIL: %s" % [bad_refs])
+		failed += 1
+
 	# ── 总结 ──
 	print("\n========================================")
 	print("  结果: %d passed, %d failed" % [passed, failed])
@@ -115,7 +195,7 @@ func _init():
 	else:
 		print("  ⚠️ 有 %d 个失败" % failed)
 	print("========================================")
-	quit()
+	quit(1 if failed > 0 else 0)
 
 
 func _has_synergy(build: Object, sid: String) -> bool:

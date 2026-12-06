@@ -17,16 +17,20 @@ signal realm_devoured(path_id: String, realm_idx: int, realm_name: String)
 signal breakthrough_ready(path_id: String, realm_idx: int)
 signal equip_guard_required(milestone_level: int)   # 装备里程碑守卫：打赢才可升级拿词条
 signal third_pet_required()   # 千年境（realm7）：第三魂宠三选一（小蛰龙/善恶花王/缚风灵）
+signal synergy_triggered(syn: Dictionary)   # 某条联动在本局首次生效（game_manager 桥接到 HUD 横幅）
+var _announced_synergies: Array = []        # 本局已提示过的联动 id
 var third_pet_id: String = ""   # 选中的第三魂宠（dragon/flower/wind；空=未选）
 var equip_guard_milestone: int = 0   # 待挑战的里程碑级（5/10/15/20；0=无）
 var equip_guard_cleared: int = 0     # 已通过的里程碑级（本级守卫已死）
 
 var gold: float = 0.0
 var accumulated_effects: Array = []    # Array[Dictionary] 累积的 effect（境界 reward + 装备词条）
-var bond_pool: Array = []              # Array[String] 当前羁绊 id（上限 10）
-var bond_pool_capacity: int = 10
+const BOND_POOL_CAPACITY_BASE := 10   # bonds.yaml bond_pool.capacity
+var bond_pool: Array = []              # Array[String] 当前羁绊 id（容量见 bond_pool_capacity）
+var bond_pool_capacity: int = BOND_POOL_CAPACITY_BASE   # 基础 10 + 词条增减（诅咒「断舍离」-2）
 var devoured_bonds: Array = []         # Array[String] 已吞噬的羁绊 id（仍算 owned，联动不丢失）
 var bonds_drawn: int = 0               # 本局已抽羁绊次数（用于递增成本）
+var last_bond_draw_paid: float = 0.0   # 最近一次抽羁绊的实付金额（池满取消时原额退款用）
 var path_realm: Dictionary = {}        # {path_id: 已完成境界数}
 var rng: RandomNumberGenerator
 var pools: RoguePools = null
@@ -39,19 +43,52 @@ var equip_affixes: Array = []          # 里程碑抽到的词条 [{id, name, po
 const BOND_DRAW_BASE := 30.0
 const BOND_DRAW_INC := 10.0
 const BOND_DRAW_CAP := 60.0
+const REROLL_BASE := 1   # 每次付费抽卡的免费刷新次数（刷新本就免费，稀缺的是次数）
 
 
-## 下一次抽羁绊的成本（30→40→50→60→60...）
+## 本次抽卡的免费刷新次数：基础 1 + 词条「三思后行」+ Boss Debuff 增减（封印之手 -1），下限 0。
+## debuff_delta 只在 Boss 波后的那次大厅会话生效（game_manager 注入）。
+func reroll_cap(debuff_delta: int = 0) -> int:
+	return maxi(0, REROLL_BASE + debuff_delta + int(_sum_effect("reroll_cap_delta")))
+
+
+## 下一次抽羁绊的成本：30 + 10×已抽次数，上限 60；
+## 再叠加词条（固定增减 → 倍率），下限 1（与 Python strategy 的抽卡成本同式）
 func bond_draw_cost() -> float:
-	return minf(BOND_DRAW_CAP, BOND_DRAW_BASE + BOND_DRAW_INC * bonds_drawn)
+	var cost: float = minf(BOND_DRAW_CAP, BOND_DRAW_BASE + BOND_DRAW_INC * bonds_drawn)
+	cost += _sum_effect("bond_draw_cost_delta")
+	cost *= 1.0 + _sum_effect("draw_cost_mult")
+	return maxf(1.0, cost)
 
 
-## 退回上一次抽羁绊的扣款（取消选择时用）：退款 + 回退 bonds_drawn。
+## 羁绊池容量 = 基础 10 + 词条增减，下限 4。
+## 容量被压到持有数以下（诅咒「断舍离」）时，调用方必须让玩家丢弃超额的羁绊（pool_overflow /
+## GDD §6.2）。此前不处理：池满时拿断舍离等于白拿「每羁绊 +30%」——10 张全留着，代价从不生效。
+func _refresh_bond_pool_capacity() -> void:
+	bond_pool_capacity = maxi(4, BOND_POOL_CAPACITY_BASE + int(_sum_effect("bond_pool_capacity_delta")))
+
+
+## 池中羁绊超出当前上限的张数（0 = 不超）。断舍离把上限压到持有数以下时 > 0。
+func pool_overflow() -> int:
+	return maxi(0, bond_pool.size() - bond_pool_capacity)
+
+
+## 丢弃一张池中羁绊（断舍离超额时由玩家选）。返回是否成功（不在池里 = false）。
+func discard_bond(bid: String) -> bool:
+	if not bond_pool.has(bid):
+		return false   # 不在池里（Array.erase 无返回值，不能拿它判断）
+	bond_pool.erase(bid)
+	changed.emit()
+	return true
+
+## 退回上一次抽羁绊的扣款（取消选择时用）：原额退款 + 回退 bonds_drawn。
+## 不走 add_gold——它对到账金币 ×1.03，会比实付多退 3%，配合计数回退可无限刷金币。
 func refund_bond_draw() -> void:
 	if bonds_drawn > 0:
 		bonds_drawn -= 1
-		# 退回当时实际扣的金额 = 回退后的 bond_draw_cost()
-		add_gold(minf(BOND_DRAW_CAP, BOND_DRAW_BASE + BOND_DRAW_INC * bonds_drawn))
+		gold += last_bond_draw_paid
+		last_bond_draw_paid = 0.0
+		changed.emit()
 
 
 func setup(p_pools: Variant, p_rng: RandomNumberGenerator) -> void:
@@ -60,25 +97,6 @@ func setup(p_pools: Variant, p_rng: RandomNumberGenerator) -> void:
 	synergy_engine = SynergyEngine.new()
 	# generic_fusion 默认解锁（所有玩家可吞噬 generic 羁绊）
 	path_realm["generic_fusion"] = 0
-
-
-## 选体系（开局/种子）：获得起点技能的 effect + 初始化 path_realm。
-func choose_path(path_id: String) -> void:
-	path_realm[path_id] = 0
-	choose_path_effect(path_id)
-	changed.emit()
-
-
-## 给起点技能加 effect（种子和 choose_path 共用）
-func choose_path_effect(path_id: String) -> void:
-	match path_id:
-		"zhutian":
-			accumulated_effects.append({"atk_ratio_delta": 0.5})
-		"xingchenbian":
-			accumulated_effects.append({"atk_ratio_delta": 0.5})
-		"chongmei":
-			accumulated_effects.append({"atk_ratio_delta": 0.3})
-			summon_unit_requested.emit("moxie", "莫邪")
 
 
 func add_gold(amount: float) -> void:
@@ -100,15 +118,22 @@ func spend(amount: float) -> bool:
 ## 这样丢弃/替换羁绊自动更新属性（无需反向撤销）。
 func take_bond_offer(offer: Dictionary) -> bool:
 	var bid: String = offer.get("id")
-	# 种子卡：不进 bond_pool，直接解锁体系 + 给金币（不加属性）
+	# 种子卡：不进 bond_pool，直接解锁体系 + 给金币（不加属性）。
+	# 这是体系唯一的解锁途径（2026-12-06 确认：开局不选体系）——种子返 30 金，英雄不因此变强。
 	if offer.get("is_seed", false):
 		var seed_path: String = offer.get("seed_path", "")
 		var seed_gold: float = float(offer.get("seed_gold", 0))
 		path_realm[seed_path] = 0   # 解锁体系
-		add_gold(seed_gold)          # 给金币奖励
+		add_gold(seed_gold)          # 给金币奖励（种子固定金额，不吃金币乘区）
 		# 宠魅种子：生成莫邪召唤单位
 		if seed_path == "chongmei":
 			summon_unit_requested.emit("moxie", "莫邪")
+		changed.emit()
+		return true
+	# 补票卡（所属体系已升过它所在的境界）：直接进已吞噬池，永久生效、不占池位（池满也能拿）
+	if pools != null and pools.is_cleared_realm_bond(bid, path_realm):
+		if not devoured_bonds.has(bid):
+			devoured_bonds.append(bid)
 		changed.emit()
 		return true
 	if bond_pool.size() >= bond_pool_capacity:
@@ -123,8 +148,14 @@ func take_bond_offer(offer: Dictionary) -> bool:
 
 ## 替换羁绊：丢掉 discard_id，加入 offer（池满时用）。
 func replace_bond(discard_id: String, offer: Dictionary) -> void:
-	bond_pool.erase(discard_id)
 	var bid: String = offer.get("id")
+	# 补票卡不占池位：不用丢任何卡
+	if pools != null and pools.is_cleared_realm_bond(bid, path_realm):
+		if not devoured_bonds.has(bid):
+			devoured_bonds.append(bid)
+		changed.emit()
+		return
+	bond_pool.erase(discard_id)
 	bond_pool.append(bid)
 	# bonds_drawn 在 open_bond 时已递增
 	_try_devour()
@@ -199,6 +230,14 @@ func _bond_scope(bid: String) -> String:
 	return str(b.get("pet_scope", "body"))
 
 
+## 已吞噬境界总数：path_realm 的值即该体系已完成的境界数（起点 0 不计）
+func devoured_realm_count() -> int:
+	var n := 0
+	for pid in path_realm:
+		n += maxi(0, int(path_realm[pid]))
+	return n
+
+
 ## 白魇魔是否已被吞噬（魂朽境 realm 6 → 半魔，加成并入本体）
 func baiyanmeng_devoured() -> bool:
 	return int(path_realm.get("chongmei", 0)) >= 6
@@ -214,6 +253,8 @@ func assemble_stats() -> CombatStats:
 	# 羁绊 effect 从 bond_pool + devoured_bonds 实时查（吞噬后属性保留）
 	if pools != null:
 		var bym_merged := baiyanmeng_devoured()
+		# 词条「断舍离」：每张羁绊卡的效果 ×(1+per_bond_effect_mult)
+		var bond_mult: float = 1.0 + _sum_effect("per_bond_effect_mult")
 		for bid in bond_pool:
 			var scope := _bond_scope(bid)
 			if scope == "moxie":
@@ -224,7 +265,7 @@ func assemble_stats() -> CombatStats:
 			if not b.is_empty():
 				var eff: Dictionary = b.get("effect", {})
 				if not eff.is_empty():
-					EffectResolver.accumulate_all(stats, [eff])
+					EffectResolver.accumulate_all(stats, [EffectResolver.scaled(eff, bond_mult)])
 		for bid in devoured_bonds:
 			var scope := _bond_scope(bid)
 			if scope == "moxie":
@@ -235,15 +276,25 @@ func assemble_stats() -> CombatStats:
 			if not b.is_empty():
 				var eff: Dictionary = b.get("effect", {})
 				if not eff.is_empty():
-					EffectResolver.accumulate_all(stats, [eff])
+					EffectResolver.accumulate_all(stats, [EffectResolver.scaled(eff, bond_mult)])
+	# 词条「吞噬共鸣」：每个已吞噬境界（全体系合计）叠一条 final_dmg_mult（宠物区不吃）
+	var devoured: int = devoured_realm_count()
+	if stats.final_dmg_per_devour > 0.0 and devoured > 0:
+		stats.final_dmg_mults.append(stats.final_dmg_per_devour * devoured)
 	# 联动重算：检查当前状态触发了哪些联动，追加其 effect
+	# （词条「联动增幅」：联动效果 ×(1+synergy_effect_mult)）
 	if synergy_engine != null and pools != null:
 		var active: Array = synergy_engine.active(self, pools)
 		active_synergies = active
 		for syn in active:
+			# 本局首次生效的联动发信号（HUD 出横幅）。每条只发一次；条件是单调的，不会反复触发
+			var sid: String = str(syn.get("id", ""))
+			if sid != "" and not _announced_synergies.has(sid):
+				_announced_synergies.append(sid)
+				synergy_triggered.emit(syn)
 			var eff: Dictionary = syn.get("effect", {})
 			if not eff.is_empty():
-				EffectResolver.accumulate_all(stats, [eff])
+				EffectResolver.accumulate_all(stats, [EffectResolver.scaled(eff, 1.0 + _sum_effect("synergy_effect_mult"))])
 	# 应用 ATK 百分比加成
 	stats.apply_atk_bonus()
 	return stats
@@ -267,18 +318,19 @@ func assemble_pet_stats(pet: String) -> CombatStats:
 				stats.atk_pct_bonus += 0.20
 				stats.attack_speed += 0.50   # 法术速攻
 	if pools != null:
+		var bond_mult: float = 1.0 + _sum_effect("per_bond_effect_mult")   # 词条「断舍离」同样作用于宠物区羁绊卡
 		for bid in bond_pool:
 			if _bond_scope(bid) == pet:
 				var b: Dictionary = pools._find_bond(bid)
 				var eff: Dictionary = b.get("effect", {})
 				if not eff.is_empty():
-					EffectResolver.accumulate_all(stats, [eff])
+					EffectResolver.accumulate_all(stats, [EffectResolver.scaled(eff, bond_mult)])
 		for bid in devoured_bonds:
 			if _bond_scope(bid) == pet:
 				var b: Dictionary = pools._find_bond(bid)
 				var eff: Dictionary = b.get("effect", {})
 				if not eff.is_empty():
-					EffectResolver.accumulate_all(stats, [eff])
+					EffectResolver.accumulate_all(stats, [EffectResolver.scaled(eff, bond_mult)])
 	# apply_atk_bonus 会重置为 BASE_ATK×(1+Σ)——先加成、再乘宠物基础比例
 	stats.apply_atk_bonus()
 	stats.atk = stats.atk * SUMMON_BASE_ATK_RATIO
@@ -328,7 +380,6 @@ func equip_upgrade() -> Dictionary:
 	return {"level": equip_level, "cost": cost, "reward": clean_reward, "milestone_options": milestone_options}
 
 
-## 玩家从里程碑 3 选 1 里选了一张词条
 ## 装备里程碑守卫被击杀 → 解锁该里程碑（下一次 equip_upgrade 正常通过并出词条）
 func clear_equip_guard(milestone: int) -> void:
 	equip_guard_cleared = maxi(equip_guard_cleared, milestone)
@@ -336,16 +387,20 @@ func clear_equip_guard(milestone: int) -> void:
 	changed.emit()
 
 
-func take_milestone_affix(affix: Dictionary) -> void:
+## 玩家从里程碑 3 选 1 里选了一张词条。
+## 返回池超额张数（0 = 正常）：> 0 表示诅咒「断舍离」把池上限压到持有数以下，调用方要让玩家丢弃超额的（GDD §6.2）。
+func take_milestone_affix(affix: Dictionary) -> int:
 	equip_affixes.append(affix)
 	var aff: Dictionary = affix.get("effect", {})
 	if not aff.is_empty():
 		# 一次性词条（GDD §5）：立即结算，不进持续属性池
 		if aff.has("gold_lump"):
-			add_gold(float(aff["gold_lump"]))
+			earn(float(aff["gold_lump"]))   # 一次性金币是收入：吃金币乘区 + 双倍金币
 		else:
 			accumulated_effects.append(aff)
-	changed.emit()
+		_refresh_bond_pool_capacity()   # 诅咒「断舍离」等会改池容量
+		changed.emit()
+	return pool_overflow()
 
 
 # ── 经济属性 getter（从 accumulated_effects 汇总）──
@@ -356,13 +411,23 @@ func gold_per_sec() -> float:
 func per_kill_bonus() -> float:
 	return _sum_effect("per_kill_gold_delta")
 
+## 金币乘区：gold_mult 与 gold_gain_mult（诅咒「血祭」）同一加法乘区，作用于所有收入
 func gold_multiplier() -> float:
-	var mult := 1.0
-	for eff in accumulated_effects:
-		var v: Variant = eff.get("gold_mult", null)
-		if v != null:
-			mult *= (1.0 + float(v))
-	return mult
+	return 1.0 + _sum_effect("gold_mult") + _sum_effect("gold_gain_mult")
+
+
+## 收入结算：× 金币乘区，再按双倍金币概率掷骰。
+## 所有"收入"走这里（击杀/被动/清波/一次性金币）；退款与调试给金走 add_gold（原始值）。
+func earn(amount: float) -> void:
+	var g: float = amount * gold_multiplier()
+	if randf() < double_gold_chance():
+		g *= 2.0
+	add_gold(g)
+
+
+## 单个 effect key 在持续属性池里的总和（抽取池/大厅读取词条用）
+func effect_sum(key: String) -> float:
+	return _sum_effect(key)
 
 func double_gold_chance() -> float:
 	return clampf(_sum_effect("double_gold_chance"), 0.0, 1.0)

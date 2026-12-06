@@ -192,13 +192,13 @@
       }
     },
     {
-      "id": "reroll_discount",
-      "name": "刷新折扣",
+      "id": "extra_reroll",
+      "name": "三思后行",
       "polarity": "positive",
       "effect": {
-        "reroll_cost_delta": -2
+        "reroll_cap_delta": 1
       },
-      "note": "重投成本 -2（配合心流 M2 重投流）"
+      "note": "每次抽羁绊多 1 次免费刷新（刷新本就免费、每次抽卡限 1 次，稀缺的是次数。 原「刷新折扣」在免费刷新下无效果，2026-12 重做）"
     },
     {
       "id": "equip_upgrade_discount",
@@ -228,13 +228,13 @@
       }
     },
     {
-      "id": "bond_devour_boost",
-      "name": "羁绊吞噬增益",
+      "id": "devour_resonance",
+      "name": "吞噬共鸣",
       "polarity": "positive",
       "effect": {
-        "bond_devour_level_delta": 1
+        "final_dmg_per_devour": 0.01
       },
-      "note": "吞噬时额外 +1 级"
+      "note": "每吞噬一个境界，最终伤害 +1%（全体系已吞噬境界合计，含此前已吞噬的）。 原「羁绊吞噬增益」在自动吞噬下没有\"等级\"可加，2026-12 重做。 2026-12-06 由 +4% 下调：它独占一个乘区，满配 48 境时是 ×2.9——比其余任何战斗词条强一个数量级， 拿到与否直接决定后期死在哪一波（满配战力因此分成两档）。+1% 满配时 ×1.48"
     },
     {
       "id": "synergy_amp",
@@ -294,9 +294,10 @@
         "bond_pool_capacity_delta": -2
       },
       "benefit": {
-        "per_bond_effect_mult": 0.3
+        "per_bond_effect_mult": 0.04
       },
-      "fit": "少而精构筑（精铺流）"
+      "fit": "少而精构筑（精铺流）",
+      "note": "每张羁绊卡的效果 ×(1+4%)。它同时放大全部约 10 个乘区（攻击/攻速/暴击/暴伤/各类型伤害…）， 实际约 +37% 输出/张。2026-12-06 由 +30% 下调：那时一张就是 ×10（满配 8.9e11 → 9.2e12）， 叠两张 ×16、四张 ×200——和其余战斗词条（+20%~+35%）差一个数量级，拿到与否直接决定后 10 波有没有压力"
     },
     {
       "id": "doom_pact",

@@ -6,6 +6,8 @@ class_name Enemy
 
 signal reached_core(enemy, leak_damage: float)
 signal died(enemy)
+## Boss 召唤出的小怪：由刷怪器登记（索敌 / 大招 / 击杀奖励 / 清场判定都要数到它）
+signal minion_spawned(mini: Enemy)
 
 enum Kind { CHASER, RANGED, SPLITTER, HEALER }
 
@@ -42,17 +44,24 @@ var _boss_phase2: bool = false          # 血<50% 狂暴阶段
 var _boss_summon_cd: float = 6.0        # 召唤小怪间隔
 var _boss_barrage_cd: float = 4.0       # 环形弹幕间隔
 var _slow_timer: float = 0.0   # 减速状态剩余（善恶花王·控制）
-# ── 击退 + 受击僵直（Brotato 式打击感）──
-var _knockback_vel: Vector2 = Vector2.ZERO   # 击退速度（衰减）
+# ── 击退 + 受击僵直（Brotato 式打击感；弹道命中经 take_damage_from 触发）──
+var _knockback_vel: Vector2 = Vector2.ZERO   # 击退速度（线性衰减）
 var _stun_timer: float = 0.0                 # 僵直剩余（>0 不能移动/攻击）
-const KNOCKBACK_DECAY := 8.0                 # 击退衰减速率
+var _stagger_cd: float = 0.0                 # 硬直内置冷却剩余（多重射/多宠物高频命中 → 不会永久定身）
+const KNOCKBACK_DECAY := 600.0               # 击退衰减速率（px/s²；位移 ≈ v²/2a）
+const KNOCKBACK_BASE := 110.0                # 普通受击击退初速（≈10px）
+const KNOCKBACK_CRIT := 160.0                # 暴击击退初速（≈21px）
 const STUN_BASE := 0.12                      # 基础僵直时长
 const STUN_CRIT := 0.22                      # 暴击僵直更长
+const STAGGER_CD := 0.4                      # 同一敌人两次硬直的最小间隔（秒）
 var _slow_pct: float = 0.0     # 减速幅度
+var cc_immune: bool = false    # 不动如山（Boss Debuff）：免疫全部控制——受击僵直 / 减速（击退随僵直一起）
 
 
 ## 控制魂宠（善恶花王）攻击附带减速
 func apply_slow(pct: float, duration: float) -> void:
+	if cc_immune:
+		return
 	_slow_pct = maxf(_slow_pct, pct)
 	_slow_timer = maxf(_slow_timer, duration)
 # HEALER：治疗光环
@@ -118,8 +127,8 @@ func setup(hp: float, boss: bool, elite: bool, hero: Node2D, room_rect: Rect2) -
 	radius = 30.0 if boss else (24.0 if elite else 18.0)
 	# 移动速度：boss 慢、精英中、普通快（像素/秒）
 	move_speed = 60.0 if boss else (90.0 if elite else 120.0)
-	# 击杀奖励/接触伤害随类型递增
-	kill_reward = 8.0 if boss else (4.0 if elite else 2.0)
+	# 击杀奖励/接触伤害随类型递增（普通怪 2.25 与 balance/data/economy.yaml per_kill 同步：2026-12-06 2 → 2.5 → 2.25）
+	kill_reward = 8.0 if boss else (4.0 if elite else 2.25)
 	leak_damage = (60.0 + 10.0 * WaveCurves._current_wave) if boss else (40.0 + 5.0 * WaveCurves._current_wave) if elite else (30.0 + 5.0 * WaveCurves._current_wave)
 	contact_dist = 36.0 if boss else (32.0 if elite else 28.0)
 	_juice.play_spawn()   # 生成弹出动画
@@ -153,13 +162,17 @@ func _process(delta: float) -> void:
 		_heal_pulse += delta
 		if _heal_pulse > 0.5:
 			_heal_pulse = -1.0
+	if _stagger_cd > 0.0:
+		_stagger_cd -= delta
 	# 击退位移（不受僵直影响——击退期间仍在飞）
 	if _knockback_vel.length() > 1.0:
 		global_position += _knockback_vel * delta
-		_knockback_vel = _knockback_vel.move_toward(Vector2.ZERO, 600.0 * delta)   # 固定 600/s 线性衰减
+		_knockback_vel = _knockback_vel.move_toward(Vector2.ZERO, KNOCKBACK_DECAY * delta)
+		_clamp_to_room()   # 击退也受边界约束（僵直分支提前 return，走不到下面的常规约束）
 	# 僵直：不能移动/攻击，但受击动画播放
 	if _stun_timer > 0.0:
 		_stun_timer -= delta
+		_prev_pos = global_position   # 同步位移基准，避免僵直结束首帧 squeeze 跳变
 		queue_redraw()
 		return   # 跳过 AI/移动（击退已施加在上面）
 	# 朝英雄移动（按行为分派）
@@ -186,8 +199,7 @@ func _process(delta: float) -> void:
 		_contact_cd = contact_cooldown
 		reached_core.emit(self, leak_damage)
 	# 房间边界约束
-	global_position.x = clampf(global_position.x, _room_rect.position.x, _room_rect.position.x + _room_rect.size.x)
-	global_position.y = clampf(global_position.y, _room_rect.position.y, _room_rect.position.y + _room_rect.size.y)
+	_clamp_to_room()
 	# Juice：移动挤压
 	var moved: float = global_position.distance_to(_prev_pos)
 	var speed_ratio: float = clampf(moved / (move_speed * delta + 1.0), 0.0, 1.0)
@@ -197,26 +209,33 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 
+## 房间边界约束（常规移动与击退位移共用）
+func _clamp_to_room() -> void:
+	global_position.x = clampf(global_position.x, _room_rect.position.x, _room_rect.position.x + _room_rect.size.x)
+	global_position.y = clampf(global_position.y, _room_rect.position.y, _room_rect.position.y + _room_rect.size.y)
+
+
 func take_damage(amount: float) -> void:
 	current_hp -= amount   # 走 setter，归零自动触发 died
 
 
-## 带击退+僵直的受击（英雄/宠物弹道调用——Brotato 式反馈）
+## 带击退+僵直的受击（英雄/宠物弹道命中调用——Brotato 式打击感）。
+## Boss 免疫硬直（受击反馈走闪白/骨骼抖动，不打乱 Boss 波节奏）；
+## 其余敌人受 STAGGER_CD 内置冷却约束：多重射/多宠物的高频命中不会把敌人永久定身。
+## 不动如山（Boss Debuff，Enemy.cc_immune）：波内全部敌人免疫——伤害照扣，不击退不僵直。
 func take_damage_from(amount: float, source_pos: Vector2, is_crit: bool = false) -> void:
 	take_damage(amount)
-	if _dead:
+	if _dead or is_boss or _stagger_cd > 0.0 or cc_immune:
 		return
-	# 击退：从攻击源方向推开（Boss 减半、精英 ×0.7）
-	var kb_mult: float = 0.5 if is_boss else (0.7 if is_elite else 1.0)
+	_stagger_cd = STAGGER_CD
+	# 击退：从攻击源方向推开（精英 ×0.7）
+	var kb_mult: float = 0.7 if is_elite else 1.0
 	var dir: Vector2 = (global_position - source_pos).normalized()
 	if dir.length() < 0.01:
 		dir = Vector2.RIGHT
-	var kb_force: float = (60.0 if not is_crit else 110.0) * kb_mult
-	_knockback_vel = dir * kb_force
+	_knockback_vel = dir * (KNOCKBACK_CRIT if is_crit else KNOCKBACK_BASE) * kb_mult
 	# 僵直
 	_stun_timer = STUN_CRIT if is_crit else STUN_BASE
-	# 骨骼动画受击
-	_skel.play_hit()
 
 
 # ── 行为实现 ──
@@ -269,6 +288,7 @@ func _boss_summon_minions() -> void:
 		mini.global_position = global_position + Vector2(60, 0).rotated(PI * i)
 		mini.leak_damage = leak_damage * 0.25
 		mini.kill_reward = 3.0
+		minion_spawned.emit(mini)   # 不登记 = 打不到、不给钱、永不清场（2026-12 修复）
 
 
 func _boss_fire_barrage() -> void:

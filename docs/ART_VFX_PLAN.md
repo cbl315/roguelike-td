@@ -165,7 +165,7 @@ func realm_to_tier(realms_completed: int, max_realm: int) -> int:
 | 项 | 位置 | 说明 |
 |----|------|------|
 | GPUParticles2D 引入 | 新 `scenes/fx/particles.fx` 或直接节点 | 全项目零粒子；受击飞溅/死亡爆裂/升境法阵火星全靠它 |
-| 击退 | `enemy.gd` 受击 | 位移 8-12px 弹性回弹，一次性 tween |
+| 击退 + 受击僵直 | `enemy.gd` `take_damage_from`（弹道命中触发） | ✅ 2026-12 接通（此前函数零调用）：普击 ≈10px / 暴击 ≈21px 线性衰减击退 + 僵直 0.12/0.22s；精英击退 ×0.7；Boss 免疫；同一敌人 0.4s 内置冷却（防多重射/多宠物永久定身）。回归：`tests/test_multishot.gd` |
 | fx_hit 接线 | `game_manager.gd:529` 附近 | 命中瞬间 spawn 贴图特效（图早在库里） |
 | tier 查表 | 新 `client/src/core/vfx_tiers.gd` | §4 公式；弹道/命中/光环按 `path_realm` 查档 |
 | 召唤形态切换 | `summon_unit.gd` + `build_state.gd` | `summon_upgrade` 表（chongmei.md §5 已设计）→ 换贴图+进化演出（顿帧+光柱+新旧形态对比） |

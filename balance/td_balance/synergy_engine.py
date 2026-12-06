@@ -1,12 +1,9 @@
-"""联动引擎 (B-3) — 根据玩家状态重算 active 联动规则。
+"""联动引擎 (B-3) — 根据玩家状态重算 active 联动规则（与客户端 synergy_engine.gd 同口径）。
 
 触发条件（GDD §7，对齐境界树）：
-  - bond_devoured_set: <path_id>  → 该体系修满所有境界（path_realm[id] >= len(realms)）
-  - affix_owned: <affix_id>       → 拥有该词条（技能/装备；B-3 简化：检查技能 base_affixes）
-  - equipment_affix: <affix_id>   → 装备该词条（B-3 简化：同 affix_owned）
-
-技能已重构为"每体系 1 个起点技能"：选了体系自动获得，修满体系即触发对应联动，
-故不再需要 skill_owned / skill_tag 条件（修满体系 = 自动拥有其起点技能）。
+  - bond_devoured_set: <path_id>          → 该体系修满所有境界（path_realm[id] >= len(realms)）
+  - path_realm: {path_id: ">=N"}          → 该体系已完成境界数 ≥ N（本体系联动）
+  - affix_owned / equipment_affix: <id>   → 装备里程碑已选该词条（按 id 精确匹配；池外词条不可达）
 
 效果：返回 active 联动的 effect dict 列表，供 resolve_player 累加。
 
@@ -14,8 +11,15 @@
 """
 from __future__ import annotations
 
+from .combat_stats import scaled_effect
 from .loader import load_synergies
 from .schemas import SynergyDef
+
+
+def _min_realm(spec: str) -> int:
+    """把 '>=2' 解析成 2；兼容裸数字 '2'。"""
+    s = str(spec).strip()
+    return int(s[2:]) if s.startswith(">=") else int(s)
 
 
 class SynergyEngine:
@@ -49,14 +53,17 @@ class SynergyEngine:
                 if realms is None:
                     return False
                 return state.path_realm.get(val, 0) >= len(realms)
-            elif key == "affix_owned":
-                return self._has_affix(val, state, pools)
-            elif key == "equipment_affix":
-                # B-3 简化：与 affix_owned 同处理
-                return self._has_affix(val, state, pools)
+            elif key == "path_realm":
+                # 体系进度：{path_id: ">=N"} —— 已完成境界数 ≥ N，多项须全部满足
+                if not isinstance(val, dict):
+                    return False
+                return all(state.path_realm.get(str(pid), 0) >= _min_realm(spec)
+                           for pid, spec in val.items())
+            elif key in ("affix_owned", "equipment_affix"):
+                return self._has_affix(val, state)
             elif key == "bond_owned":
-                # 兼容旧：羁绊在池中
-                return val in state.bond_pool
+                # 兼容旧：羁绊在池中（含已吞噬——客户端 devoured_bonds 仍算 owned）
+                return val in state.bond_pool or val in getattr(state, "devoured_bonds", [])
         return False
 
     def _path_realms(self, path_id: str, pools):
@@ -65,25 +72,20 @@ class SynergyEngine:
                 return p.realms
         return None
 
-    def _has_affix(self, affix_id: str, state, pools) -> bool:
-        """检查玩家是否拥有某词条（来自技能的 base_affixes）。
-
-        B-3 简化：检查技能的 base_affixes 列表。
-        装备词条需要 PlayerState 追踪，当前未实装，故仅查技能。
-        """
-        affix_ids = set()
-        skill_map = {s.id: s for s in pools.skills}
-        for sid in state.skills:
-            s = skill_map.get(sid)
-            if s:
-                affix_ids.update(s.base_affixes)
-        return affix_id in affix_ids
+    def _has_affix(self, affix_id: str, state) -> bool:
+        """玩家是否已选该装备词条（equip_affix_ids，按 id 精确匹配）。
+        与客户端 SynergyEngine._has_affix 同口径——只查装备里程碑词条。"""
+        return affix_id in getattr(state, "equip_affix_ids", [])
 
 
 def apply_synergies(pc, state, pools, engine: SynergyEngine) -> list[str]:
-    """把 active 联动的 effect 累加进 PlayerCombat，返回触发的联动 id 列表。"""
+    """把 active 联动的 effect 累加进 PlayerCombat，返回触发的联动 id 列表。
+
+    词条「联动增幅」：所有联动效果 ×(1 + synergy_effect_mult)（与客户端同口径）。
+    """
     active = engine.active(state, pools)
+    mult = 1.0 + pc.special.synergy_effect_mult
     for syn in active:
         if syn.effect:
-            pc.accumulate(syn.effect)
+            pc.accumulate(scaled_effect(syn.effect, mult))
     return [s.id for s in active]

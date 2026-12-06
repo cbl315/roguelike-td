@@ -1,33 +1,43 @@
-# 经济系统数值 (GDD §3.4)
-# 局内货币 = 金币（仅当局有效）。
+# 经济系统数值 — 以客户端实际运行为准（2026-12 对齐轮：模拟器镜像客户端，不再自带一套规则）
+# 局内货币 = 金币（仅当局有效）。开局 0 金。
+# 客户端对应实现：
+#   enemy.gd（击杀奖励 2.5/4/8，分裂 mini 一半，Boss 召唤物 3）
+#   game_manager.gd（清波奖励 30 + 5×波次，提前清完剩余时间每秒 2 金；每秒金币走 earn）
+#   build_state.gd（收入 ×金币乘区 ×(1+双倍概率) 再 ×1.03；抽卡 30+10×本局已抽 封顶 60；装备 20+8×等级）
+#   lobby.gd（每次付费抽卡 1 次免费刷新；池满可替换，取消原额退款）
+#
+# 收入（击杀/清波/被动/一次性金币）全部走"收入结算"：
+#   实得 = 额度 × (1 + Σgold_mult + Σgold_gain_mult) × (1 + 双倍金币概率) × econ_mult
+#   花费不乘；种子金币与退款只乘 econ_mult。
 income:
-  base_passive: 3          # B-3 校准：恢复到能买 build（×3 of B-2 极低值；囤积 1439 可控）
-  per_kill: 1.5            # ×3
-  per_wave_clear: 60       # 提高清波奖励，让前期多抽羁绊
-  elite_bonus: 30          # ×3
-  boss_bonus: 120          # ×3
+  base_passive: 0            # 客户端无基础被动收入；每秒金币只来自装备等级/词条（gold_per_sec_delta）
+  # 普通怪 kill_reward。2026-12-06：2 → 2.5。清波奖励改成按击杀比例发之后，新手胜率从 33% 掉到 21%
+  # （每波杀九成左右、清波奖励随之打折）。击杀金币是"打了就有"的收入，加在这里只补到清不完的构筑：
+  # 模拟 1000 局贪心 54.5% → 55%（贪心卡在后段的战力墙，不缺钱）、新手 21% → 34%（回到修订前水平）。
+  # 试过的其它改法见 docs/GAME_DESIGN.md §14.5。
+  # 同日再校准：2.5 → 2.25。四个体系都能选为起点后，新手混合画像强了约 10 个点（斗破起点尤其强），
+  # 配合尾段成长 1.25 → 1.24（waves.yaml）：两组各 1000 局贪心 54.2% / 50.6%、新手 35.8% / 34.3%。
+  # 击杀金币对两个画像的杠杆比约 8:1（只补到前中期就吃紧的弱构筑），所以用它压新手、不动贪心。
+  # 见 docs/GAME_DESIGN.md §14.6。
+  per_kill: 2.25
+  per_kill_elite: 4          # 精英波（5/15/25）整波都是精英
+  per_kill_boss: 8           # Boss 波（10/20/30）唯一大 Boss
+  per_wave_clear: 30         # 清波奖励 = 30 + 5×波次
+  clear_per_wave: 5
+  time_bonus_per_sec: 2      # 提前清完：ceil(剩余秒) × 2
+  econ_mult: 1.03            # 所有到账金币 ×1.03（BuildState.add_gold）
+  starting_gold: 0           # 开局 0 金——第 1 波纯白手起家
 
 # 玩家支出
 costs:
-  draw_bond: 30            # 抽羁绊（3 选 1）
-  bond_draw_increment: 10  # 每次抽取递增
-  bond_draw_cap: 60        # 抽取成本上限（30+10×n 封顶 60，防后期不敢抽）
-  equipment_upgrade_base: 15   # 装备升级：cost = base + 4*level
-  equipment_upgrade_per_level: 4
-  skill_skip_reward: 20    # 3 选 1 全跳过换的金币
-  devour: 80               # 吞噬羁绊组合消耗（金币 sink，GDD §6.1；每套仅一次，非 scalable sink）
+  draw_bond: 30              # 抽羁绊：30 + 10×本局已抽次数，封顶 60
+  bond_draw_increment: 10    # 整局累计（不清零）
+  bond_draw_cap: 60
+  equipment_upgrade_base: 20 # 装备升级：cost = 20 + 8×当前等级（每级给 +1 金/秒 或 +0.5/击杀）
+  equipment_upgrade_per_level: 8
+  devour: 0                  # 吞噬自动触发且免费
 
-# 商店刷新/锁定（GDD §4.4 / ENGAGEMENT M2）—— 小丑牌式刷新找关键牌
-# 让"攒钱 = 更多重投 = 更易凑齐 combo"，咬合经济层与构筑层。
-# B-2 校准：成本调高、上限收紧，使后期操作数落在 1.5-2 次/波。
+# 刷新（lobby.gd）：每次付费抽卡自带 reroll_cap_per_draw 次免费刷新；
+# 词条「三思后行」+1，Boss Debuff 封印之手 -1（仅 Boss 波后那次大厅）。原"重投递增计价"已不存在。
 shop_reroll:
-  skill_reroll_base: 20        # 技能重投基础成本
-  skill_reroll_increment: 5    # 每次递增
-  bond_reroll_base: 15         # 羁绊重投基础成本
-  bond_reroll_increment: 5
-  reroll_cap_per_wave: 3       # 每波软上限（技能/羁绊合计），收紧防过频
-  lock_cost: 5                 # 锁定一张牌的成本（金）
-
-# 设计目标：每波 1.5–2 次 Rogue 操作（B-2 用此校验，含重投动作）
-target:
-  rogue_ops_per_wave: [1.5, 2.0]
+  reroll_cap_per_draw: 1

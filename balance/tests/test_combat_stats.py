@@ -41,12 +41,23 @@ def test_accumulate_economy_keys():
     assert abs(pc.economy.gold_mult - 1.15) < 1e-9
 
 
-def test_all_stats_pct_delta_applies_multiple():
+def test_all_stats_pct_delta_matches_client():
+    """全属性：攻击 +5%、暴击率 +2.5%——客户端 EffectResolver 口径（不含生命）。"""
     pc = PlayerCombat()
     pc.accumulate({"all_stats_pct_delta": 0.05})
-    # atk 和 hp 都加 5%
     assert abs(getattr(pc.offense, "_atk_pct_bonus", 0) - 0.05) < 1e-9
-    assert abs(pc.survival._hp_pct_bonus - 0.05) < 1e-9
+    assert abs(pc.offense.crit_rate - (CombatStats().crit_rate + 0.025)) < 1e-9
+    assert abs(pc.survival._hp_pct_bonus) < 1e-9
+
+
+def test_starting_skill_and_devour_resonance_keys():
+    """起点技能 atk_ratio_delta（+0.5 → 1.5）与词条「吞噬共鸣」的 key 进各自字段。"""
+    pc = PlayerCombat()
+    pc.accumulate({"atk_ratio_delta": 0.5})
+    assert abs(pc.offense.atk_ratio - 1.5) < 1e-9
+    pc.accumulate({"final_dmg_per_devour": 0.04})
+    assert abs(pc.special.final_dmg_per_devour - 0.04) < 1e-9
+    assert pc.offense.final_dmg_mults == []   # 折算在 resolve_player 里按已吞噬境数做
 
 
 def test_unknown_key_ignored():
@@ -56,7 +67,38 @@ def test_unknown_key_ignored():
     # 不抛异常即通过
 
 
-def test_status_recorded():
+def test_projectile_delta_adds_projectile():
+    """符文吞噬奖励 projectile_delta 必须真的加弹数（唯一的弹数键；下限 1）。
+
+    回归（2026-12-06）：弹数键曾有两个写法（projectile_delta / projectile_count_delta），
+    数据与解析器各认一个 → 选了等于没选。遗留的 projectile_count_delta 已删除，两端只认 projectile_delta。
+    """
     pc = PlayerCombat()
-    pc.accumulate({"status": "heaven_emperor"})
-    assert "heaven_emperor" in pc.special.statuses
+    pc.accumulate({"projectile_delta": 1})
+    assert pc.offense.projectile_count == 2
+    pc.accumulate({"projectile_delta": -5})
+    assert pc.offense.projectile_count == 1
+
+
+def test_per_projectile_dmg_mult_diminishing_is_builtin():
+    """散射递减只来自内置常量（expected_dps 里 1 + (n-1)×0.85），单发伤害不随弹数变化。
+    """
+    from td_balance.combat import damage as dmg
+
+    enemy = dmg.EnemyStats(armor=0.0)
+    base = PlayerCombat()
+    declared_only = PlayerCombat()
+    declared_only.accumulate({"projectile_delta": 2})
+    assert abs(dmg.expected_hit_dmg(declared_only.offense, enemy)
+               - dmg.expected_hit_dmg(base.offense, enemy)) < 1e-9
+
+
+def test_multishot_dps_matches_volley_model():
+    """多重射 DPS 倍率 = 1 + (n-1)×0.85（客户端齐射按同模型实现）。"""
+    from td_balance.combat import damage as dmg
+
+    one = dmg.CombatStats(atk=100, crit_rate=0.0, crit_dmg=1.0, projectile_count=1)
+    four = dmg.CombatStats(atk=100, crit_rate=0.0, crit_dmg=1.0, projectile_count=4)
+    enemy = dmg.EnemyStats(armor=0.0)
+    ratio = dmg.expected_dps(four, enemy) / dmg.expected_dps(one, enemy)
+    assert abs(ratio - (1.0 + 3 * dmg.MULTISHOT_PER_PROJECTILE_DMG_MULT)) < 1e-9

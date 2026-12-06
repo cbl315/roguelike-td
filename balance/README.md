@@ -2,10 +2,10 @@
 
 把《roguelike-td》GDD（`docs/GAME_DESIGN.md`）里的**战斗公式、敌人曲线、经济数值、抽取权重**编码成可执行、可单测的 Python 代码，在写任何游戏代码之前先验证数值自洽。
 
-这套代码 + `data/*.yaml` 是未来 **Godot 客户端 + 服务端校验器共享的 single source of truth**（同一套公式/数值表）。
+这套代码 + `data/*.yaml` 是 **Godot 客户端共享的 single source of truth**（同一套公式 / 数值表；服务端校验器留待后端启动时复用）。
 
-> 对应技术文档 `docs/TECHNICAL_ARCHITECTURE.md` 中"B 路线"。当前是 **B-1**：公式与曲线验证。
-> B-2（经济/抽取池）、B-3（完整 Run 模拟 + 联动引擎 + 蒙特卡洛）为后续批次。
+> 对应技术文档 `docs/TECHNICAL_ARCHITECTURE.md` 中的「B 路线」。B-1（公式与曲线）、B-2（经济 / 抽取池）、B-3（完整 Run 模拟 + 联动引擎 + 蒙特卡洛）都已落地。
+> 这里是数据的 single source of truth：经 `export_json.py` 导出给 Godot 客户端，两端各有测试锁定一致。
 
 ---
 
@@ -36,32 +36,47 @@ uv run python validate.py --site      # 同上 + 生成 site/ 静态站点
 # 一键：跑全部单测 + 打印 30 波曲线表 + 第 15 波走查
 python validate.py
 
-# 仅跑测试
-pytest
+# 仅跑测试（207 用例）
+uv run pytest -q
 ```
 
 ## 产出
 
 - **30 波曲线表**（血量 / 总血量 / 时长 / 所需 DPS）—— 对照 GDD §3.3。
 - **第 15 波 build 走查**（逐步展开每个乘区）—— 对照 GDD §8。
+- **蒙特卡洛胜率**（`run_report.py`，贪心 / 新手画像当前约 54% / 36%）—— 对照 GDD §11。
+- **分体系诊断**（`diag_paths.py`）与**参数扫描**（`scan_params.py`）—— 调参时看哪个参数动多少。
 - 测试失败 = GDD 数值与代码不一致，需 review。
 
 ## 目录
 
 ```
 balance/
-  data/*.yaml      内容数据（SSOT，策划改这里）
-  td_balance/      核心纯逻辑（combat/damage.py, curves.py ...）
-  reports/         曲线表 / build 走查输出
-  tests/           单测（含把 GDD §8 锁成回归基线）
-  validate.py      一键验证
+  data/*.yaml          内容数据（SSOT，策划改这里）
+  td_balance/          核心纯逻辑，主要文件：
+    combat/damage.py     伤害公式（Master Damage Pipeline）
+    combat_stats.py      effect key → 战斗 / 经济属性
+    curves.py            波次曲线（含后 10 波逐波表）
+    economy.py           经济公式（升级价格、抽卡价格、清波奖励…）
+    rogue_pools.py       羁绊阶梯抽取、装备词条池、里程碑
+    synergy_engine.py    联动规则匹配
+    strategy.py          玩家画像（贪心 / 新手 / 单体系）的花钱与选卡启发式
+    wave_sim.py          波内逐拍战斗（刷怪时刻表、集火、大招、承压、回血）
+    run_sim.py           一局 30 波的完整模拟；run_sim_flags.py 是开关（消融用）
+  export_json.py       yaml → client/data/*.json（改了数据必跑）
+  validate.py          一键验证；run_report.py / diag_paths.py / scan_params.py 见上
+  reports/             曲线表 / build 走查输出
+  tests/               单测（207；含 GDD §8 走查基线、两端效果键对照）
 ```
 
 ## 修改流程
 
 1. 改 `data/*.yaml`（数值）或 `td_balance/`（公式）。
-2. 跑 `python validate.py`。
-3. 若 `test_walkthrough` 失败 → 你改动了 GDD 已锁定的基线，确认是否真的要改 GDD，还是改错了代码。
+2. 跑 `uv run pytest`（或 `uv run python validate.py`，附带曲线表）。
+3. 改了 `data/*.yaml` → 跑 `python3 export_json.py` 同步客户端；`tests/test_effect_key_parity.py` 会拦住没导出的情况。
+4. 若 `test_walkthrough` 失败 → 你改动了 GDD 已锁定的基线，确认是否真的要改 GDD，还是改错了代码。
+
+> 口径原则：模拟器与实际运行的客户端规则不一致时，以客户端为准、改模拟器；客户端有 bug 则两端一起修并补回归。
 
 ## 分体系诊断（数值调参主工具）
 
@@ -72,3 +87,5 @@ python diag_paths.py -n 200     # 快速迭代小样本
 
 输出各体系的胜率、死亡波次中位、w5-15 死亡数、末期 DPS 与死亡热点——定位
 "哪条体系在哪个波次失血"，是历次数值轮的主抓手。
+
+四个可选起点（遮天 / 星辰变 / 宠魅 / 斗破）的强度对照见 `docs/GAME_DESIGN.md` §14.6——当前差异很大，是下一轮数值工作的第一项。

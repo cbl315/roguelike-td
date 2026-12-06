@@ -14,96 +14,125 @@
 #   magic_dmg_taken_mult   怪受法术伤害倍率（0.5 = 减免 50%）
 #   physical_dmg_taken_mult 怪受物理伤害倍率
 #   enemy_speed_mult       怪移速倍率
-#   reflect_pct            怪反弹受击伤害比例
-#   ult_energy_mult        大招能量获取倍率
+#   reflect_hp_pct_per_hit 镜面之甲：每次弹道命中扣英雄最大生命比例（与伤害量脱钩）
+#   reflect_hp_pct_per_sec 镜面之甲：任意 1 秒滑动窗口内的扣除上限（% 最大生命；≤0 = 不设上限）
+#   ult_energy_mult        大招能量获取倍率（被动 / 受击 / 击杀充能一并乘）
 #   core_hp_loss_per_hit   每次受击额外掉核心血（%）
 #   boss_hp_mult           Boss 血量倍率
 #   boss_regen_pct_per_5s  Boss 每 5s 回血（% max hp）
-#   healing_disabled       玩家回血全部失效
+#   healing_mult           玩家回血效果倍率（0.3 = 回血 -70%；弹道吸血 / 节拍回复 / 击杀回血全部乘）
+#
+# desc = 玩家可见的效果说明（2026-12-06：此前预告只有名字和图标，玩家不知道它到底削什么）。
+# 客户端三处展示：波间预告条下方 / Boss 波开场横幅 / Boss 血条下方整波常驻。
+# 按「实际运行的客户端」的生效口径写，不按设计意图写——改效果时同步改 desc。
+#   新增中文后跑 client/tests/test_font_coverage.gd：UI 字体是子集，缺字会显示成方框。
 bosses:
   - id: blind_eye
     name: 致盲之眼
     debuff: { crit_dmg_mult_delta: -0.5 }
+    desc: "暴击伤害 -50%"
     counters: 暴击流
 
   - id: crit_shatter
     name: 暴击瓦解
     debuff: { crit_rate_delta: -0.3 }
+    desc: "暴击率 -30%"
     counters: 暴击流（率向，配合致盲之眼形成双重软克制）
 
   - id: armor_break
     name: 破甲之兆
     debuff: { armor_pen_mult_delta: -1.0 }
+    desc: "护甲穿透归零"
     counters: 穿甲流
 
   - id: single_shot_curse
     name: 单发之咒
     debuff: { projectile_delta: -2 }
+    desc: "弹数 -2（至少保留 1 发）"
     counters: 多重射流
 
   - id: immovable
     name: 不动如山
     debuff: { immune_cc: true }
+    desc: "敌人免疫控制"
     counters: 控制流
 
   - id: greed_devour
     name: 贪婪之噬
     debuff: { gold_gain_mult_delta: -0.5 }
+    desc: "击杀金币 -50%"
     counters: 经济流
 
   - id: bond_suppress
     name: 羁绊压制
     debuff: { bond_effect_mult_delta: -0.3 }
+    desc: "造成的伤害 -30%"   # 实际挂法：塞一个 ×0.7 的最终伤害乘区（大招也吃），不是只削羁绊
     counters: 数值堆叠流
 
   - id: seal_hand
     name: 封印之手
     debuff: { draw_reroll_delta: -1 }
+    desc: "Boss 波之后的大厅：免费刷新 -1"
     counters: 抽取流
 
   - id: magic_resist
     name: 法术抗性
     debuff: { magic_dmg_taken_mult: 0.5 }
+    desc: "法术伤害 -50%"
     counters: 法术流
 
   - id: physical_resist
     name: 物理抗性
     debuff: { physical_dmg_taken_mult: 0.5 }
+    desc: "物理伤害 -50%"
     counters: 物理流
 
   - id: swift_order
     name: 急行之令
     debuff: { enemy_speed_mult: 1.5 }
+    desc: "敌人移速 +50%"
     counters: 慢速重击流
 
   - id: mirror_armor
     name: 镜面之甲
-    debuff: { reflect_pct: 0.2 }
-    counters: 高频低伤流
+    # 2026-12-06 重做：原「反弹 20% 命中伤害」无视无敌帧——伤害随构筑指数涨而血量不涨，
+    # 中后期构筑在 Boss 波开打几秒内就被自己打死（越强死得越快），违背"痛但不致命"。
+    # 现在与伤害量脱钩：每次弹道命中扣英雄最大生命 0.5%，任意 1 秒内合计不超过 1%。
+    # 校准（模拟器，强制三个 Boss 波都带 vs 空 debuff 对照，500 局/格）：贪心 52.6% vs 52.8%（9% 吸血完全对冲）、
+    # 新手 18.6% vs 23.6%；每秒上限 0.5%–3% 结果相同（命中频率没那么高），0.75%/发起新手掉 9 个点、
+    # 1%/发掉 15 个点。上限取 1% 是"不致死"兜底：整波不停手又没吸血，最长的第 30 波也最多扣 55%。
+    debuff: { reflect_hp_pct_per_hit: 0.005, reflect_hp_pct_per_sec: 0.01 }
+    desc: "每次命中敌人：扣 0.5% 最大生命（每秒最多 1%）"
+    counters: 高频 / 多重射流
 
   - id: ult_seal
     name: 大招禁制
     debuff: { ult_energy_mult: 0.2 }
+    desc: "大招能量获取 -80%"
     counters: 大招流
 
   - id: rebound_force
     name: 反噬之力
     debuff: { core_hp_loss_per_hit: 0.005 }   # 每次受击额外掉 0.5% 核心血
+    desc: "每次被敌人碰到：额外扣 0.5% 最大生命"
     counters: 挂机流
 
   - id: immortal_body
     name: 不灭之躯
     debuff: { boss_hp_mult: 1.5 }
+    desc: "Boss 血量 +50%"
     counters: DPS 不足
 
   - id: regen_core
     name: 回春之核
     debuff: { boss_regen_pct_per_5s: 0.05 }
+    desc: "Boss 每 5 秒回复 5% 血量"
     counters: 无斩杀
 
   - id: heal_seal
     name: 禁疗之印
     debuff: { healing_mult: 0.3 }            # 回血效果剩 30%（即 −70%），保留余地不致命
+    desc: "回血 -70%（吸血 / 节拍回复 / 击杀回血）"   # 2026-12-06 按设计补齐：此前只乘弹道吸血
     counters: 生存/回血流
 
 # 主线 3 个 Boss（10/20/30 波），每局从全池随机抽 3 个且打乱顺序。

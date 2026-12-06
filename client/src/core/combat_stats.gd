@@ -39,7 +39,12 @@ const BASE_MAX_HP := 1000.0
 var hp_pct_bonus: float = 0.0             # Σ hp% 加成（effective_max_hp 时乘 base）
 var lifesteal_pct: float = 0.0            # 吸血（造成伤害的比例回血）
 var pet_atk_pct: float = 0.0   # 召唤系加成（宠物组装时读取）
-var damage_reduction: float = 0.0         # 减伤（受伤百分比减少）
+var damage_reduction: float = 0.0         # 减伤（受伤百分比减少；可为负=诅咒「易碎」）
+var dmg_taken_mult: float = 0.0           # 受伤倍率（诅咒：受伤 +25% → ×1.25）
+var regen_per_5s: float = 0.0             # 每 5s 回血（占最大血量比例）
+var heal_on_kill_pct: float = 0.0         # 击杀回血（占最大血量比例）
+var core_hp_loss_per_5s: float = 0.0      # 每 5s 流失生命（诅咒「焚天」）
+var final_dmg_per_devour: float = 0.0     # 词条「吞噬共鸣」：每个已吞噬境界的最终伤害加成（assemble 时按境数折算）
 
 
 ## 算入 hp_pct 加成后的最大血量

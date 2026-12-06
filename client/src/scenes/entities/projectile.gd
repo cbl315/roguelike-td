@@ -16,6 +16,11 @@ var _damage: float = 0.0
 var _crit: bool = false
 var _life: float = 0.0
 const MAX_LIFE := 2.0
+var _from: Vector2 = Vector2.ZERO   # 发射点（命中击退方向 = 发射点 → 敌人）
+
+# ── 齐射外扩（多重射散射弹）：先向外甩再收回目标 → 扇形齐射观感 ──
+var _spread_vel: Vector2 = Vector2.ZERO
+const SPREAD_DECAY := 2200.0   # px/s²，线性衰减归零
 
 # ── 敌方直线弹道（可躲避）：发射瞬间锁定方向，飞行中不再追踪英雄 ──
 var _enemy_linear := false
@@ -40,11 +45,14 @@ func _ready() -> void:
 
 
 ## from=发射点, target=锁定目标, damage=到达时结算的伤害, crit=是否暴击（伤害数字用）
-func setup(from: Vector2, target: Node2D, damage: float, crit: bool = false) -> void:
+## spread_vel=齐射外扩初速（多重射散射弹用；默认零 = 直线追踪）
+func setup(from: Vector2, target: Node2D, damage: float, crit: bool = false, spread_vel: Vector2 = Vector2.ZERO) -> void:
 	global_position = from
 	_target = target
 	_damage = damage
 	_crit = crit
+	_from = from
+	_spread_vel = spread_vel
 
 
 ## 敌方弹道（可躲避）：直线飞行 + 碰撞命中。方向在发射瞬间锁定，
@@ -70,11 +78,19 @@ func _process(delta: float) -> void:
 	var dist: float = dir.length()
 	if dist < arrive_dist:
 		# 到达：对锁定的原目标结算伤害（不会误伤途中敌人）
-		_target.take_damage(_damage)
+		# 敌人走 take_damage_from（击退 + 受击僵直）；其它目标退回普通扣血
+		var enemy := _target as Enemy
+		if enemy != null:
+			enemy.take_damage_from(_damage, _from, _crit)
+		else:
+			_target.take_damage(_damage)
 		hit_target.emit(_target, _damage, _crit)
 		queue_free()
 		return
 	global_position += dir.normalized() * speed * delta
+	if _spread_vel != Vector2.ZERO:
+		global_position += _spread_vel * delta
+		_spread_vel = _spread_vel.move_toward(Vector2.ZERO, SPREAD_DECAY * delta)
 	# #3: 记录拖尾位置（local 坐标，相对于 projectile 自身）
 	_trail.push_front(Vector2.ZERO)   # 当前位置就是局部原点
 	if _trail.size() > TRAIL_LEN:
@@ -106,6 +122,24 @@ func _process_enemy_linear(delta: float) -> void:
 		_trail.pop_back()
 	_juice.tick(delta, true, 1.0)
 	queue_redraw()
+
+
+## 齐射散射选靶：主目标 radius 内的其它敌人，按离主目标的距离近者优先，最多 k 个。
+## 静态纯函数（只依赖入参）——client/tests/test_multishot.gd 直接验证。
+static func pick_scatter_targets(primary: Node2D, enemies: Array, k: int, radius: float) -> Array:
+	if k <= 0 or primary == null or not is_instance_valid(primary):
+		return []
+	var ppos: Vector2 = primary.global_position
+	var cands: Array = []
+	for e in enemies:
+		if e == primary or not is_instance_valid(e) or not (e is Node2D):
+			continue
+		var en: Node2D = e as Node2D
+		if en.global_position.distance_to(ppos) <= radius:
+			cands.append(en)
+	cands.sort_custom(func(a: Node2D, b: Node2D) -> bool:
+		return a.global_position.distance_squared_to(ppos) < b.global_position.distance_squared_to(ppos))
+	return cands.slice(0, k)
 
 
 var _sprite_tex: Texture2D = null

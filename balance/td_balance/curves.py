@@ -1,7 +1,9 @@
 """敌人曲线 (GDD §3.3) — 波次血量/数量/时长/所需 DPS。
 
 公式：
-    enemy_hp    = base × growth^(wave-1)
+    enemy_hp    = base × growth^(wave-1) × late_hp_mult(wave)
+    late_hp_mult：w ≤ late_from_wave → 1；之后逐波放大 accel^(m(m+1)/2)（m = min(波次, peak) − from）；
+                  peak 之后每波再乘 late_growth_table[波次] / growth（后 10 波逐波表，2026-12-06）
     enemy_count = round(base + per_wave × wave)
     wave_total_hp = enemy_hp × enemy_count   (Boss 波已含 Boss 本体，见 boss_share)
     wave_duration = base_sec + per_wave_sec × wave
@@ -14,14 +16,14 @@ boss_share 是 Boss 在总血量中的占比（仅影响 UI 血条分配，不�
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 @dataclass(frozen=True)
 class WaveParams:
     """波次曲线参数（来自 data/waves.yaml）。"""
     hp_base: float = 100.0
-    hp_growth: float = 1.098      # 与 data/waves.yaml 对齐（流派微调轮）
+    hp_growth: float = 1.110      # 与 data/waves.yaml 对齐（词条池统一轮，2026-12）
     count_base: int = 8
     count_per_wave: float = 1.50  # 与 data/waves.yaml 对齐（流派微调轮）
     duration_base: int = 25
@@ -30,15 +32,59 @@ class WaveParams:
     boss_share: float = 0.4          # Boss 占总血量比例（UI 用，不影响 required_dps）
     elite_every_n: int = 5
     main_quest_waves: int = 30
+    # 后段（2026-12-06 重做后 10 波）：玩家 w10–16 滚雪球、约 w15–17 买完全部内容，纯指数曲线
+    # 在 w15 之后形同虚设。late_from_wave 之后每波系数再乘 late_accel^(波次 − late_from_wave)
+    # （逐波放大）；到 late_peak_wave 为止，之后的波次改查逐波表 late_growth_table（相邻两波的单怪
+    # 血量系数，必须覆盖 peak+1..主线波数）——满配战力几乎同档，尾段难度要能逐波手调。
+    # 表里缺的波按 growth 兜底；late_from_wave 大于总波数 = 关闭。
+    late_from_wave: int = 16
+    late_accel: float = 1.44
+    late_peak_wave: int = 20
+    # 第 21–30 波逐波系数（与 data/waves.yaml 对齐，2026-12-06 重做后 10 波）
+    late_growth_table: dict[int, float] = field(default_factory=lambda: dict(_LATE_GROWTH_TABLE))
+
+
+_LATE_GROWTH_TABLE = {21: 37.17, 22: 25.47, 23: 25.14, 24: 24.36, 25: 22.21,
+                      26: 1.573, 27: 1.306, 28: 1.295, 29: 1.252, 30: 1.303}
 
 
 # ── 单项曲线 ──
 
+def late_hp_mult(wave: int, p: WaveParams = WaveParams()) -> float:
+    """后段对 base × growth^(wave-1) 的额外倍率。
+
+    相邻两波的血量系数：
+      wave ≤ late_from_wave            → growth
+      late_from_wave < wave ≤ peak     → growth × late_accel^(wave − late_from_wave)   逐波放大
+      wave > peak                      → late_growth_table[wave]                      逐波表
+    表里没有的波按 growth 兜底。
+    """
+    a = p.late_from_wave
+    if wave <= a:
+        return 1.0
+    has_peak = p.late_peak_wave > a
+    k = min(wave, p.late_peak_wave) if has_peak else wave
+    m = k - a
+    mult = p.late_accel ** (m * (m + 1) // 2) if m > 0 else 1.0
+    if has_peak and wave > p.late_peak_wave:
+        table = p.late_growth_table or {}
+        for w in range(p.late_peak_wave + 1, wave + 1):
+            mult *= table.get(w, p.hp_growth) / p.hp_growth
+    return mult
+
+
+def hp_growth_factor(wave: int, p: WaveParams = WaveParams()) -> float:
+    """第 wave 波相对第 wave−1 波的单怪血量系数（wave=1 时无意义，返回 1）。"""
+    if wave <= 1:
+        return 1.0
+    return enemy_hp(wave, p) / enemy_hp(wave - 1, p)
+
+
 def enemy_hp(wave: int, p: WaveParams = WaveParams()) -> float:
-    """单怪血量 = base × growth^(wave-1)。"""
+    """单怪血量 = base × growth^(wave-1) × 后段倍率（逐波放大 + 逐波表）。"""
     if wave < 1:
         raise ValueError("wave 必须 ≥ 1")
-    return p.hp_base * (p.hp_growth ** (wave - 1))
+    return p.hp_base * (p.hp_growth ** (wave - 1)) * late_hp_mult(wave, p)
 
 
 def enemy_count(wave: int, p: WaveParams = WaveParams()) -> int:

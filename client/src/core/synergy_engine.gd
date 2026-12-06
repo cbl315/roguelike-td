@@ -57,24 +57,43 @@ func _check(syn: Dictionary, build, pools) -> bool:
 ## 检查单个触发条件。cond 是 {key: value} 单键 dict。
 func _check_one(cond: Dictionary, build, pools) -> bool:
 	for key in cond.keys():
-		var val: String = String(cond[key])
+		var raw: Variant = cond[key]
 		match key:
 			"bond_devoured_set":
 				# 该体系已修满所有境界（path_realm[id] >= len(realms)）
+				var val: String = String(raw)
 				var max_realm: int = pools.path_max_realm(val)
 				if max_realm <= 0:
 					return false
 				return int(build.path_realm.get(val, 0)) >= max_realm
 			"affix_owned", "equipment_affix":
-				# 装备词条检查（当前简化：返回 true，等精确追踪）
-				return _has_affix(val, build)
+				# 装备词条检查：按里程碑已选词条的 id 精确匹配（与 Python synergy_engine 同口径）
+				return _has_affix(String(raw), build)
+			"path_realm":
+				# 体系进度：{path_id: ">=N"} —— 该体系已完成境界数 ≥ N（本体系联动用）
+				return _check_path_realm(raw, build)
 	return false
 
 
-func _has_affix(affix_id: String, build) -> bool:
-	# 简化：检查 accumulated_effects 里有没有对应词条
-	# 这里做近似匹配——检查 effect dict 里有没有和 affix_id 相关的 key
-	# 真正的 affix 追踪需要 M3 装备系统
-	# 当前：返回 true（让联动可触发，等 M3 做精确检查）
-	# TODO M3: 从 build.tracked_affixes 精确查询
+## 体系进度条件：{path_id: ">=N"}，path_realm[path_id]（已完成境界数）≥ N；多项须全部满足。
+func _check_path_realm(req: Variant, build) -> bool:
+	if not (req is Dictionary) or build == null:
+		return false
+	var d: Dictionary = req
+	for pid in d.keys():
+		var spec: String = str(d[pid])
+		var need: int = int(spec.trim_prefix(">=")) if spec.begins_with(">=") else int(spec)
+		if int(build.path_realm.get(str(pid), 0)) < need:
+			return false
 	return true
+
+
+## 玩家是否已选该装备词条（build.equip_affixes: [{id, name, polarity, effect}]）。
+## 此前恒返回 true → 「天帝雷罚」等组合联动无需「联动增幅」即可触发，与数据设计不符。
+func _has_affix(affix_id: String, build) -> bool:
+	if build == null:
+		return false
+	for a in build.equip_affixes:
+		if str(a.get("id", "")) == affix_id:
+			return true
+	return false

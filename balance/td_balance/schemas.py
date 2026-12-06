@@ -9,13 +9,12 @@ from typing import Any
 
 
 @dataclass(frozen=True)
-class AffixDef:
+class EquipAffixDef:
+    """装备里程碑词条（equipment.yaml affixes——与客户端三选一同一池）。"""
     id: str
     name: str
-    rarity: str                 # N/SR/SSR/UR/EX（统一评价档，2026-07-12 修订）
-    stacking: str               # add/mult/independent/chance/replace
-    effect: dict[str, Any]      # 修改 CombatStats 哪些字段
-    note: str = ""
+    polarity: str               # positive / curse
+    effect: dict[str, Any]      # 诅咒的 cost + benefit 已合并
 
 
 @dataclass(frozen=True)
@@ -25,7 +24,6 @@ class SkillDef:
     rarity: str                 # N/SR/SSR/UR/EX
     tags: list[str]
     atk_ratio: float
-    base_affixes: list[str]     # 自带词条 id
     note: str = ""
 
 
@@ -48,7 +46,6 @@ class RealmDef:
     name: str
     bonds: list[str]              # 此境界需要的羁绊 id
     reward: dict[str, Any] = field(default_factory=dict)
-    synergy_unlock: str = ""      # 顶级境界触发的联动 id
 
 
 @dataclass(frozen=True)
@@ -87,6 +84,7 @@ class SynergyDef:
 class EnemyHpCurve:
     base: float
     growth: float
+    late: dict | None = None      # 后段超指数参数（from_wave / accel / peak_wave / growth_table），见 curves.late_hp_mult
 
 
 @dataclass(frozen=True)
@@ -114,11 +112,16 @@ class WaveConfig:
 
 @dataclass(frozen=True)
 class IncomeDef:
-    base_passive: float
-    per_kill: float
-    per_wave_clear: float
-    elite_bonus: float
-    boss_bonus: float
+    """收入参数（与客户端实际实现同口径，见 data/economy.yaml 注释）。"""
+    base_passive: float                 # 客户端无基础被动收入（=0；每秒金币只来自装备）
+    per_kill: float                     # 普通怪击杀奖励
+    per_kill_elite: float = 4.0         # 精英波全精英
+    per_kill_boss: float = 8.0          # Boss 本体
+    per_wave_clear: float = 30.0        # 清波奖励基数（+ clear_per_wave × 波次）
+    clear_per_wave: float = 5.0
+    time_bonus_per_sec: float = 2.0     # 提前清完：剩余秒数 × 2（ceil）
+    econ_mult: float = 1.03             # 所有到账金币 ×此值（客户端 BuildState.add_gold）
+    starting_gold: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -126,7 +129,6 @@ class CostDef:
     draw_bond: float
     bond_draw_increment: float
     bond_draw_cap: float = 60.0          # 抽取成本上限
-    equipment_upgrade_base: float = 15.0
-    equipment_upgrade_per_level: float = 4.0
-    skill_skip_reward: float = 20.0
-    devour: float = 50.0
+    equipment_upgrade_base: float = 20.0
+    equipment_upgrade_per_level: float = 8.0
+    devour: float = 0.0                  # 客户端吞噬自动且免费

@@ -26,18 +26,59 @@ static func _ensure_loaded() -> void:
 		_params = parsed
 
 
-## 单怪血量 = base × growth^(wave-1)
+## 单怪血量 = base × growth^(wave-1) × 后段倍率（逐波放大 + 逐波表）
 static func enemy_hp(wave: int) -> float:
 	_ensure_loaded()
 	var hp: Dictionary = _params.get("enemy_hp", {})
-	return float(hp.get("base", 100.0)) * pow(float(hp.get("growth", 1.05)), wave - 1)
+	return float(hp.get("base", 100.0)) * pow(float(hp.get("growth", 1.05)), wave - 1) * late_hp_multiplier(wave)
+
+
+## 后段对 base × growth^(wave-1) 的额外倍率（与 Python curves.late_hp_mult 同式，参数见 waves.json 的 enemy_hp.late）。
+## 相邻两波的血量系数：
+##   wave ≤ from_wave        → growth
+##   from_wave < wave ≤ peak → growth × accel^(wave − from_wave)   逐波放大（追玩家的滚雪球）
+##   wave > peak             → growth_table[wave]                  逐波表（后 10 波，2026-12-06 重做）
+## 表里缺的波按 growth 兜底；没有 late 段 = 1.0（纯指数）。
+static func late_hp_multiplier(wave: int) -> float:
+	var hp: Dictionary = _params.get("enemy_hp", {})
+	var late: Dictionary = hp.get("late", {})
+	if late.is_empty():
+		return 1.0
+	var from_wave: int = int(late.get("from_wave", 0))
+	if wave <= from_wave:
+		return 1.0
+	var accel: float = float(late.get("accel", 1.0))
+	var peak: int = int(late.get("peak_wave", 0))
+	var has_peak: bool = peak > from_wave
+	var k: int = mini(wave, peak) if has_peak else wave
+	var m: int = k - from_wave
+	var mult: float = pow(accel, float(m * (m + 1)) / 2.0) if m > 0 else 1.0
+	if has_peak and wave > peak:
+		var growth: float = float(hp.get("growth", 1.05))
+		var table: Dictionary = late.get("growth_table", {})
+		for w in range(peak + 1, wave + 1):   # JSON 的键是字符串
+			mult *= float(table.get(str(w), growth)) / growth
+	return mult
 
 
 ## 怪物数量 = round(base + per_wave × wave)
+## 取整对齐 Python（SSOT 端 curves.enemy_count 用的 round 是"半数取偶"）：per_wave=1.5 时奇数波
+## 恰为 .5，roundi 的"半数进位"会多刷 1 只（w3/7/11/15/19/23/27），与模拟/GDD §3.3 对不上。
 static func enemy_count(wave: int) -> int:
 	_ensure_loaded()
 	var c: Dictionary = _params.get("enemy_count", {})
-	return roundi(float(c.get("base", 8)) + float(c.get("per_wave", 1.5)) * wave)
+	return _round_half_even(float(c.get("base", 8)) + float(c.get("per_wave", 1.5)) * wave)
+
+
+## Python round() 同款：半数取偶。per_wave 取 0.5 的倍数时 .5 可精确判定
+static func _round_half_even(x: float) -> int:
+	var f := floorf(x)
+	var r := x - f
+	if r < 0.5:
+		return int(f)
+	if r > 0.5:
+		return int(f) + 1
+	return int(f) if int(f) % 2 == 0 else int(f) + 1
 
 
 ## 该波时长（秒）= base + per_wave × wave
@@ -52,7 +93,7 @@ static func wave_total_hp(wave: int) -> float:
 	return enemy_hp(wave) * enemy_count(wave)
 
 
-## 是否 Boss 波
+## 该波所需 DPS = 总血量 / 时长
 static func required_dps(wave: int) -> float:
 	## 通关该波所需 DPS = 波总血量 / 时长（与 Python curves.required_dps 同式）
 	return wave_total_hp(wave) / maxf(wave_duration(wave), 1.0)

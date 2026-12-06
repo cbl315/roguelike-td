@@ -29,14 +29,12 @@ static func _read_json(filename: String) -> Dictionary:
 		push_error("JSON 解析失败: %s" % path)
 		return {}
 	return parsed as Dictionary
-	return parsed
 
 
 ## 加载全部内容数据。返回一个汇总 Dictionary。
 static func load_all() -> Dictionary:
 	var result := {}
 	result["skills"] = load_skills()
-	result["affixes"] = load_affixes()
 	result["bonds"] = load_bonds()
 	result["paths"] = load_paths()
 	result["synergies"] = load_synergies()
@@ -53,14 +51,6 @@ static func load_skills() -> Array:
 	var out: Array = []
 	for s in d.get("skills", []):
 		out.append(GameData.SkillData.from_dict(s))
-	return out
-
-
-static func load_affixes() -> Array:
-	var d := _read_json("affixes.json")
-	var out: Array = []
-	for a in d.get("affixes", []):
-		out.append(GameData.AffixData.from_dict(a))
 	return out
 
 

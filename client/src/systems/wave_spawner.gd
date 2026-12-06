@@ -9,6 +9,9 @@ signal wave_finished()
 
 @export var spawn_interval: float = 0.8   # 每只怪间隔秒数
 
+const FIRST_SPAWN_DELAY := 1.0   ## 首只延迟秒数（给"波次开始了"的缓冲）
+const LAST_SPAWN_MARGIN := 2.0   ## 末只出生后距波次计时器归零的余量（吸收计时器逐次重启的累计延迟）
+
 var _hero: Node2D = null
 var _room_rect: Rect2 = GameConst.ROOM_RECT
 var _enemies_to_spawn: int = 0
@@ -19,6 +22,7 @@ var _rng := RandomNumberGenerator.new()
 ## Boss Debuff 系统（game_manager 注入；急行之令/不灭之躯/回春之核作用于怪）
 var boss_debuffs: BossDebuffs = null
 var _boss_pending: bool = false   # Boss 波：待生成唯一大 Boss（第一只；其余为普通怪）
+var _wave_killed_hp: float = 0.0  # 本波已击杀血量：超时没清完时，清波奖励按击杀比例折算（wave_killed_ratio）
 
 @onready var _spawn_timer: Timer = $SpawnTimer
 
@@ -36,11 +40,13 @@ func start_wave(wave: int) -> void:
 	_enemies_to_spawn = count
 	_spawning = true
 	_boss_pending = WaveCurves.is_boss_wave(wave)
-	# #7: 渐进式刷怪 — 间隔 = 波次时长 / 敌人数量（均匀铺满整波，波越大刷越快）
+	_wave_killed_hp = 0.0
+	# #7: 渐进式刷怪 — 均匀铺满整波（波越大刷越快）。可用窗口 = 时长 − 首只延迟 − 末只余量。
+	# 旧式 时长/数量 的末只落在 时长−时长/数量+1：w16+ 的余量仅 0.03–0.3s，小于计时器逐次
+	# 重启的累计延迟（60FPS 实测 +0.4~0.6s）→ w20/w30 各少刷 1 只（被波次计时器截掉）。
 	var dur: float = WaveCurves.wave_duration(wave)
-	spawn_interval = maxf(0.3, dur / float(count))
-	# 首只延迟 1 秒（给"波次开始了"的缓冲）
-	_spawn_timer.wait_time = 1.0
+	spawn_interval = maxf(0.3, (dur - FIRST_SPAWN_DELAY - LAST_SPAWN_MARGIN) / float(count))
+	_spawn_timer.wait_time = FIRST_SPAWN_DELAY
 	_spawn_timer.start()
 
 
@@ -112,8 +118,18 @@ func _spawn_one() -> void:
 	enemy.global_position = _random_edge_pos()
 	enemy.reached_core.connect(_on_enemy_reached_core)
 	enemy.died.connect(_on_enemy_died)
+	enemy.minion_spawned.connect(_register_minion)
 	_active_enemies.append(enemy)
 	enemy_spawned.emit(enemy)
+
+
+## Boss 召唤的小怪：与分裂 mini 同样登记到活跃列表。
+## 回归（2026-12）：原先只 add_child、没登记 → 英雄索敌和大招都打不到、击杀不给钱、
+## 清场判定不数它，且永不清除地跨波残留。
+func _register_minion(mini: Enemy) -> void:
+	mini.reached_core.connect(_on_enemy_reached_core)
+	mini.died.connect(_on_enemy_died)
+	_active_enemies.append(mini)
 
 
 # ── 行为配比（数值轮 2026-10：中等强度，模拟同步见 run_sim ENEMY_BEHAVIOR_*）──
@@ -131,6 +147,15 @@ func register_enemy(e: Node) -> void:
 
 func unregister_enemy(e: Node) -> void:
 	_active_enemies.erase(e)
+
+
+## 外部注册实体（突破守关者）死亡：与普通怪走同一条结算——移出活跃表（全场清空则触发清场）
+## + 击杀信号（奖励 / 反馈 / 大招充能）。
+## 回归（2026-12 MCP 实测）：守关者死后没人移出活跃表 → 已释放的实例永久占位，之后每一波都只能
+## 等计时器归零（秒杀全场也不判清场、拿不到时间奖励），kill_reward 60 金也从未发放。
+func on_external_died(enemy: Enemy) -> void:
+	_remove_enemy(enemy)
+	EventBus.enemy_killed.emit(enemy)
 
 
 func _pick_kind() -> int:
@@ -174,8 +199,22 @@ func _on_enemy_died(enemy: Enemy) -> void:
 			var tex: Texture2D = SpriteAtlas.get_normal_enemy_tex(_rng)
 			if tex:
 				mini.set_sprite(tex)
+	_wave_killed_hp += enemy.max_hp
 	_remove_enemy(enemy)
 	EventBus.enemy_killed.emit(enemy)
+
+
+## 本波已击杀血量占「已击杀 + 场上剩余血量」的比例（模拟端 wave_sim.wave_killed_ratio 同式）。
+## 超时没清完时清波奖励按它折算：一只不杀拿 0（拖时间不再白拿），漏 1–2 只拿九成多。
+func wave_killed_ratio() -> float:
+	var remaining: float = 0.0
+	for e in _active_enemies:
+		if is_instance_valid(e) and not (e as Enemy)._dead:
+			remaining += (e as Enemy).current_hp
+	var total: float = _wave_killed_hp + remaining
+	if total <= 0.0:
+		return 1.0   # 没有怪要打
+	return clampf(_wave_killed_hp / total, 0.0, 1.0)
 
 
 ## 在房间边缘随机选一个出生点（离英雄至少 300px，避免贴脸刷）

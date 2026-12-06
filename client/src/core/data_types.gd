@@ -12,7 +12,6 @@ class SkillData:
 	var rarity: String         # N/SR/SSR/UR/EX
 	var tags: PackedStringArray
 	var atk_ratio: float
-	var base_affixes: PackedStringArray
 	var note: String
 
 	static func from_dict(d: Dictionary) -> SkillData:
@@ -22,29 +21,8 @@ class SkillData:
 		s.rarity = d.get("rarity", "N")
 		s.tags = PackedStringArray(d.get("tags", []))
 		s.atk_ratio = float(d.get("atk_ratio", 1.0))
-		s.base_affixes = PackedStringArray(d.get("base_affixes", []))
 		s.note = d.get("note", "")
 		return s
-
-
-# ── 词条 ──
-class AffixData:
-	var id: String
-	var name: String
-	var rarity: String
-	var stacking: String       # add/mult/independent/chance/replace
-	var effect: Dictionary
-	var note: String
-
-	static func from_dict(d: Dictionary) -> AffixData:
-		var a := AffixData.new()
-		a.id = d.get("id", "")
-		a.name = d.get("name", "")
-		a.rarity = d.get("rarity", "N")
-		a.stacking = d.get("stacking", "add")
-		a.effect = d.get("effect", {})
-		a.note = d.get("note", "")
-		return a
 
 
 # ── 羁绊 ──
@@ -70,14 +48,12 @@ class RealmData:
 	var name: String
 	var bonds: PackedStringArray
 	var reward: Dictionary
-	var synergy_unlock: String
 
 	static func from_dict(d: Dictionary) -> RealmData:
 		var r := RealmData.new()
 		r.name = d.get("name", "")
 		r.bonds = PackedStringArray(d.get("bonds", []))
 		r.reward = d.get("reward", {})
-		r.synergy_unlock = d.get("synergy_unlock", "")
 		return r
 
 

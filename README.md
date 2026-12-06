@@ -4,12 +4,13 @@
 四小说体系构筑（遮天/星辰变/宠魅/斗破）+ 符文融合万金油。Godot 4.6 客户端 +
 Python 数值模拟双端同步（同一套数据 SSOT）。
 
-## 当前状态（2026-11）
+## 当前状态（2026-12）
 
-- **核心玩法全闭环**：种子选体系 → 羁绊三选一 → 突破守关者考核升境 → Boss Debuff 应对（换/删）→ 手动大招
-- **数值**：整体胜率 ~51-53%（1000 局蒙特卡洛，目标带 50-55%）
-- **测试**：Python 109 用例 + Godot headless 7 套 + MCP 交互回归 10/10，全绿
+- **核心玩法全闭环**：开局无体系、抽卡抽到种子才解锁体系→ 羁绊三选一（付费抽卡，每次送 1 次免费刷新）→ 升装备 / 里程碑词条（装备守关者考核）→ Boss Debuff 应对（换/删）→ 手动大招
+- **数值**：贪心 42% / 新手 29%（蒙特卡洛，标准种子 400 局 × 2 画像）。满配构筑几乎同档，通关率对终局阈值是台阶——贪心 50-55% 的目标带目前没有稳健落点，原因与下一步见 GDD §14.7
+- **测试**：Python 207 用例 + Godot headless 17 套（`tools/run_headless_tests.sh`，含整工程启动检查），全绿；两端各有一份效果键守卫互相对照
 - 已完成 Web 导出 + 虚拟摇杆；iOS/Android 打包与服务端在 TODO
+- **已知待决**：四个起点的强度差很大（新手：斗破 74.5% / 宠魅 13.2%）；大招依赖度高于验收口径——见 [TODO](docs/TODO.md)
 
 ## 目录结构
 
@@ -27,17 +28,22 @@ site/      数值报告静态站点
 # 客户端：Godot 4.6 打开 client/ 工程，F5 运行
 #   调试键：G=+500金 B=跳Boss波 N=秒杀 Q=大招 R=重开 M=静音
 
+# 客户端回归：整工程 headless 启动检查 + client/tests/test_*.gd
+tools/run_headless_tests.sh
+
 # 数值端：
 cd balance
-python3 validate.py            # 全部单测 + 曲线表
-python3 run_report.py -n 1000  # 蒙特卡洛胜率报告
-python3 diag_paths.py -n 300   # 分体系胜率诊断
-python3 export_json.py         # yaml → client/data/*.json 同步
+uv run pytest -q                    # 全部单测（207）
+uv run python validate.py           # 全部单测 + 30 波曲线表 + build 走查
+uv run python run_report.py -n 1000 # 蒙特卡洛胜率报告
+uv run python diag_paths.py -n 300  # 分体系胜率诊断
+python3 export_json.py              # yaml → client/data/*.json 同步（改了 data/*.yaml 必跑）
 ```
 
 ## 文档
 
 - [游戏设计 GDD](docs/GAME_DESIGN.md)（§14 = 最新实现状态实录）
 - [技术架构](docs/TECHNICAL_ARCHITECTURE.md)
-- [待办 TODO](docs/TODO.md)（Boss 波设计、BGM、服务端等）
+- [待办 TODO](docs/TODO.md)（按优先级排的待办、实现与设计对齐轮的记录）
+- [心流与留存设计](docs/ENGAGEMENT_DESIGN.md)（各机制标题下标了实现状态）
 - [数值工具](balance/README.md) · [gmcp 实测工具](tools/gmcp/README.md)

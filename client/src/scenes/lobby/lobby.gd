@@ -1,29 +1,48 @@
 ## lobby.gd — 按需触发的选择器面板（M2 重构：不自动弹，玩家点 HUD 按钮打开）
 ## 羁绊选择器（需 build.bond_draw_cost() 金，递增 30→60）/ 装备升级。
-## （技能选择器已移除：技能改为每体系 1 个起点技能。）
+## （技能选择器已移除：技能不走抽取——体系入口是种子卡。）
+##
+## 羁绊候选的三条规则（2026-12-06，见下方 _draw_paid / _locked_offers 注释）：
+##   ① 候选只能由付费抽卡产生，只有已付费的候选才能拿 / 刷新；
+##   ② 没拿卡就关面板 = 退全款，不再白扣钱；
+##   ③ 退款时候选锁定到下一波开始——再抽卡是同样的候选，不能 0 成本反复重抽。
 extends Control
 class_name Lobby
 
 signal confirmed()
 
-const REROLL_BASE := 1
 ## 封印之手（Boss Debuff）：本会话刷新次数增减（game_manager 注入，波后大厅 -1）
 var reroll_delta: int = 0
 
+const NumFmt := preload("res://src/core/num_fmt.gd")   # 大数缩写（顶栏 DPS）
+
 
 func _reroll_cap() -> int:
-	return maxi(0, REROLL_BASE + reroll_delta)
+	# 基础 1 次 + 词条「三思后行」由 BuildState.reroll_cap 计算（纯逻辑，可 headless 单测）
+	if build == null:
+		return maxi(0, 1 + reroll_delta)
+	return build.reroll_cap(reroll_delta)
 
 var build: BuildState
 var pools: RoguePools
 
 var _bond_offers: Array = []
 var _rerolls_this_wave: int = 0
+# 候选只能来自付费抽卡（2026-12-06 MCP 实测：此前免费打开装备页再按 Tab 切到羁绊页，就会不付钱
+# 重新随机出 3 张候选，每按一次 Tab 刷一轮，点选直接白拿——抽卡成本 / 递增价格 / 免费刷新次数全被绕过）。
+#   _draw_paid      本次抽卡已付费、还没拿卡。只有这时 _bond_offers 才有内容、才能拿卡 / 刷新；
+#                   没拿卡就关面板 = 退全款（此前「稍后再选 / ESC」直接丢掉抽卡钱）。
+#   _locked_offers  退款时留下的候选：下次付费抽卡原样重开（不重新随机、免费刷新次数不重置），
+#                   到下一波开始才作废——否则取消退款后可以 0 成本无限重抽，刷到想要的卡再拿。
+var _draw_paid: bool = false
+var _locked_offers: Array = []
+var _locked_rerolls: int = 0
 var _current_tab: String = "bond"   # "bond" or "equipment"
 var _replace_mode: bool = false       # 池满替换模式：显示池子让玩家选扔哪个
 var _pending_offer: Dictionary = {}   # 替换模式下待入池的新羁绊
 var _milestone_select_mode: bool = false  # 装备里程碑 3 选 1 模式
 var _pending_milestone_options: Array = [] # 里程碑候选词条
+var _discard_mode: bool = false                # 断舍离超额：池上限被压到持有数以下，丢够才能关面板（GDD §6.2）
 
 @onready var _gold_label: Label = $TopBar/GoldLabel
 @onready var _info_label: Label = $TopBar/InfoLabel
@@ -46,114 +65,62 @@ func set_build_ref(p_build: BuildState, p_pools: RoguePools) -> void:
 		build.changed.connect(_render)
 
 
-## HUD 按钮"羁绊"触发：打开即扣 bond_draw_cost() 金，之后 3 选 1 和刷新都免费。
-## 开局选体系面板（游戏开始时调用）。
-## 当前只有遮天可选；星辰变/宠魅显示但灰色。
-func open_path_selection() -> void:
-	_current_tab = "path_select"
-	_render_path_selection()
-	visible = true
-	get_tree().paused = true
-
-
-## 渲染体系选择面板
-func _render_path_selection() -> void:
-	card_click_rects.clear()
-	for c in _cards_container.get_children():
-		c.queue_free()
-	for c in _actions.get_children():
-		c.queue_free()
-	_info_label.text = "选择你的修炼体系（决定本局玩法路线）"
-	# 体系卡片
-	var systems: Array = [
-		{"id": "zhutian", "name": "遮天", "desc": "物理伤害+肉盾+后期真伤\n9境界·43羁绊·九秘", "available": true},
-		{"id": "xingchenbian", "name": "星辰变", "desc": "法术AOE+星辰之力\n9境界·22羁绊", "available": true},
-		{"id": "chongmei", "name": "宠魅", "desc": "召唤养成+魂宠进化\n（敬请期待）", "available": false},
-	]
-	for i in systems.size():
-		var sys: Dictionary = systems[i]
-		var card: Control = _make_path_card(sys, i)
-		_cards_container.add_child(card)
-
-
-## 生成一张体系选择卡片
-func _make_path_card(sys: Dictionary, idx: int) -> Control:
-	var panel := Panel.new()
-	panel.custom_minimum_size = Vector2(360, 420)
-	var available: bool = sys.get("available", false)
-	var color := Color(0.2, 0.25, 0.35)
-	if available:
-		color = Color(0.15, 0.2, 0.35)   # 可选：深蓝
-	else:
-		color = Color(0.12, 0.12, 0.12)  # 不可选：暗灰
-	var style := StyleBoxFlat.new()
-	style.bg_color = color
-	style.border_width_left = 3; style.border_width_right = 3
-	style.border_width_top = 3; style.border_width_bottom = 3
-	style.border_color = Color(0.5, 0.7, 1.0) if available else Color(0.3, 0.3, 0.3)
-	panel.add_theme_stylebox_override("panel", style)
-	var vbox := VBoxContainer.new()
-	vbox.offset_left = 20; vbox.offset_right = 340
-	vbox.offset_top = 20; vbox.offset_bottom = 400
-	vbox.add_theme_constant_override("separation", 12)
-	panel.add_child(vbox)
-	# 体系名
-	var name_label := Label.new()
-	name_label.text = sys.get("name", "")
-	name_label.add_theme_font_size_override("font_size", 32)
-	if available:
-		name_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3))
-	else:
-		name_label.add_theme_color_override("font_color", Color(0.4, 0.4, 0.4))
-	vbox.add_child(name_label)
-	# 描述
-	var desc_label := Label.new()
-	desc_label.text = sys.get("desc", "")
-	desc_label.add_theme_font_size_override("font_size", 18)
-	desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	desc_label.custom_minimum_size = Vector2(300, 0)
-	vbox.add_child(desc_label)
-	# 选择按钮
-	var btn := Button.new()
-	if available:
-		btn.text = "选择此体系"
-		btn.pressed.connect(func(): _on_path_chosen(sys.get("id", "")))
-	else:
-		btn.text = "敬请期待"
-		btn.disabled = true
-	btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	vbox.add_child(btn)
-	return panel
-
-
-## 选了体系
-func _on_path_chosen(path_id: String) -> void:
-	build.choose_path(path_id)
-	close()   # 关闭面板 → confirmed 信号 → game_manager 开始第一波
-
-
+## HUD 按钮「羁绊」触发：打开即扣 bond_draw_cost() 金，之后 3 选 1 和刷新都免费。
+## 上次没拿卡就关面板的候选还在（_locked_offers）→ 这次付费后原样重开，不重新随机。
 func open_bond() -> void:
-	if build == null or not build.spend(build.bond_draw_cost()):
+	if build == null:
+		return
+	var cost: float = build.bond_draw_cost()
+	if not build.spend(cost):
 		return   # 金币不足
 	build.bonds_drawn += 1   # 递增下一次抽羁绊成本
+	build.last_bond_draw_paid = cost   # 没拿卡就关面板时按实付原额退款
+	_draw_paid = true
 	_current_tab = "bond"
-	_rerolls_this_wave = 0
-	_refresh_bond_offers()
+	_replace_mode = false
+	_pending_offer = {}
+	if _locked_offers.is_empty():
+		_rerolls_this_wave = 0
+		_refresh_bond_offers()
+	else:
+		_bond_offers = _locked_offers
+		_locked_offers = []
+		_rerolls_this_wave = _locked_rerolls   # 免费刷新次数沿用（用掉了就是用掉了）
+		_render()
 	visible = true
 
 
-## M3: HUD 按钮"装备"触发：装备升级界面
+## 新一波开始（game_manager._start_next_wave 调用）：上一波没拿卡的候选到此作废。
+## 没拿卡的抽卡因此每波至多免费看一次，不能在同一波里反复白看。
+func on_wave_started() -> void:
+	_locked_offers = []
+	_locked_rerolls = 0
+
+
+## M3: HUD 按钮「装备」触发：装备升级界面（免费打开；切到羁绊页不会凭空刷出候选，见 _on_toggle_tab）
 func open_equipment() -> void:
 	_current_tab = "equipment"
 	_render()
 	visible = true
 
 
+## 关面板。里程碑词条三选一期间不许关（关了等于把已经付过钱的词条丢掉）；
+## 断舍离超额没丢够也不许关（丢了才能继续，否则超出的羁绊白吃加成）。
+## 付费抽卡后还没拿卡就关（稍后再选 / ESC / 切去装备页再关 / 池满取消）：退全款，
+## 候选锁定到下一波开始（_locked_offers）——再抽卡看到的是同样的候选，刷不出新的。
 func close() -> void:
+	if _milestone_select_mode:
+		return
+	if _discard_mode:
+		return
+	if _draw_paid:
+		_draw_paid = false
+		_locked_offers = _bond_offers.duplicate()
+		_locked_rerolls = _rerolls_this_wave
+		_bond_offers = []
+		build.refund_bond_draw()
 	_replace_mode = false
 	_pending_offer = {}
-	_milestone_select_mode = false
-	_pending_milestone_options = []
 	visible = false
 	get_tree().paused = false
 	confirmed.emit()
@@ -175,7 +142,9 @@ func _refresh_bond_offers() -> void:
 	for b in pools._bonds:
 		if b.get("is_seed", false) and build.path_realm.has(b.get("seed_path", "")):
 			excluded.append(b.get("id", ""))
-	_bond_offers = pools.draw_bond_offers(3, prefer, excluded, build.path_realm)
+	# 词条「厄运契约」：传说卡（UR/EX）出现率上浮
+	_bond_offers = pools.draw_bond_offers(3, prefer, excluded, build.path_realm,
+		build.effect_sum("legendary_draw_chance_mult"))
 	_render()
 
 
@@ -189,8 +158,14 @@ func _render() -> void:
 		_gold_label.text = "金币: %d" % int(build.gold)
 		_build_label.text = build.summary()
 		var stats := build.assemble_stats()
-		_dps_label.text = "DPS: %.0f" % stats.expected_dps(20.0)
+		_dps_label.text = "DPS: %s" % NumFmt.short(stats.expected_dps(20.0))
 		_realm_label.text = _realm_text()
+	# 断舍离超额：丢够之前只渲染丢弃界面；刚丢够（overflow 归 0）则退出丢弃模式回到普通界面
+	if _discard_mode:
+		if build.pool_overflow() > 0:
+			_render_discard_mode()
+			return
+		_discard_mode = false
 	# 替换模式：池满了，让玩家选一个羁绊扔掉换新的
 	if _replace_mode:
 		_render_replace_mode()
@@ -201,11 +176,12 @@ func _render() -> void:
 	if _current_tab == "equipment":
 		_render_equipment_tab()
 		return
+	_clear_actions()   # 动作按钮在各渲染函数末尾按需重建（见 _record_card_rect）
 	# 默认/羁绊 tab
 	var offers: Array = _bond_offers
 	var prog: Dictionary = pools.cultivation_progress(build.bond_pool, build.path_realm)
 	if not prog.is_empty():
-		_info_label.text = "【%s·%s】境界进度: %d/%d  缺: %s" % [
+		_info_label.text = "【%s·%s】境界进度: %d/%d  可选: %s" % [
 			prog.get("path_name", ""), prog.get("realm_name", ""),
 			prog.get("owned_count", 0), prog.get("total_count", 0),
 			", ".join(prog.get("missing_names", []))
@@ -219,7 +195,12 @@ func _render() -> void:
 	var show_cards := true
 	if offers.is_empty():
 		var empty := Label.new()
-		empty.text = "当前可抽羁绊已全拥有\n请先突破境界解锁更多，或关闭继续战斗"
+		if _draw_paid:
+			empty.text = "当前可抽羁绊已全拥有\n请先突破境界解锁更多，或关闭继续战斗"
+		elif not _locked_offers.is_empty():
+			empty.text = "上次没拿卡的候选已保留：再点「羁绊」抽卡，看到的还是那几张\n（想要新的候选：先从里面拿一张，或等下一波开始）"
+		else:
+			empty.text = "羁绊候选要先抽卡：关掉面板，点左下角「羁绊」按钮"
 		empty.horizontal_alignment = 1   # CENTER
 		_cards_container.add_child(empty)
 		show_cards = false
@@ -230,6 +211,19 @@ func _render() -> void:
 			_cards_container.add_child(card)
 			# 记录卡片屏幕区域供手动点击检测（延迟一帧等布局完成）
 			call_deferred("_record_card_rect", card, i)
+	_add_bond_tab_actions()
+
+
+## 羁绊页底部的动作按钮（刷新 / 切页 / 稍后再选）。
+## 原先挂在延迟回调 _record_card_rect 里——每张卡片各触发一次，回调只该量卡片区域。
+func _add_bond_tab_actions() -> void:
+	if _current_tab != "bond":
+		return
+	var cap := _reroll_cap()
+	_add_action("刷新羁绊 (免费 %d/%d)" % [_rerolls_this_wave, cap], "_on_reroll_bond",
+		_draw_paid and _rerolls_this_wave < cap)
+	_add_action("切换 羁绊/装备 (Tab)", "_on_toggle_tab", true)
+	_add_action("稍后再选", "_on_confirm", true)
 
 
 ## 替换模式渲染：羁绊池满了，显示当前池中所有羁绊，玩家点一个 = 扔掉它换 pending_offer。
@@ -319,18 +313,50 @@ func _on_replace_pick(idx: int) -> void:
 		return
 	var discard_id: String = build.bond_pool[idx]
 	build.replace_bond(discard_id, _pending_offer)
+	# 拿到卡了：这次抽卡消费完毕（close 里不再退款）
+	_draw_paid = false
+	_bond_offers = []
 	# 退出替换模式
 	_replace_mode = false
 	_pending_offer = {}
 	close()
 
 
-## 替换模式：取消（退回 open 时扣的钱，因为没真正获得羁绊）。
+## 替换模式：取消 = 没拿卡就关面板 → 退全款 + 候选锁定到下一波开始（close 里统一处理）。
 func _on_replace_cancel() -> void:
-	_replace_mode = false
-	_pending_offer = {}
-	build.refund_bond_draw()
-	# 不刷新 offers：退款+刷新=免费换三张的白嫖口（重新抽取走正常 open 付费）
+	close()
+
+
+## 断舍离把羁绊池上限压到持有数以下：列出池中羁绊，点一张丢一张，丢够才能关面板（GDD §6.2）。
+## 此前不处理——池满时拿断舍离，10 张全留着白吃「每羁绊 +30%」，代价从不生效。
+func _render_discard_mode() -> void:
+	card_click_rects.clear()
+	for c in _cards_container.get_children():
+		c.queue_free()
+	_clear_actions()   # 丢够之前没有任何可关面板的按钮
+	var overflow: int = build.pool_overflow()
+	_info_label.text = "⚠️ 羁绊池上限降为 %d：请丢弃 %d 张羁绊（点卡片丢弃）" % [build.bond_pool_capacity, overflow]
+	for i in build.bond_pool.size():
+		var bid: String = build.bond_pool[i]
+		var b: Dictionary = pools._find_bond(bid)
+		var fake_offer: Dictionary = {
+			"id": bid, "name": b.get("name", bid), "rarity": b.get("rarity", "N"),
+			"effect": b.get("effect", {})
+		}
+		var card: Control = _make_card(fake_offer, i, true)
+		card.modulate = Color(1.0, 0.7, 0.7)
+		_cards_container.add_child(card)
+		call_deferred("_record_card_rect", card, i)
+
+
+## 断舍离超额：点了池中某张卡 = 丢弃它
+func _on_discard_pick(idx: int) -> void:
+	if idx < 0 or idx >= build.bond_pool.size():
+		return
+	build.discard_bond(build.bond_pool[idx])   # changed → _render：还超就继续列
+	SoundManager.play("card_pick")
+	if not _discard_mode:
+		close()   # 刚丢够（_render 里 overflow 归 0 退出了丢弃模式）：和普通里程碑选完一样关面板
 
 
 ## M3: 装备 tab 渲染（升级界面，非 3 选 1）
@@ -474,30 +500,30 @@ func _on_milestone_pick(idx: int) -> void:
 	if idx < 0 or idx >= _pending_milestone_options.size():
 		return
 	var chosen: Dictionary = _pending_milestone_options[idx]
-	build.take_milestone_affix(chosen)
+	# 先退出三选一再入账：入账触发 changed → _render，不能让旧的里程碑卡片留下点击区域
 	_milestone_select_mode = false
 	_pending_milestone_options = []
+	# 事先进入丢弃模式：断舍离把池上限压到持有数以下时，入账触发的 _render 直接渲染丢弃界面
+	_discard_mode = true
+	if build.take_milestone_affix(chosen) > 0:
+		return   # 超额：丢弃界面已渲染，丢够才能关面板（GDD §6.2）
+	_discard_mode = false   # 没超额：_render 已回到普通页
 	close()
 
 
+## 延迟一帧（等布局完成）量卡片的屏幕区域，供 game_manager 的手动点击检测。
+## 只量区域、不碰动作按钮：原先这里每次回调都 _clear_actions() 再按当前页重建——
+## 装备页在渲染末尾加的「切换 / 稍后再选」首帧后就被清掉。
+## 同一帧内重渲染时，上一批卡片只是 queue_free（帧末才释放）——不记，否则残留的点击区域排在前面抢走点击。
 func _record_card_rect(card: Control, idx: int) -> void:
-	if is_instance_valid(card):
+	if is_instance_valid(card) and not card.is_queued_for_deletion():
 		card_click_rects.append({"rect": card.get_global_rect(), "idx": idx})
-	# 动作按钮
-	_clear_actions()
-	if _current_tab == "bond":
-		var cap := _reroll_cap()
-		var reroll_lbl := "刷新羁绊 (免费 %d/%d)" % [_rerolls_this_wave, cap]
-		_add_action(reroll_lbl, "_on_reroll_bond",
-			_rerolls_this_wave < cap)
-	_add_action("切换 羁绊/装备 (Tab)", "_on_toggle_tab", true)
-	_add_action("稍后再选", "_on_confirm", true)
 
 
 func _make_card(offer: Dictionary, idx: int, compact: bool = false) -> Control:
 	var panel := Panel.new()
-	# compact：替换模式专用窄卡（11+ 张全展示不超屏，后面的羁绊也能点到）
-	panel.custom_minimum_size = Vector2(120, 360) if compact else Vector2(280, 360)
+	# compact：替换 / 丢弃模式的窄卡（11 张全展示；宽 108 是为了让最左一张不压到左侧境界文字上）
+	panel.custom_minimum_size = Vector2(108, 360) if compact else Vector2(280, 360)
 	# 方案 A：稀有度边框发光（GameTheme 统一色板）
 	var panel_style := GameTheme.rarity_glow(str(offer.get("rarity", "N")))
 	var color: Color = GameTheme.RARITY.get(str(offer.get("rarity", "N")), GameTheme.RARITY["N"])
@@ -531,7 +557,7 @@ func _make_card(offer: Dictionary, idx: int, compact: bool = false) -> Control:
 	panel.add_theme_stylebox_override("panel", panel_style)
 	var vbox := VBoxContainer.new()
 	if compact:
-		vbox.offset_left = 4; vbox.offset_right = 116
+		vbox.offset_left = 4; vbox.offset_right = 104
 		vbox.offset_top = 8; vbox.offset_bottom = 348
 	else:
 		vbox.offset_left = 12; vbox.offset_right = 268
@@ -568,7 +594,7 @@ func _make_card(offer: Dictionary, idx: int, compact: bool = false) -> Control:
 	name_label.text = offer.get("name", "")
 	name_label.add_theme_font_size_override("font_size", 14 if compact else 22)
 	name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	name_label.custom_minimum_size = Vector2(100 if compact else 0, 0)
+	name_label.custom_minimum_size = Vector2(92 if compact else 0, 0)
 	vbox.add_child(name_label)
 	if not compact:
 		var kind_label := Label.new()
@@ -600,7 +626,7 @@ func _make_card(offer: Dictionary, idx: int, compact: bool = false) -> Control:
 		desc_label.add_theme_color_override("font_color", Color(0.95, 0.85, 0.4))
 		desc_label.add_theme_font_size_override("font_size", 11 if compact else 18)
 		desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		desc_label.custom_minimum_size = Vector2(100 if compact else 240, 0)
+		desc_label.custom_minimum_size = Vector2(92 if compact else 240, 0)
 		vbox.add_child(desc_label)
 	var btn := Button.new()
 	if idx < 0:
@@ -608,6 +634,8 @@ func _make_card(offer: Dictionary, idx: int, compact: bool = false) -> Control:
 		btn.disabled = true
 	elif _replace_mode:
 		btn.text = "丢弃换新"
+	elif _discard_mode:
+		btn.text = "丢弃"
 	else:
 		btn.text = "选择"
 	btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -660,7 +688,14 @@ func _on_pick(idx: int) -> void:
 	if _replace_mode:
 		_on_replace_pick(idx)
 		return
-	# 羁绊：open_bond 时已扣钱，这里直接选（免费）
+	# 断舍离超额：点击池中卡片 = 丢弃它
+	if _discard_mode:
+		_on_discard_pick(idx)
+		return
+	# 羁绊：只有付费抽卡产生的候选才能拿。此前这里不设防——免费打开装备页再按 Tab 切过来，
+	# 候选是可以直接点选白拿的。
+	if not _draw_paid:
+		return
 	var offers: Array = _bond_offers
 	if idx >= offers.size():
 		return
@@ -673,6 +708,9 @@ func _on_pick(idx: int) -> void:
 		_replace_mode = true
 		_render()
 		return
+	# 拿到卡了：这次抽卡消费完毕（close 里不再退款）
+	_draw_paid = false
+	_bond_offers = []
 	# 选了种子：不自动刷新，给金币后关闭面板（用户自己再点羁绊按钮）
 	if offer.get("is_seed", false):
 		close()
@@ -682,21 +720,25 @@ func _on_pick(idx: int) -> void:
 
 
 func _on_reroll_bond() -> void:
-	# 刷新免费（open_bond 时已付 bond_draw_cost）
-	if _rerolls_this_wave < _reroll_cap():
+	# 刷新免费（open_bond 时已付 bond_draw_cost）；没有付费抽卡就没有可刷新的候选
+	if _draw_paid and _rerolls_this_wave < _reroll_cap():
 		_rerolls_this_wave += 1
 		_refresh_bond_offers()
 
 
 func _on_toggle_tab() -> void:
-	# 两路循环: bond ↔ equipment
+	# 两路循环: bond ↔ equipment。切回羁绊页不重新抽卡：有付费抽卡的候选就原样显示
+	# （去装备页升个级再回来，候选和免费刷新次数都不变）；没有就只给提示。
+	# 回归（2026-12-06 MCP 实测）：此前这里不付钱就重新随机 3 张候选，每按一次 Tab 刷一轮。
 	match _current_tab:
 		"bond":
 			_current_tab = "equipment"
 			_render()
 		_:
 			_current_tab = "bond"
-			_refresh_bond_offers()
+			if not _draw_paid:
+				_bond_offers = []
+			_render()
 
 
 func _on_confirm() -> void:
@@ -706,6 +748,8 @@ func _on_confirm() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not visible:
 		return
+	if _discard_mode:
+		return   # 断舍离没丢够：Tab / ESC 都不响应，只能点卡片丢弃
 	if event is InputEventKey and event.pressed and event.keycode == KEY_TAB:
 		_on_toggle_tab()
 		get_viewport().set_input_as_handled()

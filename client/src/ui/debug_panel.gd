@@ -17,7 +17,7 @@ func _load_and_show() -> void:
 	var s := "[b]Roguelike-TD · M0 就绪[/b]\n\n"
 	s += "[color=#9ece6a]数据加载验证（源: balance/data/*.yaml → JSON）[/color]\n\n"
 	s += "技能: [color=#7aa2f7]%d[/color] 个\n" % _data.get("skills", []).size()
-	s += "词条: [color=#7aa2f7]%d[/color] 个\n" % _data.get("affixes", []).size()
+	s += "装备词条: [color=#7aa2f7]%d[/color] 个\n" % _data.get("equipment", {}).get("affixes", []).size()
 	s += "羁绊: [color=#7aa2f7]%d[/color] 个\n" % _data.get("bonds", []).size()
 	s += "修炼路径: [color=#7aa2f7]%d[/color] 条\n" % _data.get("paths", []).size()
 	s += "联动规则: [color=#7aa2f7]%d[/color] 条\n" % _data.get("synergies", []).size()

@@ -408,7 +408,7 @@
       "set": "zhutian",
       "rarity": "UR",
       "effect": {
-        "armor_pen": 0.15
+        "armor_pen_delta": 0.15
       },
       "note": "九秘之一（化龙境）——穿甲"
     },
@@ -1674,7 +1674,8 @@
           ],
           "reward": {
             "atk_pct_delta": 0.22,
-            "attack_speed_delta": 0.1
+            "attack_speed_delta": 0.1,
+            "physical_dmg_pct_delta": 0.12
           },
           "note": "苦海聚精气，肉身筑基"
         },
@@ -1690,7 +1691,8 @@
           ],
           "reward": {
             "atk_pct_delta": 0.24,
-            "crit_rate_delta": 0.08
+            "crit_rate_delta": 0.08,
+            "physical_dmg_pct_delta": 0.16
           },
           "note": "五脏神觉醒，build 第一个分支点"
         },
@@ -1705,7 +1707,8 @@
           ],
           "reward": {
             "atk_pct_delta": 0.26,
-            "attack_speed_delta": 0.18
+            "attack_speed_delta": 0.18,
+            "physical_dmg_pct_delta": 0.2
           },
           "note": "淬炼四肢，装备槽/属性成型"
         },
@@ -1719,7 +1722,8 @@
           ],
           "reward": {
             "atk_pct_delta": 0.28,
-            "final_dmg_mult": 0.07
+            "final_dmg_mult": 0.07,
+            "physical_dmg_pct_delta": 0.22
           },
           "note": "脊柱化龙，中期爆发"
         },
@@ -1733,7 +1737,8 @@
           ],
           "reward": {
             "atk_pct_delta": 0.32,
-            "final_dmg_mult": 0.09
+            "final_dmg_mult": 0.09,
+            "physical_dmg_pct_delta": 0.22
           },
           "note": "仙台三重（斩道/圣人/大圣）"
         },
@@ -1746,7 +1751,8 @@
           ],
           "reward": {
             "final_dmg_mult": 0.12,
-            "crit_dmg_delta": 0.32
+            "crit_dmg_delta": 0.32,
+            "physical_dmg_pct_delta": 0.24
           },
           "note": "圣体破诅咒成准帝，全书最大爽点"
         },
@@ -1761,10 +1767,10 @@
             "zt_jm_lin"
           ],
           "reward": {
-            "final_dmg_mult": 0.12
+            "final_dmg_mult": 0.12,
+            "physical_dmg_pct_delta": 0.27
           },
-          "synergy_unlock": "zhutian_emperor_fist",
-          "note": "成帝→不死药→活出第二世→成仙路开启；解锁天帝拳联动"
+          "note": "成帝→不死药→活出第二世→成仙路开启（联动「天帝之拳」的触发条件在 synergies.yaml：修满整个体系）"
         },
         {
           "name": "红尘仙",
@@ -1776,7 +1782,8 @@
             "zt_jm_zhe"
           ],
           "reward": {
-            "final_dmg_mult": 0.14
+            "final_dmg_mult": 0.14,
+            "physical_dmg_pct_delta": 0.28
           },
           "note": "逆活第三世→自斩一刀→汲取不死物质→红尘为仙"
         },
@@ -1791,9 +1798,8 @@
           ],
           "reward": {
             "final_dmg_mult": 0.22,
-            "status": "heaven_emperor"
+            "physical_dmg_pct_delta": 0.28
           },
-          "synergy_unlock": "zhutian_emperor_fist",
           "note": "万道相合→天帝拳成→独断万古→天帝果位"
         }
       ]
@@ -1812,7 +1818,8 @@
           "reward": {
             "magic_dmg_pct_delta": 0.096,
             "hp_pct_delta": 0.1,
-            "atk_pct_delta": 0.1
+            "atk_pct_delta": 0.22,
+            "attack_speed_delta": 0.1
           },
           "note": "气态凝聚，法术萌芽"
         },
@@ -1826,7 +1833,8 @@
           "reward": {
             "magic_dmg_pct_delta": 0.128,
             "attack_speed_delta": 0.064,
-            "hp_pct_delta": 0.08
+            "hp_pct_delta": 0.08,
+            "atk_pct_delta": 0.22
           },
           "note": "破空而出，速度爆发"
         },
@@ -1839,7 +1847,9 @@
           ],
           "reward": {
             "magic_dmg_pct_delta": 0.128,
-            "final_dmg_mult": 0.048
+            "final_dmg_mult": 0.048,
+            "atk_pct_delta": 0.22,
+            "attack_speed_delta": 0.08
           },
           "note": "凝聚核心，法术成型"
         },
@@ -1852,7 +1862,8 @@
           ],
           "reward": {
             "magic_dmg_pct_delta": 0.16,
-            "elemental_dmg_mult": 0.064
+            "elemental_dmg_mult": 0.064,
+            "atk_pct_delta": 0.2
           },
           "note": "稳定轨道，全面成长"
         },
@@ -1865,7 +1876,8 @@
           ],
           "reward": {
             "final_dmg_mult": 0.096,
-            "elemental_dmg_mult": 0.064
+            "elemental_dmg_mult": 0.064,
+            "atk_pct_delta": 0.22
           },
           "note": "天劫洗礼，质变门槛"
         },
@@ -1878,7 +1890,8 @@
           ],
           "reward": {
             "magic_dmg_pct_delta": 0.16,
-            "elemental_dmg_mult": 0.064
+            "elemental_dmg_mult": 0.064,
+            "atk_pct_delta": 0.2
           },
           "note": "自身发光，法术巅峰"
         },
@@ -1891,7 +1904,8 @@
           ],
           "reward": {
             "final_dmg_mult": 0.12,
-            "crit_rate_delta": 0.04
+            "crit_rate_delta": 0.04,
+            "atk_pct_delta": 0.22
           },
           "note": "暗物质，隐藏力量"
         },
@@ -1903,7 +1917,9 @@
             "xc_hd_yinli"
           ],
           "reward": {
-            "magic_dmg_pct_delta": 0.05
+            "magic_dmg_pct_delta": 0.05,
+            "atk_pct_delta": 0.26,
+            "attack_speed_delta": 0.1
           },
           "note": "吞噬万物，终极法术"
         },
@@ -1916,7 +1932,8 @@
           ],
           "reward": {
             "final_dmg_mult": 0.16,
-            "magic_dmg_pct_delta": 0.12
+            "magic_dmg_pct_delta": 0.12,
+            "atk_pct_delta": 0.22
           },
           "note": "自成一界，造物之主"
         }
@@ -1935,7 +1952,9 @@
             "cm_ht_hunian"
           ],
           "reward": {
-            "atk_pct_delta": 0.05
+            "atk_pct_delta": 0.22,
+            "attack_speed_delta": 0.1,
+            "elemental_dmg_mult": 0.06
           },
           "note": "白魇魔签订+莫邪签订，魇魔绝地求生"
         },
@@ -1963,7 +1982,8 @@
           "reward": {
             "atk_pct_delta": 0.22,
             "elemental_dmg_mult": 0.11,
-            "hp_pct_delta": 0.06
+            "hp_pct_delta": 0.06,
+            "attack_speed_delta": 0.1
           },
           "note": "九尾炎狐+囚岛淬炼+魂殿赐技"
         },
@@ -1978,7 +1998,8 @@
           "reward": {
             "atk_pct_delta": 0.22,
             "hp_pct_delta": 0.08,
-            "elemental_dmg_mult": 0.08
+            "elemental_dmg_mult": 0.08,
+            "crit_rate_delta": 0.06
           },
           "note": "白魇魔觉醒+莫邪统领级"
         },
@@ -2018,7 +2039,9 @@
             "cm_hxiu_zuiyan"
           ],
           "reward": {
-            "damage_reduction_delta": 0.04
+            "damage_reduction_delta": 0.04,
+            "atk_pct_delta": 0.25,
+            "attack_speed_delta": 0.12
           },
           "note": "赦罪之狐+触碰不朽（白魇魔被吞噬，半魔化觉醒）"
         },
@@ -2031,7 +2054,8 @@
           ],
           "reward": {
             "final_dmg_mult": 0.14,
-            "atk_pct_delta": 0.15
+            "atk_pct_delta": 0.15,
+            "attack_speed_delta": 0.18
           },
           "note": "幽冥狐尊·紫帝降临（第三魂宠登场）"
         },
@@ -2106,7 +2130,7 @@
             "dp_ds_qiangbang"
           ],
           "reward": {
-            "atk_pct_delta": 0.05
+            "atk_pct_delta": 0.32
           },
           "note": "第二异火+强榜扬名"
         },

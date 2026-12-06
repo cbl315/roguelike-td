@@ -113,7 +113,7 @@ func _make_empty_slot() -> Control:
 	style.set_border_blend(0)   # 虚线感：暗色细边
 	panel.add_theme_stylebox_override("panel", style)
 	var lbl := Label.new()
-	lbl.text = "＋"
+	lbl.text = "+"   # 原为全角「＋」——不在 UI 字体子集里，会走系统字体回退
 	lbl.add_theme_font_size_override("font_size", 18)
 	lbl.add_theme_color_override("font_color", Color(0.35, 0.4, 0.48))
 	lbl.set_anchors_preset(Control.PRESET_FULL_RECT)

@@ -1,7 +1,9 @@
-## breakthrough_controller.gd — 突破守关者控制器（从 game_manager 剥离，单一职责）。
-## 流程：集齐境界 → pending（卡池锁定）→ 波间挑战 → 击杀守关者才真正升境。
-## 数值：HP = 当前波怪血 ×16 ×(1+境界×6%)——纯单体系贴线打不完，混修 12-20s 击杀
-## （扫参对应 Python strategy.BREAKTHROUGH_DPS_REQ）。
+## breakthrough_controller.gd — 装备突破守关者控制器（从 game_manager 剥离，单一职责）。
+## 流程：升装备撞到里程碑档（+5/+10/+15/+20）→ BuildState 发 equip_guard_required（该档词条被看守，
+## 期间装备升不上去）→ 波间召唤守关者 → 击杀才解锁该档（clear_equip_guard）；活到波末撤退，波间可再挑战。
+## 升境（吞噬）本身不看守关者——集齐羁绊即升，见 build_state._try_devour。
+## 数值：HP = 当前波怪血 ×11 ×(1 + (档位/5 − 1) × 20%)——+5 档 ×1.0、+10 ×1.2、+15 ×1.4、+20 ×1.6。
+## 模拟端不打这场仗：波间 DPS ≥ 当前波需求 ×0.55（Python strategy.BREAKTHROUGH_DPS_REQ）即视为通过。
 extends RefCounted
 class_name BreakthroughController
 
@@ -56,8 +58,13 @@ func challenge() -> void:
 		_gm._hud.show_toast("⚔ 突破守关者降临！击杀它完成突破")
 
 
-func _on_guard_down(_enemy: Node = null) -> void:
+func _on_guard_down(enemy: Node = null) -> void:
 	_guard = null
+	# 击杀结算走刷怪器的普通流程：移出活跃表（全场清空则触发清场）+ 击杀信号（60 金 / 反馈 / 大招充能）。
+	# 回归（2026-12 MCP 实测）：此前死后没人移出活跃表 → 已释放的实例永久占位，之后每一波都只能等
+	# 计时器归零（秒杀全场也不判清场），kill_reward 也从未发放。
+	if enemy != null and is_instance_valid(enemy) and _gm != null and _gm._spawner != null:
+		_gm._spawner.on_external_died(enemy)
 	if _gm == null or _gm._build == null or current_milestone <= 0:
 		return
 	_gm._build.clear_equip_guard(current_milestone)   # 解锁里程碑（下次升级直接通过）
@@ -78,7 +85,7 @@ func withdraw() -> void:
 			_gm._hud.show_toast("突破失败…守关者撤退，波间可再次挑战")
 
 
-## 测试钩子（gmcp regression 用）：立即击杀守关者（走真实死亡→升境流程）
+## 测试钩子（gmcp regression 用）：立即击杀守关者（走真实死亡→解锁里程碑流程）
 func debug_kill_guard() -> void:
 	if is_guard_alive():
 		_guard.take_damage(1.0e9)

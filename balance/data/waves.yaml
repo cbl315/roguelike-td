@@ -1,15 +1,50 @@
 # 敌人曲线参数 (GDD §3.3)
-# enemy_hp       = base * growth^(wave-1)
+# enemy_hp       = base * growth^(wave-1) * late_mult(wave)
+# late_mult      = 后段额外倍率（enemy_hp.late）。相邻两波的单怪血量系数：
+#                    wave ≤ from_wave          → growth
+#                    from_wave < wave ≤ peak   → growth × accel^(wave - from_wave)   逐波放大
+#                    wave > peak               → growth_table[wave]                  逐波表（直接写系数）
+# growth_table 必须覆盖 (peak_wave, 主线波数] 的每一波（loader 守护），缺的波按 growth 兜底。
 # enemy_count    = round(count_base + count_per_wave * wave)
-# wave_total_hp  = enemy_hp * enemy_count   (Boss 波额外加成，见 boss_total_hp_share)
+# wave_total_hp  = enemy_hp * enemy_count
 # wave_duration  = duration_base + duration_per_wave * wave
 # required_dps   = wave_total_hp / wave_duration
 #
-# Boss 波（每 10 波）的血量 ≈ 该波总血量的 boss_total_hp_share，单独结算。
+# Boss 波（每 10 波）：首只是 Boss（血量 = 该波总血量 × boss_total_hp_share），其余 count-1 只
+# 普通怪照常满血——所以 Boss 波实际总血 ≈ 曲线的 1.4 倍 − 1 只怪（客户端 wave_spawner 的实际行为）。
 
 enemy_hp:
   base: 100.0
-  growth: 1.098       # 流派微调轮终版：四体系极差 10pp 均衡后轻压
+  growth: 1.110       # 词条池统一轮（2026-12）：经济词条入池后整体 63.3%→53.7%（贪心 1000 局）
+  # 后 10 波重做（2026-12-06，种子流 + 每境界 3 张 + 境界奖励拉平之后重新校准；见 GDD §14.7）
+  # 背景：旧曲线是「逐波放大到 w26 + 固定尾段」。满配构筑（w15–17 就买完全部内容）在 w21–25
+  #       余量是 1e6 倍，w26 一步 ×42.6 追上来，然后 w27–30 对所有人几乎是同一个阈值：
+  #       尾段系数 1.245 → 贪心 40%，1.238 → 61%，没有中间态。
+  # 新形状：w21–25 每波 ×25（把「追滚雪球」摊到 5 波，而不是 w26 一步到位；单波最大系数 42.6 → 37），
+  #         w26 ×1.57 之后每波 ×1.25–1.31。对满配（约 1.35e12 DPS）的余量：
+  #           w25 4.1倍 → w26 2.6 → w27 2.0 → w28 1.5 → w29 1.17 → w30（Boss）0.9
+  #         比满配弱一档的构筑在 w26–28 逐步掉队，而不是全挤在 w30。
+  # 校准（标准种子 400 局 × 2 画像）：贪心 42% / 新手 29%，死亡集中在 w30（贪心 56% 的局）。
+  #   满配战力几乎同档（贪心 60% 的局落在 1.33–1.37e12），通关率对终局阈值是台阶不是斜坡：
+  #     w28 ≤ 8.8e11 且 w29 ≤ 1.05e12 → 贪心 98% / 新手 65%（稳过：满配能清到 w29）
+  #     w28 ≥ 9.0e11 且 w29 ≥ 1.10e12 → 贪心 42% / 新手 29%（现行：纯经济词条的满配倒在 w28–30，
+  #                                              带战斗词条的满配能过；这一档内 ±8% 结果不变）
+  #   想更稳：把 28/29 两行降到 8.8 / 1.05；想更难：降大招保底或抬 w30。
+  late:
+    from_wave: 16      # 起点不早于 16：成型晚的打法 w15–16 还只有 500–1000 DPS，再早会把它们卡死
+    accel: 1.44        # 第 w 波系数 = 1.11 × 1.44^(w-16)：w17 ×1.6 → w20 ×4.8
+    peak_wave: 20      # 逐波放大到第 20 波为止；w21 起查 growth_table
+    growth_table:      # 第 21–30 波：相邻两波的单怪血量系数（括号内 = 该波所需 DPS）
+      21: 37.17        # 9.0e5
+      22: 25.47        # 2.3e7
+      23: 25.14        # 5.8e8
+      24: 24.36        # 1.45e10
+      25: 22.21         # 3.3e11   w25 起需要满配战力的 1/4
+      26: 1.573         # 5.2e11
+      27: 1.306         # 6.8e11
+      28: 1.295         # 9.0e11
+      29: 1.252         # 1.15e12
+      30: 1.303         # 1.5e12   Boss 波
 
 enemy_count:
   base: 8
@@ -21,9 +56,7 @@ wave_duration:
 
 boss:
   every_n_waves: 10
-  # Boss 波的"总血量"已包含 Boss 本体：总血量 = Σ小怪血量 + Boss血量。
-  # Boss 占其中 share。"单独结算"仅指 Boss 有独立血条 UI，非额外 DPS 需求。
-  total_hp_share: 0.4   # Boss 本体血量占该波总血量比例（小怪占其余 60%）
+  total_hp_share: 0.4   # Boss 本体血量 = 该波曲线总血量 × 此比例（另加，见文件头）
 
 elite:
   every_n_waves: 5      # 每 5 波一个小精英（不含 Boss 波）
