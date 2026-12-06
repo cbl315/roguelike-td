@@ -4,7 +4,7 @@
 
 这套代码 + `data/*.yaml` 是 **Godot 客户端共享的 single source of truth**（同一套公式 / 数值表；服务端校验器留待后端启动时复用）。
 
-> 对应技术文档 `docs/TECHNICAL_ARCHITECTURE.md` 中的「B 路线」。B-1（公式与曲线）、B-2（经济 / 抽取池）、B-3（完整 Run 模拟 + 联动引擎 + 蒙特卡洛）都已落地。
+> 对应技术文档 `docs/TECHNICAL_ARCHITECTURE.md` 中的「B 路线」：公式与曲线（B-1）、完整 Run 模拟 + 联动引擎 + 蒙特卡洛（B-3）都已落地；经济（B-2）的读数并入了完整 Run 模拟的大厅逐波统计（`reports/run_report.py`）。
 > 这里是数据的 single source of truth：经 `export_json.py` 导出给 Godot 客户端，两端各有测试锁定一致。
 
 ---
@@ -23,6 +23,7 @@ uv sync --extra dev --extra reports   # dev=pytest, reports=matplotlib；两个 
 uv run pytest                         # 仅测试
 uv run python validate.py             # 测试 + 生成 JSON
 uv run python validate.py --site      # 同上 + 生成 site/ 静态站点
+uv run python reports/build_all.py    # 一键：导出 JSON + 全部报告 + site/（GitHub Pages 用的就是这条）
 ```
 
 > ⚠️ `uv sync` 会**替换** extra 集合（不是追加）。需要测试就 `--extra dev`，需要建站就再加 `--extra reports`，两个都要就都写。
@@ -36,7 +37,7 @@ uv run python validate.py --site      # 同上 + 生成 site/ 静态站点
 # 一键：跑全部单测 + 打印 30 波曲线表 + 第 15 波走查
 python validate.py
 
-# 仅跑测试（211 用例）
+# 仅跑测试（218 用例）
 uv run pytest -q
 ```
 
@@ -44,7 +45,8 @@ uv run pytest -q
 
 - **30 波曲线表**（血量 / 总血量 / 时长 / 所需 DPS）—— 对照 GDD §3.3。
 - **第 15 波 build 走查**（逐步展开每个乘区）—— 对照 GDD §8。
-- **蒙特卡洛胜率**（`run_report.py`，贪心 / 新手画像当前约 54% / 36%）—— 对照 GDD §11。
+- **通关模拟**（`reports/run_report.py`：标准种子 400 局 × 贪心 / 新手两个画像 + 四起点矩阵；2026-12-06 六：42.5% / 29.0%）—— 与 GDD §14.9 的校准表同口径，对不上说明改了数值没更新文档。
+- **数值报告站点**（`reports/build_all.py` → `site/`，发布在 https://cbl315.github.io/roguelike-td/ ）：现行规则、波次曲线、通关模拟、大厅购买、公式走查、数据表。
 - **分体系诊断**（`diag_paths.py`）与**参数扫描**（`scan_params.py`）—— 调参时看哪个参数动多少。
 - 测试失败 = GDD 数值与代码不一致，需 review。
 
@@ -65,8 +67,8 @@ balance/
     run_sim.py           一局 30 波的完整模拟；run_sim_flags.py 是开关（消融用）
   export_json.py       yaml → client/data/*.json（改了数据必跑）
   validate.py          一键验证；run_report.py / diag_paths.py / scan_params.py 见上
-  reports/             曲线表 / build 走查输出
-  tests/               单测（211；含 GDD §8 走查基线、两端效果键对照）
+  reports/             报告 + 站点生成器（build_all.py 一键；build_site.py 渲染 site/，charts.py 出图）
+  tests/               单测（218；含 GDD §8 走查基线、两端效果键对照、站点生成器回归）
 ```
 
 ## 修改流程
@@ -75,6 +77,7 @@ balance/
 2. 跑 `uv run pytest`（或 `uv run python validate.py`，附带曲线表）。
 3. 改了 `data/*.yaml` → 跑 `python3 export_json.py` 同步客户端；`tests/test_effect_key_parity.py` 会拦住没导出的情况。
 4. 若 `test_walkthrough` 失败 → 你改动了 GDD 已锁定的基线，确认是否真的要改 GDD，还是改错了代码。
+5. 想看报告站点：`uv run python reports/build_all.py`（本地预览 `site/index.html`）；push 到 main 后 Actions 会自动重建并发布。
 
 > 口径原则：模拟器与实际运行的客户端规则不一致时，以客户端为准、改模拟器；客户端有 bug 则两端一起修并补回归。
 
@@ -88,4 +91,4 @@ python diag_paths.py -n 200     # 快速迭代小样本
 输出各体系的胜率、死亡波次中位、w5-15 死亡数、末期 DPS 与死亡热点——定位
 "哪条体系在哪个波次失血"，是历次数值轮的主抓手。
 
-四个可选起点（遮天 / 星辰变 / 宠魅 / 斗破）的强度对照见 `docs/GAME_DESIGN.md` §14.6——当前差异很大，是下一轮数值工作的第一项。
+四个可选起点（遮天 / 星辰变 / 宠魅 / 斗破）的强度对照：现行（2026-12-06 六）新手 27.7–32.3%，见 `docs/GAME_DESIGN.md` §14.9；差距来自每个境界的羁绊张数，拉平每境张数仍是待办。

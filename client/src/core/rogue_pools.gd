@@ -115,7 +115,7 @@ func draw_bond_offers(n: int = 3, prefer_ids: Array = [], owned_ids: Array = [],
 		owned[bid] = true
 
 	# 合法池 = generic 三系（战魂/奥术/灵契）各自阶梯：初级恒开，
-	# 吞噬完初级才解锁该系中级+（严格解锁）+ 种子卡 + 已选体系已解锁境界里还没拿到的
+	# 吞噬完初级才解锁该系中级+（严格解锁）+ 种子卡 + 已选体系当前境界的羁绊
 	# （开局无体系：只有 4 张种子 + 各系初级符文，抽到种子才解锁体系）
 	var legal: Array = []
 	for b in _bonds:
@@ -136,9 +136,9 @@ func draw_bond_offers(n: int = 3, prefer_ids: Array = [], owned_ids: Array = [],
 			continue
 		var idx: int = int(path_realm[pid])
 		var realms: Array = p.get("realms", [])
-		# 当前境界 + 已解锁的之前境界里还没拿到的：升境只要 REALM_REQUIRED 张，多出来的是可选加成
-		for ri in range(mini(idx + 1, realms.size())):
-			for bid in realms[ri].get("bonds", []):
+		# 当前境界的羁绊（集齐全部才升境；升过境的卡都在已吞噬池里，不会再抽到）
+		if idx < realms.size():
+			for bid in realms[idx].get("bonds", []):
 				if not legal.has(bid):
 					legal.append(bid)
 
@@ -326,18 +326,9 @@ func _find_equip_affix_name(aid: String) -> String:
 # ── 境界吞噬 ──
 ## 检查是否有可晋升的修炼路径（当前境界羁绊全在池中）。
 ## path_realm: {path_id: 已完成境界数}。返回 {path_id, realm_idx, needed: Array} 或 null。
-## 升境门槛：当前境界集齐这么多张即可吞噬升境（境界不足这么多张则全要）。
-## 2026-12-06：四体系每境界的羁绊张数不同（遮天 5–6、斗破 / 宠魅 3–4、星辰变 3），
-## 「集齐全部」让同样的金币升境速度差一倍。统一成 3 张后升境所需抽数一致；
-## 多出来的卡是可选加成，升境后仍可抽到（Python rogue_pools.REALM_REQUIRED 同值）。
-const REALM_REQUIRED := 3
-
-
-func realm_requirement(realm_size: int) -> int:
-	return mini(REALM_REQUIRED, realm_size)
-
-
-## 当前境界已持有的羁绊达到 realm_requirement 张 → 可吞噬。返回的 needed 是已持有的那几张（吞噬只消耗它们）。
+## 2026-12-06 五：从「集齐 3 张即可吞噬」改回「集齐当前境界的全部羁绊」。羁绊池只有 10 格、境界有
+## 3–6 张：同时修几个体系时池子会满，「先修满哪个境界、哪张先让位」是玩家的决策——
+## 满 3 张的规则下池子永远不满，这层决策没有了。Python rogue_pools.find_devourable 同式。
 func find_devourable(bond_pool: Array, path_realm: Dictionary) -> Variant:
 	var pool_set: Dictionary = {}
 	for bid in bond_pool:
@@ -348,15 +339,16 @@ func find_devourable(bond_pool: Array, path_realm: Dictionary) -> Variant:
 		var idx: int = int(path_realm.get(pid, 0))
 		if idx >= realms.size():
 			continue
-		var realm_bonds: Array = realms[idx].get("bonds", [])
-		if realm_bonds.is_empty():
+		var needed: Array = realms[idx].get("bonds", [])
+		if needed.is_empty():
 			continue
-		var owned_here: Array = []
-		for b in realm_bonds:
-			if pool_set.has(b):
-				owned_here.append(b)
-		if owned_here.size() >= realm_requirement(realm_bonds.size()):
-			return {"path_id": pid, "realm_idx": idx, "needed": owned_here}
+		var all_in := true
+		for b in needed:
+			if not pool_set.has(b):
+				all_in = false
+				break
+		if all_in:
+			return {"path_id": pid, "realm_idx": idx, "needed": needed.duplicate()}
 	return null
 
 
@@ -433,29 +425,6 @@ func all_bonds_in_path(path_id: String) -> Array:
 	return result
 
 
-## 卡所在体系的境界：{path_id, realm_idx}；不在任何体系的境界里（种子 / 符文 / 第三魂宠专属卡）返回 {}。
-func bond_realm(bond_id: String) -> Dictionary:
-	for p in _paths:
-		var pid: String = p.get("id", "")
-		if pid.begins_with("generic_"):
-			continue
-		var realms: Array = p.get("realms", [])
-		for ri in range(realms.size()):
-			if realms[ri].get("bonds", []).has(bond_id):
-				return {"path_id": pid, "realm_idx": ri}
-	return {}
-
-
-## 「补票卡」：卡所在体系已经升过它所在的境界（升境只要 REALM_REQUIRED 张，当时没拿到）。
-## 这种卡拿到后直接进已吞噬池——永久生效、不占羁绊池位（否则后期池位紧张，多出来的卡等于废卡）。
-## Python rogue_pools.cleared_realm_of 同式。
-func is_cleared_realm_bond(bond_id: String, path_realm: Dictionary) -> bool:
-	var where: Dictionary = bond_realm(bond_id)
-	if where.is_empty() or not path_realm.has(where.path_id):
-		return false
-	return int(path_realm[where.path_id]) > int(where.realm_idx)
-
-
 ## 获取羁绊的 set 字段。
 func bond_set(bond_id: String) -> String:
 	return String(_bond_to_set.get(bond_id, ""))
@@ -498,9 +467,7 @@ func cultivation_progress_for(bond_pool: Array, pid: String, idx: int) -> Dictio
 		"max_realm": path_max_realm(pid),
 		"needed": needed,
 		"owned_count": owned_count,
-		"total_count": realm_requirement(needed.size()),   # 升境门槛（不是境界的全部张数）
-		"realm_size": needed.size(),
-		"has_extra": needed.size() > realm_requirement(needed.size()),   # 任选：多出来的卡可选
+		"total_count": needed.size(),   # 集齐当前境界的全部羁绊才升境
 		"missing": missing,
 		"missing_names": missing_names,
 	}
@@ -546,9 +513,7 @@ func cultivation_progress(bond_pool: Array, path_realm: Dictionary) -> Dictionar
 		"max_realm": path_max_realm(pid),
 		"needed": needed,
 		"owned_count": owned_count,
-		"total_count": realm_requirement(needed.size()),
-		"realm_size": needed.size(),
-		"has_extra": needed.size() > realm_requirement(needed.size()),
+		"total_count": needed.size(),
 		"missing": missing,
 		"missing_names": missing_names,
 	}

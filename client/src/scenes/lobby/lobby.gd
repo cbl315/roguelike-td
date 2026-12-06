@@ -182,7 +182,7 @@ func _render() -> void:
 	var offers: Array = _bond_offers
 	var prog: Dictionary = pools.cultivation_progress(build.bond_pool, build.path_realm)
 	if not prog.is_empty():
-		_info_label.text = "【%s·%s】境界进度: %d/%d  可选: %s" % [
+		_info_label.text = "【%s·%s】境界进度: %d/%d  缺: %s" % [
 			prog.get("path_name", ""), prog.get("realm_name", ""),
 			prog.get("owned_count", 0), prog.get("total_count", 0),
 			", ".join(prog.get("missing_names", []))

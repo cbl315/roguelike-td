@@ -8,11 +8,11 @@
 extends SceneTree
 
 ## 与 balance/tests/test_curves.py 同一组锚点（growth 1.110 / count 1.50 / late 16-1.3-20 + 逐波表；
-## 2026-12-06 五：抽卡每波节流后 w17–20 加速 1.44 → 1.3、w21–28 重排，w29–30 不变）
+## 2026-12-06 六：升境改回「集齐全部」后 w21–27 按慢构筑重排、w28 最后一步 ×4.0e5，终局三波不变）
 const HP_ANCHORS := {1: 100.0, 5: 151.8, 10: 255.8, 15: 431.0, 16: 478.5, 20: 1.00131e4,
-	26: 3.25533e9, 30: 1.55621e12}
+	26: 3.68938e5, 30: 1.55621e12}
 const COUNT_ANCHORS := {1: 10, 3: 12, 5: 16, 7: 18, 10: 23, 11: 24, 15: 30, 19: 36, 23: 42, 27: 48, 30: 53}
-const DPS_ANCHORS := {1: 38.5, 5: 81.0, 10: 168.1, 15: 323.3, 20: 8455.54, 26: 3.00001e9, 30: 1.49962e12}
+const DPS_ANCHORS := {1: 38.5, 5: 81.0, 10: 168.1, 15: 323.3, 20: 8455.54, 26: 3.40001e5, 30: 1.49962e12}
 
 
 func _init():
@@ -93,7 +93,7 @@ func _init():
 		failed += 1
 
 	# ── 测试 5：后段倍率（enemy_hp.late）逐波对照公式 ──
-	print("\n[测试5] 后段：前 16 波 ×1；w17–20 系数逐波放大；w21–30 逐波表（覆盖每一波，单波系数 < 42.6）")
+	print("\n[测试5] 后段：前 16 波 ×1；w17–20 系数逐波放大；w21–30 逐波表（覆盖每一波；w22–27 无高台，w28 最后一步 ×4.0e5）")
 	var late: Dictionary = params.get("enemy_hp", {}).get("late", {})
 	var growth: float = float(params.get("enemy_hp", {}).get("growth", 1.11))
 	var frm: int = int(late.get("from_wave", 0))
@@ -117,15 +117,20 @@ func _init():
 	var f20: float = WaveCurves.enemy_hp(20) / WaveCurves.enemy_hp(19)
 	var f21: float = WaveCurves.enemy_hp(21) / WaveCurves.enemy_hp(20)
 	var worst: float = 0.0
-	for w in range(22, 31):   # w21 之后不再有「一步追上来的墙」
+	for w in range(22, 28):   # w22–27 逐波爬坡，没有「一步追上来的墙」
 		worst = maxf(worst, WaveCurves.enemy_hp(w) / WaveCurves.enemy_hp(w - 1))
+	var f28: float = WaveCurves.enemy_hp(28) / WaveCurves.enemy_hp(27)   # 最后一步
+	var tail_ok := true
+	for w in range(29, 31):   # w29–30 放缓
+		tail_ok = tail_ok and WaveCurves.enemy_hp(w) / WaveCurves.enemy_hp(w - 1) < 1.4
 	if late_bad.is_empty() and is_equal_approx(f16, growth) and absf(f20 - growth * pow(accel, 4.0)) < 1e-6 * f20 \
-			and absf(f21 - float(table["21"])) < 1e-6 * f21 and worst < 30.0:
-		print("  ✅ PASS: w16→17 系数 %.3f，w20→21 系数 %.2f，w22 之后最大单波系数 %.3f" % [
-			WaveCurves.enemy_hp(17) / WaveCurves.enemy_hp(16), f21, worst])
+			and absf(f21 - float(table["21"])) < 1e-6 * f21 and worst < 10.0 and f28 > 3.9e5 and f28 < 4.1e5 and tail_ok:
+		print("  ✅ PASS: w16→17 系数 %.3f，w20→21 系数 %.2f，w22–27 最大单波系数 %.3f，w28 最后一步 %.3g" % [
+			WaveCurves.enemy_hp(17) / WaveCurves.enemy_hp(16), f21, worst, f28])
 		passed += 1
 	else:
-		print("  ❌ FAIL: 倍率不一致 %s；系数 w16=%.3f w20=%.3f w21=%.2f w22 之后最大 %.3f" % [", ".join(late_bad), f16, f20, f21, worst])
+		print("  ❌ FAIL: 倍率不一致 %s；系数 w16=%.3f w20=%.3f w21=%.2f w22–27 最大 %.3f w28=%.4g" % [
+			", ".join(late_bad), f16, f20, f21, worst, f28])
 		failed += 1
 
 	# ── 总结 ──

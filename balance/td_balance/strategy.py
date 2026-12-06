@@ -9,8 +9,9 @@ Strategy.spend_lobby(state, pools, econ, wave, wave_params, reroll_delta) -> lis
     之后 3 选 1 与刷新都免费（每次抽卡 1 次免费刷新，词条「三思后行」+1，封印之手 −1）。
   - 池未满：选卡入池；池满：替换模式——选一张丢弃来换，或取消并原额退款（已抽次数回退）。
   - 没拿卡就关面板（稍后再选 / ESC / 池满取消）= 退全款，候选锁定到下一波开始。
-  - 选卡/替换后自动吞噬：当前境界集齐 REALM_REQUIRED（3）张 → 升境 + 境界奖励，免费；被吞噬羁绊效果保留，
-    境界里没拿到的卡之后仍可抽到（可选加成；拿到后直接永久生效、不占池位）。
+  - 选卡/替换后自动吞噬：当前境界的羁绊集齐全部 → 升境 + 境界奖励，免费；被吞噬羁绊效果保留。
+    羁绊池只有 10 格、境界有 3–6 张，同时修几个体系时池子会满——「先修满哪个境界、哪张先让位」
+    是玩家的决策（2026-12-06 五从「满 3 张即吞噬」改回原设计：那个规则下池子永远不会满）。
   - 点"装备"：付 20 + 8×等级 → 升一级并拿该级固定收入；+5/10/15/20 是里程碑，
     先打赢守关者（模拟用 DPS 阈值等价），升级时三选一词条（+20 保底正面）。
   - 开局不选体系（种子流，2026-12-06 确认为正式流程）：直接开第 1 波，池里只有 4 张种子和初级符文；
@@ -142,8 +143,8 @@ def take_affix(state, aff, econ: EconomyParams | None = None, pools: RoguePools 
     记 id（联动 equipment_affix 触发用）；一次性金币立即结算，其余进持续属性池；池容量随词条重算。
 
     诅咒「断舍离」把池上限压到持有数以下时，必须丢到不超为止（客户端丢够才能关面板，GDD §6.2）。
-    模拟玩家按 _pick_discard 的取舍丢（先丢通用符文，再丢当前境界用不上的）；
-    池里全是当前境界要用的卡时照样得丢（客户端同样强制），丢池首。
+    模拟玩家按 _pick_discard 的取舍丢（先丢通用符文，再丢当前境界用不上的，全是当前境界要用的卡时
+    丢进度最少的体系的一张）；池里没别的可丢时照样得丢（客户端同样强制），丢池首。
     返回被迫丢弃的张数。"""
     state.equip_affix_ids.append(aff.id)
     if "gold_lump" in aff.effect:
@@ -224,7 +225,7 @@ def _pick_discard(bond_pool: list[str], path_realm: dict, pools: RoguePools, inc
     优先级（最该丢 → 最不该丢）：
       1. generic 符文（不助体系境界突破）
       2. 当前各体系境界都不需要的羁绊
-    永不丢：当前境界突破还需要的羁绊。
+      3. 池里全是当前境界要用的卡：丢「当前境界进度最少」的体系的一张（之后还得再抽回来）
     """
     if not bond_pool:
         return None
@@ -240,7 +241,17 @@ def _pick_discard(bond_pool: list[str], path_realm: dict, pools: RoguePools, inc
     for bid in bond_pool:
         if bid not in needed_now and bid != incoming:
             return bid
-    return None
+    held: dict[str, int] = {}
+    for pid, idx in path_realm.items():
+        realm = pools.current_realm_bonds(pid, idx)
+        if realm:
+            held[pid] = sum(1 for b in realm if b in bond_pool) / len(realm)
+
+    def realm_of(bid: str) -> str:
+        return next((pid for pid, idx in path_realm.items() if bid in pools.current_realm_bonds(pid, idx)), "")
+
+    rest = [bid for bid in bond_pool if bid != incoming]
+    return min(rest, key=lambda bid: held.get(realm_of(bid), 0.0)) if rest else None
 
 
 def main_path_of(state) -> str:
@@ -321,14 +332,10 @@ class SimpleStrategy(Strategy):
         return out
 
     def score_offer(self, offer, needed: list[str], pools: RoguePools) -> float:
-        """候选卡对玩家的价值：当前境界所需 3 > 种子（新体系）1.5 > 补票卡 1.2 > 符文 1（0 = 不想要）。
-        补票卡 = 已升过境的境界里剩下的体系卡：永久生效、不占池位，但不助升境——有需要的卡就不为它停下刷新。"""
+        """候选卡对玩家的价值：当前境界所需 3 > 种子（新体系）1.5 > 符文 1（0 = 不想要）。"""
         if offer.id in needed:
             return 3.0
-        bset = pools._bond_to_set.get(offer.id, "")
-        if bset not in ("generic", "seed", ""):
-            return 1.2
-        if bset == "seed":
+        if pools._bond_to_set.get(offer.id, "") == "seed":
             seed = pools.get_seed(offer.id)
             # 种子 = 解锁一个新体系（终局最强构筑是四体系全修满）：任何还没解锁的体系的种子都要。
             # 2026-12-06 前只认"主修 / 已选体系 < 2"，第 3、4 个体系的种子靠"钱已经花了，拿相对
@@ -471,8 +478,32 @@ class SimpleStrategy(Strategy):
     ## ── 抽羁绊（一次付费抽卡）──
     @staticmethod
     def _no_slot(offer, state, pools) -> bool:
-        """这张卡拿了不占羁绊池位：种子 / 补票卡。"""
-        return bool(pools.get_seed(offer.id)) or pools.cleared_realm_of(offer.id, state.path_realm)
+        """这张卡拿了不占羁绊池位：种子。"""
+        return bool(pools.get_seed(offer.id))
+
+    @staticmethod
+    def _completes_realm(offer, state, pools) -> bool:
+        """池满时：拿下这张卡能不能立刻凑满一个境界（吞噬后腾出格数）。"""
+        held = set(state.bond_pool) | {offer.id}
+        for p in pools.paths:
+            idx = state.path_realm.get(p.id, 0)
+            if idx < len(p.realms) and p.realms[idx].bonds and all(b in held for b in p.realms[idx].bonds):
+                return True
+        return False
+
+    def _worth_replacing(self, offer, state, pools) -> bool:
+        """池满时这张卡值不值得进来：不占格（种子）；或拿下它能凑满一个境界（吞噬后腾出格数）；
+        或池里有不心疼的卡可丢。不凑满境界的卡要挤掉一张当前境界要用的卡——不如关面板等下一波的新候选；
+        符文池满时一律不进（换掉一张符文没有意义）。"""
+        if self._no_slot(offer, state, pools) or self._completes_realm(offer, state, pools):
+            return True
+        if pools._bond_to_set.get(offer.id, "") == "generic":
+            return False
+        needed_now: set[str] = set()
+        for pid, idx in state.path_realm.items():
+            if not pid.startswith("generic_"):
+                needed_now.update(pools.current_realm_bonds(pid, idx))
+        return any(b not in needed_now for b in state.bond_pool)
 
     def _offers(self, state, pools, needed: list[str]):
         """3 张候选：阶梯抽取 + 排除（池中 + 已吞噬 + 已选体系种子）+ 偏好（主体系当前境界）×4。
@@ -516,10 +547,8 @@ class SimpleStrategy(Strategy):
         score = self.score_offer(best, needed, pools) if best is not None else -1.0
         wanted = [o for o in offers if self.score_offer(o, needed, pools) > 0.0]
         # 没拿卡就关面板（稍后再选 / ESC / 池满取消）→ 客户端退全款、候选锁定到下一波开始（lobby.close）：
-        # 池满且没有值得替换的卡，或 3 张里没有一张想要的。再抽也是同样的候选，所以本次大厅不再抽。
-        # 种子和补票卡不占池位：池满时拿到它们不需要替换
-        slot_free = any(self._no_slot(o, state, pools) for o in wanted)
-        if not wanted or (state.bond_pool_full and not slot_free and not self.good_enough(score, True)):
+        # 池满且不值得替换，或 3 张里没有一张想要的。再抽也是同样的候选，所以本次大厅不再抽。
+        if not wanted or (state.bond_pool_full and not self._worth_replacing(best, state, pools)):
             state.refund_bond_draw()
             do(Action(ActionType.REFUND_DRAW, cost=cost,
                       detail="池满且无更优卡 → 关面板退款" if wanted else "没有想要的卡 → 关面板退款"))
@@ -532,7 +561,7 @@ class SimpleStrategy(Strategy):
         return True
 
     def _take(self, state, pools, offer, econ, do) -> None:
-        """选卡入池（客户端 take_bond_offer / replace_bond）：种子直接解锁体系；补票卡直接永久；池满先丢一张。"""
+        """选卡入池（客户端 take_bond_offer / replace_bond）：种子直接解锁体系；池满先丢一张。"""
         seed = pools.get_seed(offer.id)
         if seed:
             if self.starting_path is None:
@@ -541,14 +570,11 @@ class SimpleStrategy(Strategy):
             got = add_gold(state, float(seed.seed_gold), econ)
             do(Action(ActionType.CHOOSE_PATH, cost=got, detail=f"🌱 {seed.name}（解锁 {seed.seed_path}）"))
             return
-        if pools.cleared_realm_of(offer.id, state.path_realm):
-            if offer.id not in state.devoured_bonds:     # 补票卡：永久生效、不占池位
-                state.devoured_bonds.append(offer.id)
-            return
         if state.bond_pool_full:
             discard = _pick_discard(state.bond_pool, state.path_realm, pools, offer.id)
             if discard:
                 state.bond_pool.remove(discard)
+                do(Action(ActionType.DISCARD_BOND, detail=f"池满替换：丢弃 {discard}"))
         state.bond_pool.append(offer.id)
         self._auto_devour(state, pools, do)
 

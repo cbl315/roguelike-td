@@ -1,127 +1,213 @@
-"""完整 Run 蒙特卡洛报告 (B-3) — 通关率/死波/死血/DPS 曲线 → JSON。
+"""完整 Run 蒙特卡洛报告 — 标准种子 × 两个画像的通关率 / 死亡分布 / 购买节奏 → JSON。
 
-跑 N 局完整 run（含战斗判定），聚合统计。对照验收目标（通关率 10-40%、
-中位死波 15-25、near-miss 死血分布）。
+数据与展示分离：simulate() 返回结构化 dict，write_json() 落盘；build_site / charts 只读 JSON。
+GDD 的校准表用的是同一组种子（0..N-1）：站点上的数字应当与 GDD §14.9 一致——
+对不上，说明有人改了数值没更新文档（或反之）。
 
-数据与展示分离：simulate_runs() 返回结构化 dict，write_json() 落盘。
+画像（td_balance.strategy）：
+  greedy  SimpleStrategy  会玩的：追最优卡，词条估值只算金币
+  novice  NoviceStrategy  新手：买得散、不追最优
+目标带（GDD §10）：贪心 40–55%（现档锚 42%）、新手 30–40%。
+四起点矩阵：固定第一个种子 = 指定体系（fixed_path），每格 PER_START_RUNS 局。
 """
 from __future__ import annotations
 
 import json
+import os
 from collections import Counter
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from statistics import mean, median
 
 from td_balance import curves
+from td_balance.economy import load_economy_params
 from td_balance.loader import load_wave_params
+from td_balance.player import ActionType
 from td_balance.run_sim import simulate_run
+from td_balance.strategy import NoviceStrategy, SimpleStrategy
 
 OUT_DIR = Path(__file__).resolve().parent / "out"
-N_RUNS = 100
+N_RUNS = 400              # 每个画像的局数 = 标准种子 0..N-1（与 GDD 校准表同口径）
+PER_START_RUNS = 300      # 四起点矩阵每格局数
+PATHS = ("zhutian", "xingchenbian", "chongmei", "doupo")
+PROFILES = {"greedy": SimpleStrategy, "novice": NoviceStrategy}
+LABELS = {"greedy": "贪心（会玩的）", "novice": "新手"}
+TARGETS = {"greedy": (0.40, 0.55), "novice": (0.30, 0.40)}
+EDGE = 0.015              # 离目标带这么近算「贴线」（400 局的抽样误差约 ±2 个点）
+DEATH_BANDS = (("early", "w12 及以前", 1, 12), ("mid", "w13–20", 13, 20),
+               ("late", "w21–27", 21, 27), ("final", "w28–30", 28, 30))
+NEVER = 99                # 这局没买完全部内容
 
 
-def simulate_runs(n_runs: int = N_RUNS) -> dict:
-    """跑 n_runs 局完整 run，聚合统计。"""
-    results = [simulate_run(seed=s) for s in range(n_runs)]
-    wins = [r for r in results if r.won]
-    losses = [r for r in results if not r.won]
+def _run_one(job):
+    """跑一局：(profile, fixed_path | None, seed) → 一局的原始记录（可 pickle）。"""
+    profile, fixed, seed = job
+    strat = PROFILES[profile](fixed_path=fixed)
+    base = strat.spend_lobby
+    done = [NEVER]
+    total = [None]
+    lobby: list[tuple] = []       # 每次大厅：(波次, 操作数, 抽卡, 刷新, 进大厅时的金币, 花完剩的金币, 池满替换次数)
 
-    win_rate = len(wins) / n_runs
-    death_waves = [r.death_wave for r in losses]
-    death_wave_counter = Counter(death_waves)
-    maxed_paths = [r.maxed_paths for r in results]
+    def spend(state, pools, econ, wave=1, wave_params=None, reroll_delta=0):
+        gold_in = state.gold
+        acts = base(state, pools, econ, wave, wave_params, reroll_delta)
+        if total[0] is None:
+            total[0] = sum(len(r.bonds) for p in pools.paths for r in p.realms)
+        if done[0] == NEVER and len(state.devoured_bonds) >= total[0]:
+            done[0] = wave
+        wave_actions = state.history[-1]
+        counts = Counter(a.type for a in wave_actions)
+        lobby.append((wave, len(wave_actions), counts[ActionType.DRAW_BOND], counts[ActionType.BOND_REROLL],
+                      gold_in, state.gold,
+                      sum(1 for a in wave_actions if a.type == ActionType.DISCARD_BOND and "池满替换" in (a.detail or ""))))
+        return acts
 
-    # 每波玩家 DPS 中位（取所有打到该波的局）
-    wave_dps: dict[int, list[float]] = {}
-    for r in results:
-        for i, dps in enumerate(r.dps_per_wave):
-            wave = i + 1
-            wave_dps.setdefault(wave, []).append(dps)
-    dps_median_per_wave = [round(median(wave_dps[w]), 1) if w in wave_dps else 0.0
-                           for w in range(1, 31)]
-
-    # 每波所需 DPS（对照曲线）
-    p = load_wave_params()
-    required_per_wave = [round(curves.required_dps(w, p), 1) for w in range(1, 31)]
-
-    # 死血分布（near-miss 分析：死时核心血量%）
-    death_hp_buckets = {"0-5%": 0, "5-20%": 0, "20-50%": 0, "50-100%": 0}
-    for r in losses:
-        hp = r.death_hp_pct
-        if hp < 0.05:
-            death_hp_buckets["0-5%"] += 1
-        elif hp < 0.20:
-            death_hp_buckets["5-20%"] += 1
-        elif hp < 0.50:
-            death_hp_buckets["20-50%"] += 1
-        else:
-            death_hp_buckets["50-100%"] += 1
-
-    # 触发的联动统计
-    synergy_counter: Counter = Counter()
-    for r in results:
-        synergy_counter.update(r.synergies_triggered)
-
-    # 联动有效性：触发联动 vs 未触发的通关率对比（验证联动=滚雪球关键）
-    trig = [r for r in results if r.synergies_triggered]
-    notrig = [r for r in results if not r.synergies_triggered]
-    trig_win = sum(1 for r in trig if r.won) / len(trig) if trig else 0
-    notrig_win = sum(1 for r in notrig if r.won) / len(notrig) if notrig else 0
-    synergy_effectiveness = {
-        "trigger_rate": round(len(trig) / n_runs, 3),
-        "win_rate_with_synergy": round(trig_win, 3),
-        "win_rate_without_synergy": round(notrig_win, 3),
-        "verdict": (
-            f"触发联动局通关率 {trig_win*100:.0f}% vs 未触发 {notrig_win*100:.0f}%——"
-            f"{'联动是通关关键（符合设计）' if trig_win > notrig_win * 2 else '联动效果不显著'}"
-        ),
+    strat.spend_lobby = spend
+    r = simulate_run(seed=seed, strategy=strat)
+    return {
+        "won": r.won,
+        "death_wave": r.death_wave,
+        "death_hp_pct": r.death_hp_pct,
+        "dps_per_wave": r.dps_per_wave,
+        "final_gold": r.final_gold,
+        "bonds_drawn": r.bonds_drawn,
+        "devoured_realms": r.devoured_realms,
+        "synergies": r.synergies_triggered,
+        "starting_path": strat.starting_path,
+        "done_wave": done[0],
+        "lobby": lobby,
     }
 
-    # 诊断
-    med_death = median(death_waves) if death_waves else 31
-    if win_rate < 0.05:
-        diagnosis = {
-            "status": "too_hard",
-            "win_rate": round(win_rate, 3),
-            "median_death_wave": med_death,
-            "verdict": (
-                f"通关率 {win_rate*100:.0f}%（目标 10-40%），中位死波 {med_death:.0f}（目标 15-25）。"
-                f" 玩家 DPS 增长远慢于敌人曲线（B-1 已暴露的'基础数值撑不起'问题的全局化）。"
-            ),
-            "root_cause": (
-                "敌人曲线指数增长（1.18^wave），但玩家基础 ATK=50 + 少量羁绊给的 DPS 增益是加法叠加，"
-                "跟不上指数。第 2 波 required_dps=48，玩家仅 ~46 → 卡死。"
-            ),
-            "suggestion": (
-                "校准方向（任选，需 B-3 后续迭代验证）："
-                "① 缓敌人曲线（1.18→1.10）；"
-                "② 提高基础 ATK（50→80）或羁绊数值幅度；"
-                "③ 让 final_dmg_mult 乘区更早可获取（降低传说词条稀有度权重）；"
-                "④ 调低敌人护甲增长。"
-            ),
-        }
-    elif win_rate > 0.5:
-        diagnosis = {"status": "too_easy", "win_rate": round(win_rate, 3),
-                     "verdict": f"通关率 {win_rate*100:.0f}% 偏高", "suggestion": "加强敌人"}
-    else:
-        diagnosis = {"status": "ok", "win_rate": round(win_rate, 3),
-                     "median_death_wave": med_death,
-                     "verdict": f"达标：通关率 {win_rate*100:.0f}%"}
 
+def _run_jobs(jobs, parallel: bool = True) -> list[dict]:
+    """多进程跑（每局独立；进程池起不来就串行）。"""
+    workers = min(8, os.cpu_count() or 1)
+    if parallel and len(jobs) > 1 and workers > 1:
+        try:
+            with ProcessPoolExecutor(max_workers=workers) as ex:
+                return list(ex.map(_run_one, jobs, chunksize=16))
+        except (OSError, PermissionError, ImportError):
+            pass
+    return [_run_one(j) for j in jobs]
+
+
+def _pct(xs: list, f: float) -> float:
+    xs = sorted(xs)
+    return xs[min(len(xs) - 1, int(f * len(xs)))] if xs else float("nan")
+
+
+def band_status(win_rate: float, band) -> str:
+    """通关率相对目标带：ok = 在带内；edge = 贴线（差一个抽样误差）；off = 明显偏离。"""
+    lo, hi = band
+    if lo <= win_rate <= hi:
+        return "ok"
+    return "edge" if lo - EDGE <= win_rate <= hi + EDGE else "off"
+
+
+def _lobby_stats(records: list[dict], starting_gold: float) -> dict:
+    """大厅逐波统计（真实对局里记的）：每波收入 / 操作数 / 抽卡 / 刷新 / 波末剩金 + 池满替换频率。"""
+    has = lambda x, w: len(x["lobby"]) >= w
+    col = lambda w, i: [x["lobby"][w - 1][i] for x in records if has(x, w)]
+    reroll = lambda w: [x["lobby"][w - 1][3] for x in records if has(x, w)]
+    # 第 w 项 = 进第 w 波前那间大厅里的新增收入（= 上一波战斗的收入；第 1 项是开局，恒为 0）
+    income = []
+    for x in records:
+        run, prev = [], starting_gold
+        for row in x["lobby"]:
+            run.append(row[4] - prev)
+            prev = row[5]
+        income.append(run)
+    full = [sum(run) for run, x in zip(income, records) if has(x, 30)]
+    replaces = [sum(row[6] for row in x["lobby"]) for x in records]
+    return {
+        "income_median_per_wave": [round(median([run[w - 1] for run, x in zip(income, records) if has(x, w)]), 1)
+                                   for w in range(1, 31)],
+        "ops_median_per_wave": [median(col(w, 2)) for w in range(1, 31)],
+        "draws_median_per_wave": [median(col(w, 3)) for w in range(1, 31)],
+        "reroll_rate_per_wave": [round(sum(1 for r in reroll(w) if r > 0) / len(reroll(w)), 3) for w in range(1, 31)],
+        "gold_left_median_per_wave": [round(median(col(w, 5)), 1) for w in range(1, 31)],
+        "total_income_median": round(median(full), 1) if full else 0.0,
+        "pool_full_replace_per_run": {
+            "median": median(replaces), "mean": round(mean(replaces), 2),
+            "runs_with_any": round(sum(1 for r in replaces if r > 0) / len(replaces), 3)},
+    }
+
+
+def _aggregate(records: list[dict]) -> dict:
+    """一组同画像的局 → 聚合统计。"""
+    n = len(records)
+    wins = [x for x in records if x["won"]]
+    losses = [x for x in records if not x["won"]]
+    death_counter = Counter(x["death_wave"] for x in losses)
+    med_death = median(x["death_wave"] for x in losses) if losses else 31
+
+    hp_buckets = {"0-5%": 0, "5-20%": 0, "20-50%": 0, "50-100%": 0}
+    for x in losses:
+        hp = x["death_hp_pct"]
+        key = "0-5%" if hp < 0.05 else "5-20%" if hp < 0.20 else "20-50%" if hp < 0.50 else "50-100%"
+        hp_buckets[key] += 1
+
+    dps_median = []
+    for w in range(1, 31):
+        vals = [x["dps_per_wave"][w - 1] for x in records if len(x["dps_per_wave"]) >= w]
+        dps_median.append(round(median(vals), 1) if vals else 0.0)
+
+    done = [x["done_wave"] for x in records]
+    trig = [x for x in records if x["synergies"]]
+    notrig = [x for x in records if not x["synergies"]]
+    gold = [x["final_gold"] for x in records if x["won"] or x["death_wave"] > 20]
+    return {
+        "n_runs": n,
+        "wins": len(wins),
+        "win_rate": round(len(wins) / n, 4),
+        "median_death_wave": med_death,
+        "death_wave_distribution": dict(sorted(death_counter.items())),
+        "death_bands": {
+            key: {"label": label, "deaths": sum(c for w, c in death_counter.items() if lo <= w <= hi)}
+            for key, label, lo, hi in DEATH_BANDS},
+        "death_hp_buckets": hp_buckets,
+        "dps_median_per_wave": dps_median,
+        "buy_done_wave": {"p10": _pct(done, .1), "median": _pct(done, .5), "p90": _pct(done, .9),
+                          "never": sum(1 for d in done if d == NEVER)},
+        "devoured_realms_median": median(x["devoured_realms"] for x in records),
+        "bonds_drawn_median": median(x["bonds_drawn"] for x in records),
+        "final_gold_median": round(median(gold), 1) if gold else 0.0,
+        "synergy_trigger_rate": round(len(trig) / n, 3),
+        "win_rate_with_synergy": round(sum(x["won"] for x in trig) / len(trig), 3) if trig else None,
+        "win_rate_without_synergy": round(sum(x["won"] for x in notrig) / len(notrig), 3) if notrig else None,
+        "lobby": _lobby_stats(records, load_economy_params().starting_gold),
+    }
+
+
+def simulate(n_runs: int = N_RUNS, per_start_runs: int = PER_START_RUNS, parallel: bool = True) -> dict:
+    """跑全部局并聚合。固定种子，结果可复现。"""
+    jobs = [(prof, None, s) for prof in PROFILES for s in range(n_runs)]
+    jobs += [(prof, path, s) for path in PATHS for prof in PROFILES for s in range(per_start_runs)]
+    records = _run_jobs(jobs, parallel)
+    k = 0
+    profiles = {}
+    for prof in PROFILES:
+        profiles[prof] = _aggregate(records[k:k + n_runs])
+        k += n_runs
+    per_start = {}
+    for path in PATHS:
+        per_start[path] = {}
+        for prof in PROFILES:
+            cell = records[k:k + per_start_runs]
+            k += per_start_runs
+            per_start[path][prof] = {"n_runs": per_start_runs, "win_rate": round(sum(x["won"] for x in cell) / per_start_runs, 4)}
+    p = load_wave_params()
     return {
         "n_runs": n_runs,
-        "win_rate": round(win_rate, 4),
-        "wins": len(wins),
-        "median_death_wave": round(med_death, 1),
-        "death_wave_distribution": dict(sorted(death_wave_counter.items())),
-        "death_hp_buckets": death_hp_buckets,
-        "dps_median_per_wave": dps_median_per_wave,
-        "required_dps_per_wave": required_per_wave,
-        "maxed_paths": {"median": median(maxed_paths), "mean": round(mean(maxed_paths), 2),
-                        "max": max(maxed_paths)},
-        "synergy_trigger_counts": dict(synergy_counter.most_common()),
-        "synergy_effectiveness": synergy_effectiveness,
-        "diagnosis": diagnosis,
+        "per_start_runs": per_start_runs,
+        "profiles": profiles,
+        "per_start": per_start,
+        "required_dps_per_wave": [round(curves.required_dps(w, p), 1) for w in range(1, p.main_quest_waves + 1)],
+        "targets": {k: list(v) for k, v in TARGETS.items()},
+        "target_status": {prof: band_status(profiles[prof]["win_rate"], TARGETS[prof]) for prof in PROFILES},
+        "verdict": "；".join(
+            f"{LABELS[prof]} {profiles[prof]['win_rate']*100:.1f}%（目标带 {TARGETS[prof][0]*100:.0f}–{TARGETS[prof][1]*100:.0f}%）"
+            for prof in PROFILES),
     }
 
 
@@ -129,24 +215,27 @@ def write_json(data: dict | None = None) -> Path:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     path = OUT_DIR / "run.json"
     if data is None:
-        data = simulate_runs()
+        data = simulate()
     with path.open("w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=2)
     return path
 
 
 def main() -> dict:
-    print("\n═══ 完整 Run 蒙特卡洛（B-3）═══\n")
-    data = simulate_runs()
-    diag = data["diagnosis"]
-    print(f"  局数: {data['n_runs']}")
-    print(f"  通关率: {data['win_rate']*100:.1f}%  ({data['wins']}/{data['n_runs']})")
-    print(f"  中位死亡波次: {data['median_death_wave']}")
-    print(f"  修满顶级体系: 中位 {data['maxed_paths']['median']} / max {data['maxed_paths']['max']}")
-    print(f"  诊断: [{diag['status']}] {diag['verdict']}")
-    if diag["status"] == "too_hard":
-        print(f"  根因: {diag['root_cause']}")
-        print(f"  💡 {diag['suggestion']}")
+    print("\n═══ 完整 Run 蒙特卡洛（标准种子 × 2 画像 + 四起点矩阵）═══\n")
+    data = simulate()
+    for prof, a in data["profiles"].items():
+        lo, hi = data["targets"][prof]
+        band = {"ok": "✅", "edge": "≈ 贴线", "off": "⚠️ 偏离"}[data["target_status"][prof]]
+        d = a["buy_done_wave"]
+        print(f"  {prof:7s} 通关 {a['win_rate']*100:5.1f}% {band}（目标 {lo*100:.0f}–{hi*100:.0f}%）"
+              f"  买完全部内容：p10/中位/p90 = w{d['p10']}/w{d['median']}/w{d['p90']}"
+              f"（{d['never']} 局没买完）  中位死波 w{a['median_death_wave']}")
+        bands = "  ".join(f"{v['label']} {v['deaths']*100/a['n_runs']:.0f}%" for v in a["death_bands"].values())
+        print(f"          死亡分布：{bands}")
+    print("  四起点（固定第一个种子）：")
+    for path, cells in data["per_start"].items():
+        print("   ", f"{path:13s}", "  ".join(f"{prof} {c['win_rate']*100:5.1f}%" for prof, c in cells.items()))
     path = write_json(data)
     print(f"\n  JSON: {path}")
     return data

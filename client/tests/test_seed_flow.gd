@@ -1,4 +1,4 @@
-## test_seed_flow.gd — 种子流开局 + 升境规则「每境界集齐 3 张」（headless）
+## test_seed_flow.gd — 种子流开局 + 升境规则「集齐当前境界的全部羁绊」（headless）
 ##
 ## 种子流（2026-12-06 确认为正式流程）：开局不选体系、直接开第 1 波；无体系时羁绊池里只有
 ## 4 张种子和初级符文；抽到种子才解锁对应体系——返 30 金、不加属性、不占羁绊池。
@@ -6,10 +6,11 @@
 ## 种子只给金币），模拟器却按 +50% 校准了一个多月。这里把真实口径锁住；模拟端同口径见
 ## balance/tests/test_seed_flow.py。
 ##
-## 升境规则：当前境界集齐 RoguePools.REALM_REQUIRED（3）张即可吞噬升境，多出来的卡之后仍可抽到
-## （补票卡：拿到即永久生效，不占羁绊池位）。
-## 此前要求集齐全部，而四体系每境界张数不同（遮天 5–6 / 斗破 3–4 / 宠魅 3–4 / 星辰变 3），
-## 同样的金币升境速度差一倍。Python rogue_pools.REALM_REQUIRED 同值。
+## 升境规则：集齐当前境界的全部羁绊才吞噬升境（2026-12-06 五从「满 3 张」改回原设计）。
+## 「满 3 张」的规则下 4 个体系同时在修也只占 8 格，10 格的羁绊池永远不满，玩家没有「池子不够、
+## 先修哪个 / 哪张让位」的决策。四体系每境界张数不同（遮天 5–6 / 斗破 3–4 / 宠魅 3–4 / 星辰变 3），
+## 同时修几个体系时池子会满：池满后新卡必须替换掉池里的一张才能进。
+## Python rogue_pools.find_devourable 同式。
 ##
 ## 运行：godot --headless --path client -s tests/test_seed_flow.gd
 extends SceneTree
@@ -95,24 +96,24 @@ func _init() -> void:
 		"种子之后的池不对（宠魅第 1 境 %s，其余种子 %s，种子重现 %s，串体系 %s）" % [
 			realm0_seen, others_seeds, seen.has("seed_chongmei"), foreign])
 
-	# ── 5. 升境规则：每境界集齐 3 张（BuildState 全流程）──
+	# ── 5. 升境规则：集齐当前境界的全部羁绊才升境（BuildState 全流程）──
 	var b3 := BuildState.new()
 	b3.setup(pools, rng)
 	b3.take_bond_offer({"id": "seed_zhutian", "is_seed": true, "seed_path": "zhutian", "seed_gold": 30})
 	var r0: Array = pools.current_realm_bonds("zhutian", 0)   # 轮海 5 张
-	b3.take_bond_offer({"id": r0[1]})
-	b3.take_bond_offer({"id": r0[3]})
-	_check(int(b3.path_realm["zhutian"]) == 0 and b3.bond_pool.size() == 2,
-		"遮天·轮海（5 张）拿到 2 张：还不升境",
-		"2 张就升境了（境界 %d）" % int(b3.path_realm["zhutian"]))
+	for i in range(4):
+		b3.take_bond_offer({"id": r0[i]})
+	_check(int(b3.path_realm["zhutian"]) == 0 and b3.bond_pool.size() == 4 and b3.devoured_bonds.is_empty(),
+		"遮天·轮海（5 张）拿到 4 张：还不升境",
+		"没集齐就升境了（境界 %d，池 %d）" % [int(b3.path_realm["zhutian"]), b3.bond_pool.size()])
 	b3.take_bond_offer({"id": r0[4]})
-	_check(int(b3.path_realm["zhutian"]) == 1 and b3.bond_pool.is_empty() and b3.devoured_bonds.size() == 3
+	_check(int(b3.path_realm["zhutian"]) == 1 and b3.bond_pool.is_empty() and b3.devoured_bonds.size() == 5
 			and b3.accumulated_effects.size() == 1,
-		"第 3 张（任选）：升境到道宫，3 张被吞噬、境界奖励入账",
-		"第 3 张没升境（境界 %d，池 %d，已吞噬 %d，效果 %d 条）" % [
+		"第 5 张（集齐）：升境到道宫，5 张一起被吞噬、境界奖励入账",
+		"集齐没升境（境界 %d，池 %d，已吞噬 %d，效果 %d 条）" % [
 			int(b3.path_realm["zhutian"]), b3.bond_pool.size(), b3.devoured_bonds.size(), b3.accumulated_effects.size()])
 
-	# ── 6. 升境后没选的那 2 张仍可抽到，下一境界的卡也进了池 ──
+	# ── 6. 升境后轮海的卡不再出现（整个境界都吞噬了，没有剩下的卡），道宫 6 张进池 ──
 	seen = {}
 	owned = b3.bond_pool + b3.devoured_bonds
 	for _i in range(300):
@@ -120,32 +121,40 @@ func _init() -> void:
 			seen[str(o.get("id", ""))] = true
 	var r1: Array = pools.current_realm_bonds("zhutian", 1)
 	var r1_seen := true
+	var r0_again := false
 	for bid in r1:
 		if not seen.has(bid):
 			r1_seen = false
-	_check(seen.has(r0[0]) and seen.has(r0[2]) and r1_seen and not seen.has(r0[1]),
-		"升境后：轮海没选的 2 张仍可抽到，道宫 6 张进池，已吞噬的不再出",
-		"升境后的池不对（剩卡 %s/%s，道宫 %s，已吞噬重现 %s）" % [
-			seen.has(r0[0]), seen.has(r0[2]), r1_seen, seen.has(r0[1])])
+	for bid in r0:
+		if seen.has(bid):
+			r0_again = true
+	_check(r1.size() == 6 and r1_seen and not r0_again,
+		"升境后：道宫 6 张进池，轮海 5 张不再出现",
+		"升境后的池不对（道宫 %s，轮海重现 %s）" % [r1_seen, r0_again])
 
-	# ── 6b. 补票卡：升境后剩下的卡拿到即永久，不占池位（池满也能拿）──
-	var pool_before: int = b3.bond_pool.size()
-	var ok6: bool = b3.take_bond_offer({"id": r0[0]})
-	var r1_now: Array = pools.current_realm_bonds("zhutian", 1)
-	_check(ok6 and b3.bond_pool.size() == pool_before and b3.devoured_bonds.has(r0[0])
-			and pools.is_cleared_realm_bond(r0[2], b3.path_realm) and not pools.is_cleared_realm_bond(r1_now[0], b3.path_realm),
-		"升境后拿到轮海剩下的卡：直接进已吞噬池、不占池位；当前境界（道宫）的卡不算补票卡",
-		"补票卡不对（ok %s，池 %d → %d，永久 %s；判定 %s / %s）" % [
-			ok6, pool_before, b3.bond_pool.size(), b3.devoured_bonds.has(r0[0]),
-			pools.is_cleared_realm_bond(r0[2], b3.path_realm), pools.is_cleared_realm_bond(r1_now[0], b3.path_realm)])
-	b3.bond_pool_capacity = b3.bond_pool.size()   # 池满
-	var ok_full: bool = b3.take_bond_offer({"id": r0[2]})
-	var ok_normal: bool = b3.take_bond_offer({"id": r1_now[1]})
-	_check(ok_full and b3.devoured_bonds.has(r0[2]) and not ok_normal and not b3.bond_pool.has(r1_now[1]),
-		"池满时：补票卡照拿，当前境界的普通卡被挡下",
-		"池满时的处理不对（补票卡 %s，普通卡 %s）" % [ok_full, ok_normal])
+	# ── 6b. 池满：新卡被挡下，必须选一张池里的卡让位才能进 ──
+	var rune_id: String = ""
+	for b in pools._bonds:
+		if str(b.get("set", "")) == "generic":
+			rune_id = str(b.get("id", ""))
+			break
+	for i in range(5):
+		b3.take_bond_offer({"id": r1[i]})                     # 道宫 5/6，缺 r1[5]
+	b3.bond_pool.push_front(rune_id)                          # 池里还有 1 张符文
+	b3.bond_pool_capacity = b3.bond_pool.size()               # 6/6：满
+	var blocked: bool = b3.take_bond_offer({"id": r1[5]})
+	var kept_pool: Array = b3.bond_pool.duplicate()
+	b3.replace_bond(r1[0], {"id": r1[5]})                    # 让位的是道宫自己的卡：仍缺 r1[0]，不升境
+	var still_one_short: bool = int(b3.path_realm["zhutian"]) == 1 and not b3.bond_pool.has(r1[0])
+	b3.replace_bond(rune_id, {"id": r1[0]})                   # 让位的是符文：道宫集齐 → 升境
+	_check(not blocked and kept_pool.size() == 6 and still_one_short
+			and int(b3.path_realm["zhutian"]) == 2 and b3.bond_pool.is_empty() and b3.devoured_bonds.size() == 11,
+		"池满（6/6，含 1 张符文）：道宫第 6 张进不来；让掉道宫自己的卡仍缺一张、不升境；让掉符文才凑齐 → 升境",
+		"池满处理不对（挡下 %s，替换后池 %d，让位道宫卡后缺 %s，境界 %d，池 %d，已吞噬 %d）" % [
+			not blocked, kept_pool.size(), not b3.bond_pool.has(r1[0]), int(b3.path_realm["zhutian"]),
+			b3.bond_pool.size(), b3.devoured_bonds.size()])
 
-	# ── 7. 只有 3 张的境界必须全要；符文 2 张的境界两张都要 ──
+	# ── 7. 3 张的境界、2 张的符文境界都是全要 ──
 	var pr7 := {"xingchenbian": 0}
 	var x0: Array = pools.current_realm_bonds("xingchenbian", 0)
 	var gp: Array = pools.all_paths().filter(func(p): return str(p.get("id", "")) == "generic_phys")
@@ -153,35 +162,34 @@ func _init() -> void:
 	_check(x0.size() == 3 and pools.find_devourable([x0[0], x0[1]], pr7) == null
 			and pools.find_devourable(x0, pr7) != null
 			and rune0.size() == 2 and pools.find_devourable([rune0[0]], {}) == null
-			and pools.find_devourable(rune0, {}) != null
-			and pools.realm_requirement(2) == 2 and pools.realm_requirement(3) == 3 and pools.realm_requirement(6) == 3,
-		"3 张的境界要 3 张、2 张的境界要 2 张（门槛 = min(3, 张数)）",
-		"门槛不对（星辰变 2 张可升 %s / 3 张可升 %s；符文 1 张可升 %s；requirement %d/%d/%d）" % [
+			and pools.find_devourable(rune0, {}) != null,
+		"星辰变 3 张要 3 张、初级符文 2 张要 2 张",
+		"全要规则不对（星辰变 2 张可升 %s / 3 张可升 %s；符文 1 张可升 %s / 2 张可升 %s）" % [
 			pools.find_devourable([x0[0], x0[1]], pr7) != null, pools.find_devourable(x0, pr7) != null,
-			pools.find_devourable([rune0[0]], {}) != null,
-			pools.realm_requirement(2), pools.realm_requirement(3), pools.realm_requirement(6)])
+			pools.find_devourable([rune0[0]], {}) != null, pools.find_devourable(rune0, {}) != null])
 
-	# ── 8. 遮天·道宫 6 张里任选 3 张；吞噬只消耗持有的那 3 张 ──
+	# ── 8. 遮天·道宫 6 张：差一张不行，吞噬的是整个境界 ──
 	var pr8 := {"zhutian": 1}
-	var pick3: Array = [r1[0], r1[3], r1[5]]
-	var dev8: Variant = pools.find_devourable(pick3, pr8)
-	_check(dev8 != null and int(dev8.realm_idx) == 1 and (dev8.needed as Array).size() == 3
-			and pools.find_devourable([r1[0], r1[3]], pr8) == null,
-		"道宫任选 3 张即可吞噬，needed 就是持有的那 3 张；2 张不行",
-		"任选规则不对（%s）" % str(dev8))
+	var five: Array = [r1[0], r1[1], r1[2], r1[3], r1[4]]
+	var dev8: Variant = pools.find_devourable(r1, pr8)
+	_check(pools.find_devourable(five, pr8) == null and dev8 != null and int(dev8.realm_idx) == 1
+			and (dev8.needed as Array).size() == 6,
+		"道宫 6 张里 5 张不升境；6 张全在才可吞噬，needed 是整个境界",
+		"集齐规则不对（5 张可升 %s，dev %s）" % [pools.find_devourable(five, pr8) != null, str(dev8)])
 
-	# ── 9. 四体系升境所需抽数一致（每体系 9 境 × 3 张 = 27），进度显示分母是门槛 ──
+	# ── 9. 各体系修满所需张数不同（遮天 43 / 斗破 33 / 宠魅 30 / 星辰变 27），进度显示的分母是境界的全部张数 ──
 	var costs: Dictionary = {}
 	for pid in SYSTEMS:
 		var total := 0
 		for i in range(pools.path_max_realm(pid)):
-			total += pools.realm_requirement(pools.current_realm_bonds(pid, i).size())
+			total += pools.current_realm_bonds(pid, i).size()
 		costs[pid] = total
 	var prog: Dictionary = pools.cultivation_progress_for([r1[0], r1[3]], "zhutian", 1)
-	_check(costs.values().count(27) == 4 and int(prog.get("total_count", 0)) == 3
-			and int(prog.get("owned_count", 0)) == 2 and bool(prog.get("has_extra", false)),
-		"四体系升境所需抽数都是 27（%s）；进度显示 2/3，并标出有可选卡" % str(costs),
-		"抽数或进度显示不对（%s；进度 %s）" % [str(costs), str(prog)])
+	_check(costs["zhutian"] == 43 and costs["doupo"] == 33 and costs["chongmei"] == 30 and costs["xingchenbian"] == 27
+			and int(prog.get("total_count", 0)) == 6 and int(prog.get("owned_count", 0)) == 2
+			and (prog.get("missing", []) as Array).size() == 4 and not prog.has("has_extra"),
+		"修满所需：遮天 43 / 斗破 33 / 宠魅 30 / 星辰变 27（%s）；道宫进度显示 2/6、缺 4 张，没有「可选」标记" % str(costs),
+		"张数或进度显示不对（%s；进度 %s）" % [str(costs), str(prog)])
 
 	print("\n========================================")
 	print("  结果: %d passed, %d failed" % [_passed, _failed])

@@ -1,15 +1,17 @@
-"""静态站点生成器 — 读 reports/out/*.json + data/*.yaml，渲染 site/。
+"""静态站点生成器 — 读 reports/out/*.json + data/*.yaml，渲染 site/（GitHub Pages 发布的就是它）。
 
-复用 curves_report/walkthrough/test_report 的 JSON 产物（数据与展示分离）。
-图表由 charts.py 生成 PNG。
+数据与展示分离：数值一律读 reports/out/*.json（构建时实测）和 data/*.yaml（SSOT），这里只放版式和
+少量说明文字。改了数值 push 到 main，CI 重跑脚本、重建站点（.github/workflows/pages.yml）。
 
 产出：
-  site/index.html        总览（验证结论卡 + 导航）
+  site/index.html        总览（关键读数 + 各页入口 + 里程碑现状）
+  site/rules.html        现行规则速览（数值从 yaml 读）
   site/curves.html       30 波曲线 + 图 + 数据表
-  site/walkthrough.html  第 15 波逐步展开 + 图
-  site/data.html         9 张 YAML 数据表索引
-  site/data/<name>.txt   YAML 原文
-  site/assets/           style.css + PNG
+  site/run.html          通关模拟：两个画像 + 四起点矩阵
+  site/economy.html      大厅购买（真实对局的逐波收入 / 操作 / 剩金）
+  site/walkthrough.html  第 15 波公式走查 + 图
+  site/data.html         8 张 YAML 数据表 + 原文
+  site/assets/           style.css + PNG（charts.py）
 """
 from __future__ import annotations
 
@@ -19,24 +21,29 @@ import shutil
 from datetime import datetime
 from pathlib import Path
 
-from reports import charts
-
 HERE = Path(__file__).resolve().parent
 BALANCE = HERE.parent
 REPORTS_OUT = HERE / "out"
 DATA_DIR = BALANCE / "data"
 SITE_DIR = BALANCE.parent / "site"
 
+REPO = "https://github.com/cbl315/roguelike-td"
+PROFILE_LABEL = {"greedy": "贪心（会玩的）", "novice": "新手"}
+PROFILE_NOTE = {
+    "greedy": "追最优卡；装备词条只按金币估值（不认战斗词条）",
+    "novice": "买得散、不追最优；会同时修几个体系",
+}
+KEY_WAVES = [1, 2, 4, 6, 8, 10, 13, 16, 19, 22, 25, 28, 30]
+
 DATA_TITLES = {
-    "waves": "敌人曲线参数",
-    "economy": "经济系统",
-    "affixes": "技能词条池",
-    "skills": "技能定义",
-    "bonds": "羁绊 + 套系",
-    "equipment": "装备系统",
-    "synergies": "联动规则",
-    "boss_debuffs": "Boss Debuff",
-    "consumables": "应对道具（换/删）",
+    "waves": "敌人曲线（waves.yaml）",
+    "economy": "经济（economy.yaml）",
+    "skills": "技能定义（skills.yaml · 设计稿，未接线）",
+    "bonds": "羁绊 + 境界树（bonds.yaml）",
+    "equipment": "装备与里程碑词条（equipment.yaml）",
+    "synergies": "联动规则（synergies.yaml）",
+    "boss_debuffs": "Boss Debuff（boss_debuffs.yaml）",
+    "consumables": "应对道具：换 / 删（consumables.yaml）",
 }
 
 CSS = """
@@ -44,20 +51,29 @@ CSS = """
 --accent:#7aa2f7;--good:#9ece6a;--warn:#e0af68;--bad:#f7768e;}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--txt);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;line-height:1.6}
-.container{max-width:960px;margin:0 auto;padding:24px 20px 80px}
+.container{max-width:1040px;margin:0 auto;padding:24px 20px 80px}
 h1{font-size:1.8rem;margin:0 0 4px}
 h2{font-size:1.3rem;border-bottom:1px solid var(--border);padding-bottom:6px;margin-top:36px}
-h3{font-size:1.05rem;color:var(--accent);margin-top:24px}
+h3{font-size:1.05rem;color:var(--accent);margin-top:22px}
 .subtitle{color:var(--mut);font-size:.9rem;margin-bottom:8px}
 nav{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0}
 nav a{background:var(--card);border:1px solid var(--border);color:var(--accent);padding:6px 14px;border-radius:6px;text-decoration:none;font-size:.9rem}
-nav a:hover{border-color:var(--accent)}
+nav a:hover,nav a.active{border-color:var(--accent)}
+nav a.active{color:var(--txt);background:#2f334d}
 .card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:18px 20px;margin:12px 0}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
 .stat{text-align:center}
-.stat .num{font-size:1.8rem;font-weight:700}
-.stat .lbl{color:var(--mut);font-size:.8rem;text-transform:uppercase;letter-spacing:.05em}
-.good{color:var(--good)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+.stat .num{font-size:1.7rem;font-weight:700}
+.stat .lbl{color:var(--mut);font-size:.8rem;text-transform:uppercase;letter-spacing:.03em}
+.good{color:var(--good)}.warn{color:var(--warn)}.bad{color:var(--bad)}.mut{color:var(--mut)}
+.tag{display:inline-block;padding:1px 8px;border-radius:4px;font-size:.78rem;font-weight:600;border:1px solid var(--border)}
+.tag.ok{color:var(--good)}.tag.edge{color:var(--warn)}.tag.off{color:var(--bad)}
+.entries{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+.entry{display:block;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:14px 16px;text-decoration:none;color:var(--txt)}
+.entry:hover{border-color:var(--accent)}
+.entry b{color:var(--accent)}
+dl{margin:0}.kv{display:grid;grid-template-columns:minmax(120px,30%) 1fr;gap:4px 14px;padding:6px 0;border-bottom:1px dashed var(--border)}
+.dt{color:var(--mut)}.kv:last-child{border-bottom:0}
 img{max-width:100%;height:auto;border-radius:8px;border:1px solid var(--border);margin:10px 0}
 table{border-collapse:collapse;width:100%;font-size:.85rem;margin:10px 0}
 th,td{border:1px solid var(--border);padding:6px 10px;text-align:right}
@@ -68,15 +84,27 @@ pre{background:var(--card);border:1px solid var(--border);border-radius:8px;padd
 .badge{display:inline-block;padding:2px 8px;border-radius:4px;font-size:.75rem;font-weight:600}
 .badge.boss{background:#f7768e33;color:#f7768e}
 .badge.elite{background:#e0af6833;color:#e0af68}
-.step{display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px dashed var(--border)}
 .rarity-N{color:var(--mut)}.rarity-SR{color:var(--accent)}.rarity-SSR{color:#bb9af7}
 .rarity-UR{color:var(--warn);font-weight:700}
 .rarity-EX{color:var(--warn);font-weight:700;background:#e0af6833;padding:2px 6px;border-radius:4px}
 .data-table td code{background:#00000022;padding:1px 4px;border-radius:3px}
-.step .v{color:var(--accent);font-family:monospace}
+.note{color:var(--mut);font-size:.88rem}
 footer{color:var(--mut);font-size:.8rem;text-align:center;margin-top:40px;padding-top:16px;border-top:1px solid var(--border)}
 a{color:var(--accent)}
 """
+
+NAV = [
+    ("index", "index.html", "总览"),
+    ("rules", "rules.html", "现行规则"),
+    ("curves", "curves.html", "波次曲线"),
+    ("run", "run.html", "通关模拟"),
+    ("econ", "economy.html", "大厅购买"),
+    ("walk", "walkthrough.html", "公式走查"),
+    ("data", "data.html", "数据表"),
+]
+
+
+# ── 基础工具 ──
 
 
 def _load_json(name: str):
@@ -84,17 +112,62 @@ def _load_json(name: str):
         return json.load(f)
 
 
+def _try_load(name: str):
+    try:
+        return _load_json(name)
+    except FileNotFoundError:
+        return None
+
+
+def _yaml(name: str):
+    import yaml
+    return yaml.safe_load((DATA_DIR / f"{name}.yaml").read_text(encoding="utf-8"))
+
+
+def _doc(label: str, path: str) -> str:
+    return f'<a href="{REPO}/blob/main/{path}">{label}</a>'
+
+
+def _esc(x) -> str:
+    return html.escape(str(x))
+
+
+def _sci(x: float, digits: int = 2) -> str:
+    """科学计数法，不带正号里的加号：1.50e12。"""
+    return f"{x:.{digits}e}".replace("e+", "e").replace("e-0", "e-")
+
+
+def _num(x: float) -> str:
+    """1e7 以上用科学计数（曲线后段），其余千分位。"""
+    if x is None:
+        return "—"
+    if abs(x) >= 1e7:
+        return _sci(x)
+    return f"{x:,.0f}" if float(x).is_integer() else f"{x:,.1f}"
+
+
+def _wave(x) -> str:
+    """买完波次的分位数；99 = 这批局里有没买完的。"""
+    return "没买完" if x == 99 else f"w{x}"
+
+
+def _gold(x: float) -> str:
+    return "—" if x is None else f"{x:,.0f}"
+
+
+def _pct(x, digits: int = 1) -> str:
+    return "—" if x is None else f"{x * 100:.{digits}f}%"
+
+
+def _tag(status: str) -> str:
+    text = {"ok": "在目标带内", "edge": "贴线（差一个抽样误差）", "off": "偏离目标带"}.get(status, status)
+    return f'<span class="tag {status}">{text}</span>'
+
+
 def _page(title: str, body: str, active: str = "") -> str:
     nav = "".join(
-        f'<a href="{href}"{" class=active" if key==active else ""}>{label}</a>'
-        for key, href, label in [
-            ("index", "index.html", "总览"),
-            ("curves", "curves.html", "波次曲线"),
-            ("walk", "walkthrough.html", "走查"),
-            ("econ", "economy.html", "经济模拟"),
-            ("run", "run.html", "通关模拟"),
-            ("data", "data.html", "数据表"),
-        ]
+        f'<a href="{href}"{" class=active" if key == active else ""}>{label}</a>'
+        for key, href, label in NAV
     )
     return f"""<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8">
@@ -105,117 +178,195 @@ def _page(title: str, body: str, active: str = "") -> str:
 <h1>{title}</h1>
 <nav>{nav}</nav>
 {body}
-<footer>由 <code>balance/</code> 脚本生成 · {datetime.now().strftime('%Y-%m-%d %H:%M')}</footer>
+<footer>构建时由 <code>balance/reports/</code> 实测生成 · {datetime.now().strftime('%Y-%m-%d %H:%M')} ·
+数值的 single source of truth 是 <code>balance/data/*.yaml</code></footer>
 </div></body></html>"""
+
+
+def _missing(what: str) -> str:
+    return f'<p class="subtitle">{what} 未生成（跑 reports/build_all.py）。</p>'
+
+
+# ── 总览 ──
 
 
 def render_index() -> str:
     tests = _load_json("tests")
     walk = _load_json("walkthrough")
+    run = _try_load("run")
+    curves = _try_load("curves")
     status = "good" if tests["all_passed"] else "bad"
     status_txt = "✅ 全部通过" if tests["all_passed"] else f"❌ {tests['failed']} 失败"
-    ratio_pct = walk["ratio"] * 100
+
+    stats = [
+        f'<div class="stat"><div class="num {status}">{tests["passed"]}</div><div class="lbl">单测通过 / {tests["total"]}</div></div>'
+    ]
+    if run:
+        for prof, a in run["profiles"].items():
+            stats.append(f'<div class="stat"><div class="num">{_pct(a["win_rate"])}</div>'
+                         f'<div class="lbl">{PROFILE_LABEL[prof]} 通关率</div></div>')
+    if curves:
+        stats.append(f'<div class="stat"><div class="num">{_num(curves[-1]["required_dps"])}</div>'
+                     f'<div class="lbl">第 {curves[-1]["wave"]} 波所需 DPS</div></div>')
     ratio_cls = "bad" if walk["ratio"] < 1 else "good"
 
-    # 经济校准（B-2）—— 若 economy.json 存在则展示
-    econ_html = ""
-    try:
-        econ = _load_json("economy")
-        b6 = econ["b6_calibration"]
-        econ_status_cls = {"ok": "good", "residual_hoarding": "warn",
-                           "saturation_crash": "bad", "over": "warn"}.get(b6["status"], "")
-        late_ops = b6.get("late_ops_median", b6.get("overall_ops_median", "?"))
-        hoarding = b6.get("final_gold_median", econ["final_gold"]["median"])
-        econ_html = f"""
-<h2>经济校准（B-2）</h2>
+    now_html = _missing("通关模拟（run.json）")
+    if run:
+        g, n = run["profiles"]["greedy"], run["profiles"]["novice"]
+        bands = lambda a: " / ".join(f"{v['label']} {_pct(v['deaths'] / a['n_runs'], 0)}" for v in a["death_bands"].values())
+        now_html = f"""
 <div class="card">
-  <div class="grid">
-    <div class="stat"><div class="num {econ_status_cls}">{b6['status']}</div><div class="lbl">B6 状态</div></div>
-    <div class="stat"><div class="num">{hoarding:,.0f}</div><div class="lbl">终局囤积(原9634)</div></div>
-    <div class="stat"><div class="num">{late_ops}</div><div class="lbl">后期操作数/波</div></div>
-    <div class="stat"><div class="num">{econ['n_runs']}</div><div class="lbl">模拟局数</div></div>
-  </div>
-  <p class="subtitle">{b6['verdict']}</p>
-  <p><a href="economy.html">查看经济详情 →</a></p>
+  <p>标准种子 {run['n_runs']} 局 × 两个画像：<b>{PROFILE_LABEL['greedy']} {_pct(g['win_rate'])}</b>
+  （目标带 {_pct(run['targets']['greedy'][0], 0)}–{_pct(run['targets']['greedy'][1], 0).replace('%', '')}）、
+  <b>{PROFILE_LABEL['novice']} {_pct(n['win_rate'])}</b>（目标带 {_pct(run['targets']['novice'][0], 0)}–{_pct(run['targets']['novice'][1], 0).replace('%', '')}）。</p>
+  <p>买完全部内容的中位波次：贪心 w{g['buy_done_wave']['median']}、新手 w{n['buy_done_wave']['median']}。
+  死亡分布——贪心：{bands(g)}；新手：{bands(n)}。</p>
+  <p>池满替换（「先修哪个境界 / 哪张让位」的决策）：{_pct(n['lobby']['pool_full_replace_per_run']['runs_with_any'], 0)} 的新手局、
+  {_pct(g['lobby']['pool_full_replace_per_run']['runs_with_any'], 0)} 的贪心局会碰到。</p>
+  <p class="note">与 GDD §14.9 的校准表同一组种子；对不上说明改了数值没更新文档。细节见通关模拟页。</p>
 </div>"""
-    except FileNotFoundError:
-        pass
 
-    # 通关模拟（B-3）
-    run_html = ""
-    try:
-        run = _load_json("run")
-        diag = run["diagnosis"]
-        diag_cls = {"too_hard": "bad", "too_easy": "warn", "ok": "good"}.get(diag["status"], "")
-        win_cls = "good" if 0.10 <= run["win_rate"] <= 0.40 else "bad"
-        run_html = f"""
-<h2>通关模拟（B-3）</h2>
-<div class="card">
-  <div class="grid">
-    <div class="stat"><div class="num {win_cls}">{run['win_rate']*100:.0f}%</div><div class="lbl">通关率(目标10-40%)</div></div>
-    <div class="stat"><div class="num">{run['median_death_wave']:.0f}</div><div class="lbl">中位死波(目标15-25)</div></div>
-    <div class="stat"><div class="num {diag_cls}">{diag['status']}</div><div class="lbl">难度诊断</div></div>
-    <div class="stat"><div class="num">{run['n_runs']}</div><div class="lbl">模拟局数</div></div>
-  </div>
-  <p class="subtitle">{diag['verdict']}</p>
-  <p><a href="run.html">查看通关详情 →</a></p>
-</div>"""
-    except FileNotFoundError:
-        pass
+    entries = "".join(
+        f'<a class="entry" href="{href}"><b>{label}</b><br>{desc}</a>'
+        for href, label, desc in [
+            ("rules.html", "现行规则", "开局、升境、抽卡价格、曲线结构——数值直接读 yaml"),
+            ("curves.html", "波次曲线", "30 波血量 / 所需 DPS 表与图"),
+            ("run.html", "通关模拟", "两个画像的通关率、死亡分布、购买节奏 + 四起点矩阵"),
+            ("economy.html", "大厅购买", "真实对局里每波收入、操作数、剩金"),
+            ("walkthrough.html", "公式走查", "第 15 波：示例 build 的乘区逐步展开"),
+            ("data.html", "数据表", "8 张 YAML 的可读表 + 原文"),
+        ])
+
+    syn = _yaml("synergies")["synergies"]
+    rarity_count: dict[str, int] = {}
+    for s in syn:
+        rarity_count[s.get("rarity") or "N"] = rarity_count.get(s.get("rarity") or "N", 0) + 1
+    syn_counts = "、".join(f"{k} {v} 条" for k, v in sorted(rarity_count.items(), reverse=True))
+    syn_effect = ""
+    if run:
+        g = run["profiles"]["greedy"]
+        if g["win_rate_with_synergy"] is not None and g["win_rate_without_synergy"] is not None:
+            syn_effect = (f"<p>贪心画像里，触发过联动的局通关 {_pct(g['win_rate_with_synergy'])}，"
+                          f"没触发的 {_pct(g['win_rate_without_synergy'])}（触发率 {_pct(g['synergy_trigger_rate'], 0)}）。</p>")
+        else:
+            syn_effect = (f"<p>贪心画像的联动触发率 {_pct(g['synergy_trigger_rate'], 0)}——"
+                          f"几乎没有没触发的局，没法拿两者对比。</p>")
 
     body = f"""
-<p class="subtitle">roguelike-td · 数值验证与数据可视化（数据源：<code>balance/data/*.yaml</code>）</p>
+<p class="subtitle">数值验证报告 · 每次 push 到 main 由 GitHub Actions 重跑脚本、重建本页</p>
+<div class="card"><div class="grid">{''.join(stats)}</div></div>
+<h2>一眼看现状</h2>
+{now_html}
+<h2>各页入口</h2>
+<div class="entries">{entries}</div>
+<h2>公式走查（第 {walk['wave']} 波）</h2>
 <div class="card">
-  <div class="grid">
-    <div class="stat"><div class="num {status}">{tests['passed']}</div><div class="lbl">单测通过</div></div>
-    <div class="stat"><div class="num {ratio_cls}">{ratio_pct:.0f}%</div><div class="lbl">第15波达成率</div></div>
-    <div class="stat"><div class="num">{walk['build_dps']:.0f}</div><div class="lbl">build DPS</div></div>
-    <div class="stat"><div class="num">{walk['required_dps']:.0f}</div><div class="lbl">所需 DPS</div></div>
-  </div>
+  <p>示例 build 的 DPS {walk['build_dps']:.0f}，所需 {walk['required_dps']:,.0f}：
+  <b class="{ratio_cls}">{walk['ratio']*100:.0f}%</b>（战斗公式各乘区由 {tests['passed']} 个单测锁定）。
+  {walk['note']}</p>
+  <p><a href="walkthrough.html">看逐步展开 →</a></p>
 </div>
+<h2>联动</h2>
 <div class="card">
-  <h3>战斗公式验证</h3>
-  <p><b class="{status}">{status_txt}</b>（{tests['passed']}/{tests['total']}）</p>
-  <p>第 15 波走查：中期 build（5 羁绊 + 单技能词条）达成 <b class="{ratio_cls}">{ratio_pct:.0f}%</b> 所需 DPS。
-  凑齐"天帝之拳"联动后 → <b>{walk['synergy_ratio']*100:.0f}%</b>。</p>
-  <p class="subtitle">⚠️ 中期 build 打不过第 15 波是<b>已知校准项</b>（见 GDD §8），非 bug。</p>
+  <p>共 {len(syn)} 条（{syn_counts}）。触发条件统一是「修满某体系」，部分 EX 再叠一个条件。</p>
+  {syn_effect or '<p class="note">通关模拟未生成，暂无触发率读数。</p>'}
+  <p><a href="data.html">看联动清单 →</a></p>
 </div>
-{econ_html}
-{run_html}
-<h2>开发进度</h2>
+<h2>里程碑与待决</h2>
 <div class="card">
-  <table class="data-table">
-    <tr><th>里程碑</th><th>状态</th><th>内容</th></tr>
-    <tr><td>B 路线数值验证</td><td class="good">✅ 完成</td><td>69 测试通过，18% 通关校准，联动引擎建模</td></tr>
-    <tr><td>M0 骨架</td><td class="good">✅</td><td>Godot 项目、数据 JSON 管线、EventBus</td></tr>
-    <tr><td>M1 核心战斗</td><td class="good">✅</td><td>英雄自动战斗、波次刷怪、伤害管线</td></tr>
-    <tr><td>M2 技能 3 选 1</td><td class="good">✅</td><td>技能/羁绊抽取、英雄=核心、弹道锁定、卡片加成</td></tr>
-    <tr><td>M2.5 手感打磨</td><td class="good">✅</td><td>大地图+相机、波次倒计时、渐进刷怪、角色面板、击杀特效</td></tr>
-    <tr><td>M4 联动引擎</td><td class="good">✅</td><td>11 条联动（9 两重+2 三重 EX）、连锁弹射、规则匹配引擎</td></tr>
-    <tr><td>M3 装备经济</td><td class="good">✅</td><td>升级+1→+9、里程碑词条（70%正面/30%诅咒）、诅咒代价换收益、经济循环（gold_per_sec/per_kill/gold_mult/double_gold）</td></tr>
-    <tr><td>M5 内容平衡</td><td class="warn">⏳ 待做</td><td>数值调参（当前数值偏强）、更多套系/技能</td></tr>
-    <tr><td>M6 跨端发布</td><td class="warn">⏳ 待做</td><td>iOS/Android/Web 导出、服务端、IAP/云存档</td></tr>
-  </table>
-</div>
-<h2>联动引擎</h2>
-<div class="card">
-  <div class="grid">
-    <div class="stat"><div class="num good">11</div><div class="lbl">联动规则</div></div>
-    <div class="stat"><div class="num">9</div><div class="lbl">两重联动</div></div>
-    <div class="stat"><div class="num warn">2</div><div class="lbl">三重(EX)</div></div>
-    <div class="stat"><div class="num good">90%</div><div class="lbl">触发局通关率</div></div>
-  </div>
-  <p>联动 = 羁绊×技能×装备的交叉触发奖励。所有联动统一走 <code>bond_devoured_set</code>（修满体系）。
-  Python 验证：触发联动的局通关率 <b class="good">90%</b> vs 未触发 <b>14%</b>。</p>
-  <p class="subtitle">M3 装备系统已实现，三重联动（天帝雷罚/雷暴黄金）可完整触发。</p>
-</div>
-<h2>核心结论</h2>
-<div class="card">
-  <p>1. <b>公式自洽</b>：Master Damage Pipeline 各乘区（物法伤/技能倍率/最终/元素/暴击/护甲/真伤/多重射）单测锁定。</p>
-  <p>2. <b>曲线单调</b>：30 波所需 DPS 从 38 → 11,708，指数增长。</p>
-  <p>3. <b>核心发现</b>：纯羁绊+单技能词条撑不起中期 DPS，必须靠 <code>final_mult</code> 联动——印证"联动=滚雪球关键"设计。</p>
+  <p>✅ <b>核心玩法闭环</b>：开局 180 金、无体系 → 抽到种子解锁体系 → 羁绊三选一（集齐当前境界的全部羁绊才升境，池满要取舍）
+  → 装备 / 里程碑词条（守关者考核）→ Boss Debuff 应对（换 / 删）→ 手动大招，共 30 波。</p>
+  <p>✅ Web 导出 + 虚拟摇杆。iOS / Android 打包与服务端在 TODO。</p>
+  <p>⏳ <b>已知待决</b>：四个起点的强度差（境界越大升境越慢，遮天起点最弱）；通关率对终局阈值是台阶（满配构筑几乎同档）；
+  大招依赖度高于验收口径。详见 {_doc('README', 'README.md')}、{_doc('TODO', 'docs/TODO.md')}、{_doc('GDD', 'docs/GAME_DESIGN.md')}。</p>
 </div>"""
     return _page("数值验证总览", body, "index")
+
+
+# ── 现行规则 ──
+
+
+def _rule_facts() -> dict:
+    econ, bonds, waves, equip, cons = (_yaml(n) for n in ("economy", "bonds", "waves", "equipment", "consumables"))
+    seeds = [b for b in bonds["bonds"] if b.get("is_seed")]
+    systems = [p for p in bonds["paths"] if not p["id"].startswith("generic_")]
+    runes = [p for p in bonds["paths"] if p["id"].startswith("generic_")]
+    sizes = [len(r["bonds"]) for p in bonds["paths"] for r in p["realms"]]
+    return {
+        "econ": econ, "waves": waves, "equip": equip, "cons": cons,
+        "capacity": bonds["bond_pool"]["capacity"],
+        "seeds": seeds, "systems": systems, "runes": runes,
+        "size_min": min(sizes), "size_max": max(sizes),
+        "n_bonds": sum(1 for b in bonds["bonds"] if not b.get("is_seed")),
+    }
+
+
+def render_rules() -> str:
+    f = _rule_facts()
+    income, costs, waves_late = f["econ"]["income"], f["econ"]["costs"], f["waves"]["enemy_hp"]["late"]
+    hp = f["waves"]["enemy_hp"]
+    curve = f["equip"]["upgrade_curve"]
+    rows = ""
+    for p in f["systems"] + f["runes"]:
+        per = [len(r["bonds"]) for r in p["realms"]]
+        rows += (f"<tr><td>{_esc(p['name'])}</td><td style='text-align:left'><code>{p['id']}</code></td><td>{len(p['realms'])}</td>"
+                 f"<td>{' / '.join(str(x) for x in per)}</td><td>{sum(per)}</td></tr>")
+    growth_table = "".join(f"<tr><td>{w}</td><td>×{f'{g:g}' if g < 1000 else _sci(g, 3)}</td></tr>"
+                           for w, g in waves_late["growth_table"].items())
+    seed_names = "、".join(_esc(s["name"]) for s in f["seeds"])
+    body = f"""
+<p class="subtitle">这一页的数值都是构建时从 yaml 读出来的；规则本身的设计与取舍见
+{_doc('GDD', 'docs/GAME_DESIGN.md')}（§3 经济与曲线、§4 技能与体系、§6 羁绊）。</p>
+
+<h2>开局与体系入口</h2>
+<div class="card"><dl>
+  <div class="kv"><dt class="dt">开局金币</dt><dd>{_gold(income['starting_gold'])}（种子 {_gold(f['seeds'][0]['seed_gold'] if f['seeds'] else 0)} + 前三张羁绊卡）</dd></div>
+  <div class="kv"><dt class="dt">体系入口</dt><dd>开局不选体系。大厅抽到<b>种子卡</b>才解锁对应体系：{seed_names}；种子不占池位、不加属性，只解锁体系并给金币。</dd></div>
+  <div class="kv"><dt class="dt">种子金币</dt><dd>{_gold(f['seeds'][0]['seed_gold'])}（吃金币乘区，相当于一次抽卡的首付）</dd></div>
+</dl></div>
+
+<h2>升境与羁绊池</h2>
+<div class="card"><dl>
+  <div class="kv"><dt class="dt">升境条件</dt><dd>当前境界的羁绊<b>全部</b>在池里才自动吞噬（免费）。境界有 {f['size_min']}–{f['size_max']} 张。</dd></div>
+  <div class="kv"><dt class="dt">羁绊池</dt><dd>上限 {f['capacity']} 张（诅咒「断舍离」−2）。池满时再拿卡要先选一张池中的丢掉；也可以取消并退全款。</dd></div>
+  <div class="kv"><dt class="dt">抽卡池</dt><dd>已选体系<b>当前境界</b>里还没拿到的羁绊 + 符文三系已解锁档位；升过境界的卡不再出现。共 {f['n_bonds']} 张羁绊。</dd></div>
+</dl></div>
+<table><thead><tr><th>体系</th><th>id</th><th>境界数</th><th>每境羁绊张数</th><th>合计</th></tr></thead>
+<tbody>{rows}</tbody></table>
+
+<h2>抽卡价格</h2>
+<div class="card"><dl>
+  <div class="kv"><dt class="dt">基础价</dt><dd>{costs['draw_bond']} + {costs['bond_draw_increment']} × 本局已抽次数，封顶 {costs['bond_draw_cap']}</dd></div>
+  <div class="kv"><dt class="dt">每波节流</dt><dd>每波前 {costs['bond_wave_allowance']} 张按基础价，超出后每张 +{costs['bond_wave_overage']:g}；下一波重置。
+  从第 {costs['bond_wave_allowance_growth_from']} 波起，每波的原价额度 +1。</dd></div>
+  <div class="kv"><dt class="dt">退款</dt><dd>付费抽卡后没拿卡就关面板 = 退全款、不占本轮原价额度；候选保留到下一波开始。</dd></div>
+  <div class="kv"><dt class="dt">刷新</dt><dd>每次付费抽卡送 {f['econ']['shop_reroll']['reroll_cap_per_draw']} 次免费刷新</dd></div>
+</dl></div>
+
+<h2>敌人曲线（{f['waves']['main_quest']['waves']} 波）</h2>
+<div class="card"><dl>
+  <div class="kv"><dt class="dt">单怪血量</dt><dd>{hp['base']:g} × {hp['growth']:g}^（波次−1） × 后段倍率；怪物数 = round({f['waves']['enemy_count']['base']} + {f['waves']['enemy_count']['per_wave']:g} × 波次)</dd></div>
+  <div class="kv"><dt class="dt">后段</dt><dd>第 {waves_late['from_wave']} 波之后逐波放大（×{hp['growth']:g} × {waves_late['accel']:g}^（波次−{waves_late['from_wave']}））到第 {waves_late['peak_wave']} 波；之后查逐波表（下表，相邻两波的单怪血量系数）</dd></div>
+</dl></div>
+<table><thead><tr><th>波次</th><th>单怪血量系数</th></tr></thead>
+<tbody>{growth_table}</tbody></table>
+<p class="note">逐波表的读法与校准见 <a href="curves.html">波次曲线</a>；终局三行（w28–30）决定通关率落在哪一档。</p>
+
+<h2>装备</h2>
+<div class="card"><dl>
+  <div class="kv"><dt class="dt">升级</dt><dd>{curve['cost_base']} + {curve['cost_per_level']} × 当前等级，上限 +{curve['max_level']}；逐级给固定经济属性</dd></div>
+  <div class="kv"><dt class="dt">里程碑</dt><dd>{' / '.join('+' + str(x) for x in f['equip']['milestones'])} 各抽一条词条（含诅咒）；升到里程碑级之前要先打赢装备守关者</dd></div>
+</dl></div>
+
+<h2>Boss Debuff 应对</h2>
+<div class="card"><dl>
+  <div class="kv"><dt class="dt">换</dt><dd>{f['cons']['reroll']['cost']} 金，重新随机当前 Boss 的 Debuff</dd></div>
+  <div class="kv"><dt class="dt">删</dt><dd>{f['cons']['remove']['cost']} 金，直接移除</dd></div>
+</dl></div>"""
+    return _page("现行规则", body, "rules")
+
+
+# ── 波次曲线 ──
 
 
 def render_curves() -> str:
@@ -223,18 +374,120 @@ def render_curves() -> str:
     img = '<img src="assets/curves_dps.png" alt="所需DPS曲线"><img src="assets/curves_hp.png" alt="血量曲线">'
     boss_badge = '<span class="badge boss">Boss</span>'
     elite_badge = '<span class="badge elite">精英</span>'
-    table_rows = "".join(
-        f"<tr><td>{r['wave']}</td><td>{r['enemy_hp']:,.1f}</td><td>{r['enemy_count']}</td>"
-        f"<td>{r['total_hp']:,.0f}</td><td>{r['duration']:.0f}s</td><td>{r['required_dps']:,.0f}</td>"
-        f"<td>{boss_badge if r['boss'] else elite_badge if r['elite'] else ''}</td></tr>"
-        for r in rows
-    )
+    table_rows = ""
+    prev = None
+    for r in rows:
+        step = "—" if prev is None else "×" + (f"{r['enemy_hp'] / prev:.3g}" if r['enemy_hp'] / prev < 1000 else _sci(r['enemy_hp'] / prev, 3))
+        prev = r["enemy_hp"]
+        table_rows += (f"<tr><td>{r['wave']}</td><td>{step}</td><td>{_num(r['enemy_hp'])}</td><td>{r['enemy_count']}</td>"
+                       f"<td>{_num(r['total_hp'])}</td><td>{r['duration']:.0f}s</td><td>{_num(r['required_dps'])}</td>"
+                       f"<td>{boss_badge if r['boss'] else elite_badge if r['elite'] else ''}</td></tr>")
     body = f"""
+<p class="subtitle">前 16 波纯指数；w17–20 逐波放大去追玩家的滚雪球；w21–30 每一波的系数直接写在
+{_doc('waves.yaml', 'balance/data/waves.yaml')} 的 <code>enemy_hp.late.growth_table</code> 里（两端同读）。
+规则速览见 <a href="rules.html">现行规则</a>，校准过程见 GDD §14.7–14.9。</p>
 <h2>所需 DPS 曲线</h2>{img}
 <h2>30 波数据表</h2>
-<table><thead><tr><th>波次</th><th>单怪血量</th><th>怪物数</th><th>总血量</th><th>时长</th><th>所需DPS</th><th>类型</th></tr></thead>
-<tbody>{table_rows}</tbody></table>"""
+<table><thead><tr><th>波次</th><th>相对上一波</th><th>单怪血量</th><th>怪物数</th><th>总血量</th><th>时长</th><th>所需 DPS</th><th>类型</th></tr></thead>
+<tbody>{table_rows}</tbody></table>
+<p class="note">终局三行（w28–30）是难度所在：满配构筑的 DPS 几乎同档（约 1.35×10¹²），能不能过取决于有没有战斗词条——
+所以通关率对终局阈值是台阶而不是斜坡（GDD §14.7）。</p>"""
     return _page("波次曲线", body, "curves")
+
+
+# ── 通关模拟 ──
+
+
+def render_run() -> str:
+    d = _try_load("run")
+    if not d:
+        return _page("通关模拟", _missing("通关模拟（run.json）"), "run")
+    sections = ""
+    for prof, a in d["profiles"].items():
+        dist = a["death_wave_distribution"]
+        dist_rows = "".join(f"<tr><td>第 {w} 波</td><td>{c}</td><td>{_pct(c / a['n_runs'])}</td></tr>"
+                            for w, c in dist.items()) or "<tr><td colspan=3>没有死亡局</td></tr>"
+        band_rows = "".join(f"<tr><td>{v['label']}</td><td>{v['deaths']}</td><td>{_pct(v['deaths'] / a['n_runs'])}</td></tr>"
+                            for v in a["death_bands"].values())
+        hp = a["death_hp_buckets"]
+        b = a["buy_done_wave"]
+        sections += f"""
+<h2>{PROFILE_LABEL[prof]} <span class="mut" style="font-size:.75rem;font-weight:400">{_pct(a['win_rate'])} · 目标带 {_pct(d['targets'][prof][0], 0)}–{_pct(d['targets'][prof][1], 0).replace('%', '')}</span></h2>
+<p class="subtitle">{_tag(d['target_status'][prof])} &nbsp; {PROFILE_NOTE[prof]}</p>
+<div class="card">
+  <div class="grid">
+    <div class="stat"><div class="num">{_wave(b['p10'])} / {_wave(b['median'])} / {_wave(b['p90'])}</div><div class="lbl">买完全部内容的波次 p10 / 中位 / p90</div></div>
+    <div class="stat"><div class="num">{b['never']}</div><div class="lbl">没买完的局（{a['n_runs']} 局里）</div></div>
+    <div class="stat"><div class="num">w{a['median_death_wave']:.0f}</div><div class="lbl">死亡局的中位死波</div></div>
+    <div class="stat"><div class="num">{a['devoured_realms_median']:g}</div><div class="lbl">已吞噬境界数（中位）</div></div>
+  </div>
+  <table><thead><tr><th>死亡波段</th><th>局数</th><th>占比</th></tr></thead><tbody>{band_rows}</tbody></table>
+  <details><summary>死时血量分桶（near-miss 分析）</summary>
+  <p>0–5%（惜败）<b>{hp['0-5%']}</b> · 5–20% <b>{hp['5-20%']}</b> · 20–50% <b>{hp['20-50%']}</b> · 50–100%（碾压死）<b>{hp['50-100%']}</b></p></details>
+  <details><summary>逐波死亡局数</summary><table><thead><tr><th>死亡波次</th><th>局数</th><th>占比</th></tr></thead><tbody>{dist_rows}</tbody></table></details>
+</div>"""
+    matrix_rows = "".join(
+        f"<tr><td>{path}</td>" + "".join(f"<td>{_pct(cells[p]['win_rate'])}</td>" for p in d["profiles"]) + "</tr>"
+        for path, cells in d["per_start"].items())
+    matrix_head = "".join(f"<th>{PROFILE_LABEL[p]}</th>" for p in d["profiles"])
+    body = f"""
+<p class="subtitle">标准种子 0..{d['n_runs'] - 1} × 两个画像，构建时实测。和 GDD 的校准表同一组种子：对不上说明改了数值没更新文档。</p>
+<img src="assets/run_dps.png" alt="玩家 DPS vs 所需 DPS">
+<img src="assets/run_death.png" alt="死亡波次分布">
+{sections}
+<h2>四起点矩阵</h2>
+<p class="subtitle">固定第一个种子 = 指定体系，每格 {d['per_start_runs']} 局。差距来自每个境界的羁绊张数：境界越大，升境越慢。</p>
+<div class="card"><table><thead><tr><th>起点</th>{matrix_head}</tr></thead><tbody>{matrix_rows}</tbody></table></div>
+<p class="note">通关率是台阶不是斜坡：活到 w28 的构筑 DPS 几乎同档，终局三行整档整档地放人或杀人（GDD §14.7）。
+「每波买多少、剩多少金币」见 <a href="economy.html">大厅购买</a>。</p>"""
+    return _page("通关模拟", body, "run")
+
+
+# ── 大厅购买 ──
+
+
+def render_economy() -> str:
+    d = _try_load("run")
+    if not d:
+        return _page("大厅购买", _missing("通关模拟（run.json，大厅逐波统计来自它）"), "econ")
+    g, n = (d["profiles"][p]["lobby"] for p in ("greedy", "novice"))
+    table_rows = "".join(
+        f"<tr><td>第 {w} 波</td><td>{_gold(g['income_median_per_wave'][w - 1])}</td>"
+        + "".join(f"<td>{l['ops_median_per_wave'][w - 1]:g}</td><td>{l['draws_median_per_wave'][w - 1]:g}</td>"
+                  f"<td>{_pct(l['reroll_rate_per_wave'][w - 1], 0)}</td><td>{_gold(l['gold_left_median_per_wave'][w - 1])}</td>"
+                  for l in (g, n))
+        + "</tr>"
+        for w in KEY_WAVES)
+    pf = lambda l: (f"中位 {l['pool_full_replace_per_run']['median']:g} 次，"
+                    f"{_pct(l['pool_full_replace_per_run']['runs_with_any'], 0)} 的局至少碰到一次")
+    body = f"""
+<p class="subtitle">从 <a href="run.html">通关模拟</a> 的真实对局里逐波记下来的（进每一波前的那间大厅）：收入 = 上一波战斗赚到的金币，
+操作数 = 这间大厅里的抽卡 / 刷新 / 升装备 / 升境次数。没打到那一波的局不计入。</p>
+<div class="card">
+  <div class="grid">
+    <div class="stat"><div class="num">{_gold(g['total_income_median'])}</div><div class="lbl">贪心 整局收入中位</div></div>
+    <div class="stat"><div class="num">{_gold(n['total_income_median'])}</div><div class="lbl">新手 整局收入中位</div></div>
+    <div class="stat"><div class="num">{_gold(d['profiles']['greedy']['final_gold_median'])}</div><div class="lbl">贪心 终局剩金中位</div></div>
+    <div class="stat"><div class="num">{_gold(d['profiles']['novice']['final_gold_median'])}</div><div class="lbl">新手 终局剩金中位</div></div>
+  </div>
+</div>
+<img src="assets/lobby_gold.png" alt="每波收入与大厅剩金">
+<img src="assets/lobby_ops.png" alt="每波大厅操作数">
+<h2>关键波次明细</h2>
+<table><thead><tr><th rowspan=2>大厅</th><th rowspan=2>战斗收入中位<br>（贪心）</th>
+<th colspan=4>贪心</th><th colspan=4>新手</th></tr>
+<tr><th>操作</th><th>抽卡</th><th>刷新使用率</th><th>花完剩金</th><th>操作</th><th>抽卡</th><th>刷新使用率</th><th>花完剩金</th></tr></thead>
+<tbody>{table_rows}</tbody></table>
+<h2>池满替换</h2>
+<div class="card">
+  <p>升境要集齐整个境界，几个体系一起修时羁绊池会满：再拿卡得先丢一张（「先修哪个境界 / 哪张让位」）。</p>
+  <p>贪心：{pf(g)}。新手：{pf(n)}。会玩的升境快、池子随升境腾空，所以很少碰到。</p>
+</div>
+<p class="note">抽卡价格、每波节流与退款规则见 <a href="rules.html">现行规则</a>；这条规则的校准见 GDD §14.8 / §14.9。</p>"""
+    return _page("大厅购买", body, "econ")
+
+
+# ── 公式走查 ──
 
 
 def render_walkthrough() -> str:
@@ -254,14 +507,20 @@ def render_walkthrough() -> str:
         ("× 攻速", f"× {b['attack_speed']:.2f}"),
         ("= 实际 DPS", f"= {b['dps']:.1f}"),
     ]
-    steps_html = "".join(f'<div class="step"><span>{lab}</span><span class="v">{val}</span></div>' for lab, val in steps)
-    bonds = "".join(f"<li>{x}</li>" for x in d["build_description"]["bonds"])
-    affixes = "".join(f"<li>{x}</li>" for x in d["build_description"]["skill_affixes"])
+    steps_html = "".join(f'<div class="step" style="display:flex;justify-content:space-between;padding:4px 0;'
+                         f'border-bottom:1px dashed var(--border)"><span>{lab}</span>'
+                         f'<span style="color:var(--accent);font-family:monospace">{val}</span></div>'
+                         for lab, val in steps)
+    desc = d["build_description"]
+    bonds = "".join(f"<li>{x}</li>" for x in desc["bonds"])
+    affixes = "".join(f"<li>{x}</li>" for x in desc["affixes"])
     body = f"""
-<h2>build 构成</h2>
+<p class="subtitle">用一个每个数值都能追溯的示例 build，把伤害公式的各个乘区逐步乘一遍，对照第 {d['wave']} 波的所需 DPS。
+它验证的是<b>公式自洽</b>（各乘区的口径与客户端一致），不是现行对局里真实凑得出的 build——羁绊名字只是给数值贴的标签。</p>
+<h2>示例 build</h2>
 <div class="card">
-  <h3>羁绊（5 个，未超池上限 10）</h3><ul>{bonds}</ul>
-  <h3>技能"天帝拳"词条</h3><ul>{affixes}</ul>
+  <h3>基础数值（来自羁绊的示例）</h3><ul>{bonds}</ul>
+  <h3>额外乘区（来自词条的示例）</h3><ul>{affixes}</ul>
 </div>
 <h2>伤害公式逐步展开</h2>
 <div class="card">{steps_html}</div>
@@ -270,32 +529,33 @@ def render_walkthrough() -> str:
 <h2>对照</h2>
 <div class="card">
   <p>第 {d['wave']} 波所需 DPS = <b>{d['required_dps']:,.0f}</b></p>
-  <p>build DPS / 所需 = <b class="{'bad' if d['ratio']<1 else 'good'}">{d['ratio']*100:.0f}%</b>（差 {d['required_dps']-d['build_dps']:,.0f} DPS）</p>
-  <p>凑齐"天帝之拳"联动(final+100%) → DPS×2 ≈ {d['synergy_dps']:.0f}，达成 {d['synergy_ratio']*100:.0f}%</p>
-  <p class="subtitle">{d['note']}</p>
+  <p>build DPS / 所需 = <b class="{'bad' if d['ratio'] < 1 else 'good'}">{d['ratio'] * 100:.0f}%</b>（差 {d['required_dps'] - d['build_dps']:,.0f} DPS）</p>
+  <p>最终伤害再 +100% → DPS×2 ≈ {d['synergy_dps']:,.0f}，达成 {d['synergy_ratio'] * 100:.0f}%</p>
+  <p class="note">{d['note']}</p>
 </div>"""
-    return _page("第 15 波走查", body, "walk")
+    return _page("公式走查", body, "walk")
+
+
+# ── 数据表 ──
 
 
 def render_data() -> str:
-    import yaml
     sections = []
     data_site_dir = SITE_DIR / "data"
     data_site_dir.mkdir(parents=True, exist_ok=True)
     for name, title in DATA_TITLES.items():
         src = DATA_DIR / f"{name}.yaml"
-        # 也保留原始 YAML 下载
         dst = data_site_dir / f"{name}.txt"
         shutil.copyfile(src, dst)
-        # 解析 YAML 渲染为表格
         try:
-            raw = yaml.safe_load(src.read_text(encoding="utf-8"))
-            table_html = _yaml_to_table(name, raw)
-        except Exception:
-            table_html = f'<p class="subtitle">解析失败，<a href="data/{name}.txt">查看原始 YAML</a></p>'
-        sections.append(f'<h2>{title} <a href="data/{name}.txt" class="subtitle" style="font-size:0.6em">[YAML原文]</a></h2>{table_html}')
+            table_html = _yaml_to_table(name, _yaml(name))
+        except Exception as exc:  # 单张表渲染失败不影响其它表；原文仍可下载
+            table_html = f'<p class="subtitle">渲染失败（{_esc(exc)}），<a href="data/{name}.txt">查看原始 YAML</a></p>'
+        sections.append(f'<h2 id="{name}">{title} <a href="data/{name}.txt" class="subtitle" style="font-size:0.6em">[YAML 原文]</a></h2>{table_html}')
     body = f"""
-<p class="subtitle">所有数值的 single source of truth。策划改这里，CI 重跑后站点自动更新。</p>
+<p class="subtitle">所有数值的 single source of truth：<code>balance/data/*.yaml</code>。改了 yaml，push 到 main 后 CI 重跑脚本、本页自动更新；
+客户端读的是由它导出的 <code>client/data/*.json</code>。</p>
+<p class="subtitle">跳到：{' · '.join(f'<a href="#{n}">{t.split("（")[0]}</a>' for n, t in DATA_TITLES.items())}</p>
 {''.join(sections)}"""
     return _page("数据表", body, "data")
 
@@ -304,63 +564,55 @@ def _yaml_to_table(name: str, data) -> str:
     """把 YAML 数据渲染成可读的 HTML 表格。"""
     if data is None:
         return "<p class='subtitle'>（空）</p>"
-
-    # 根据 name 选择渲染策略
     if name == "skills":
         return _render_skills_table(data)
-    elif name == "bonds":
+    if name == "bonds":
         return _render_bonds_table(data)
-    elif name == "equipment":
+    if name == "equipment":
         return _render_equipment_table(data)
-    elif name == "synergies":
+    if name == "synergies":
         return _render_synergies_table(data)
-    elif name == "affixes":
-        return _render_affixes_table(data)
-    else:
-        # 通用：键值对
-        return _render_generic_table(data)
+    return _render_generic_table(data)
 
 
 def _render_skills_table(data) -> str:
     skills = data.get("skills", [])
     rows = "".join(
-        f"<tr><td>{s.get('id','')}</td><td>{s.get('name','')}</td>"
-        f"<td><span class='rarity-{s.get('rarity','N')}'>{s.get('rarity','')}</span></td>"
-        f"<td>{', '.join(s.get('tags',[]))}</td>"
-        f"<td>{s.get('atk_ratio','')}</td>"
-        f"<td>{', '.join(s.get('base_affixes',[]))}</td></tr>"
+        f"<tr><td><code>{_esc(s.get('id', ''))}</code></td><td>{_esc(s.get('name', ''))}</td>"
+        f"<td><span class='rarity-{_esc(s.get('rarity', 'N'))}'>{_esc(s.get('rarity', ''))}</span></td>"
+        f"<td>{', '.join(_esc(t) for t in s.get('tags', []))}</td><td>{s.get('atk_ratio', '')}</td></tr>"
         for s in skills
     )
     return f"""<div class="card"><table class="data-table">
-<tr><th>id</th><th>名称</th><th>稀有度</th><th>标签</th><th>倍率</th><th>基础词条</th></tr>
-{rows}</table></div>"""
+<tr><th>id</th><th>名称</th><th>稀有度</th><th>标签</th><th>倍率（设计稿）</th></tr>
+{rows}</table>
+<p class="note">现行不读取技能倍率：体系入口是种子卡，英雄 atk_ratio 全程 1.0。</p></div>"""
 
 
 def _render_bonds_table(data) -> str:
-    bonds = data.get("bonds", [])
+    bonds = [b for b in data.get("bonds", [])]
     paths = data.get("paths", [])
-    # 羁绊表
     rows = "".join(
-        f"<tr><td>{b.get('id','')}</td><td>{b.get('name','')}</td>"
-        f"<td>{b.get('set','')}</td>"
-        f"<td>{_fmt_effect(b.get('effect',{}))}</td></tr>"
+        f"<tr><td><code>{_esc(b.get('id', ''))}</code></td><td>{_esc(b.get('name', ''))}</td>"
+        f"<td>{_esc(b.get('set', ''))}</td>"
+        f"<td><span class='rarity-{_esc(b.get('rarity', 'N'))}'>{_esc(b.get('rarity', ''))}</span></td>"
+        f"<td>{_fmt_effect(b.get('effect', {}))}</td></tr>"
         for b in bonds
     )
-    bonds_table = f"""<div class="card"><h3>羁绊 ({len(bonds)})</h3>
-<table class="data-table"><tr><th>id</th><th>名称</th><th>体系</th><th>效果</th></tr>
-{rows}</table></div>"""
-    # 境界树
+    bonds_table = f"""<div class="card"><h3>全部条目（{len(bonds)}，含种子卡）</h3>
+<table class="data-table"><tr><th>id</th><th>名称</th><th>体系</th><th>稀有度</th><th>效果</th></tr>
+{rows}</table>
+<p class="note">升境要集齐整个境界的羁绊；羁绊池上限 {data.get('bond_pool', {}).get('capacity', '?')}。</p></div>"""
     path_html = []
     for p in paths:
-        realms = p.get("realms", [])
         realm_rows = "".join(
-            f"<tr><td>{i}</td><td>{r.get('name','')}</td>"
-            f"<td>{', '.join(r.get('bonds',[]))}</td>"
-            f"<td>{_fmt_effect(r.get('reward',{}))}</td></tr>"
-            for i, r in enumerate(realms)
+            f"<tr><td>{i}</td><td>{_esc(r.get('name', ''))}</td>"
+            f"<td style='text-align:left'>{'、'.join(_esc(b) for b in r.get('bonds', []))}（{len(r.get('bonds', []))} 张）</td>"
+            f"<td style='text-align:left'>{_fmt_effect(r.get('reward', {}))}</td></tr>"
+            for i, r in enumerate(p.get("realms", []))
         )
-        path_html.append(f"""<div class="card"><h3>{p.get('name','')} ({p.get('id','')}) — {len(realms)} 境</h3>
-<table class="data-table"><tr><th>境界</th><th>名称</th><th>需要羁绊</th><th>升境奖励</th></tr>
+        path_html.append(f"""<div class="card"><h3>{_esc(p.get('name', ''))}（<code>{_esc(p.get('id', ''))}</code>）— {len(p.get('realms', []))} 境</h3>
+<table class="data-table"><tr><th>境界</th><th>名称</th><th style="text-align:left">需要羁绊（全部集齐才升境）</th><th style="text-align:left">升境奖励</th></tr>
 {realm_rows}</table></div>""")
     return bonds_table + "".join(path_html)
 
@@ -370,168 +622,88 @@ def _render_equipment_table(data) -> str:
     pos = [a for a in affixes if a.get("polarity", "positive") != "curse"]
     curs = [a for a in affixes if a.get("polarity") == "curse"]
     pos_rows = "".join(
-        f"<tr><td>{a.get('id','')}</td><td>{a.get('name','')}</td>"
-        f"<td>{_fmt_effect(a.get('effect',{}))}</td></tr>"
+        f"<tr><td><code>{_esc(a.get('id', ''))}</code></td><td>{_esc(a.get('name', ''))}</td>"
+        f"<td style='text-align:left'>{_fmt_effect(a.get('effect', {}))}</td></tr>"
         for a in pos
     )
     cur_rows = "".join(
-        f"<tr><td>{a.get('id','')}</td><td>{a.get('name','')}</td>"
-        f"<td class='bad'>代价: {_fmt_effect(a.get('cost',{}))}</td>"
-        f"<td class='good'>收益: {_fmt_effect(a.get('benefit',{}))}</td></tr>"
+        f"<tr><td><code>{_esc(a.get('id', ''))}</code></td><td>{_esc(a.get('name', ''))}</td>"
+        f"<td class='bad' style='text-align:left'>代价: {_fmt_effect(a.get('cost', {}))}</td>"
+        f"<td class='good' style='text-align:left'>收益: {_fmt_effect(a.get('benefit', {}))}</td></tr>"
         for a in curs
     )
-    curve = data.get("upgrade_curve", {})
-    return f"""<div class="card"><h3>正面词条 ({len(pos)})</h3>
-<table class="data-table"><tr><th>id</th><th>名称</th><th>效果</th></tr>{pos_rows}</table></div>
+    rest = {k: v for k, v in data.items() if k != "affixes"}
+    return f"""{_render_generic_table(rest)}
+<div class="card"><h3>正面词条 ({len(pos)})</h3>
+<table class="data-table"><tr><th>id</th><th>名称</th><th style="text-align:left">效果</th></tr>{pos_rows}</table></div>
 <div class="card"><h3>诅咒词条 ({len(curs)})</h3>
-<table class="data-table"><tr><th>id</th><th>名称</th><th>代价</th><th>收益</th></tr>{cur_rows}</table></div>"""
+<table class="data-table"><tr><th>id</th><th>名称</th><th style="text-align:left">代价</th><th style="text-align:left">收益</th></tr>{cur_rows}</table></div>"""
 
 
 def _render_synergies_table(data) -> str:
+    path_names = {p.get("id"): p.get("name", "") for p in _yaml("bonds").get("paths", [])}
     syns = data.get("synergies", [])
     rows = "".join(
-        f"<tr><td>{s.get('name','')}</td>"
-        f"<td><span class='rarity-{s.get('rarity','') or 'N'}'>{s.get('rarity','') or 'N'}</span></td>"
-        f"<td>{_fmt_trigger(s.get('trigger',{}))}</td>"
-        f"<td>{_fmt_effect(s.get('effect',{}))}</td></tr>"
+        f"<tr><td>{_esc(s.get('name', ''))}</td>"
+        f"<td><span class='rarity-{_esc(s.get('rarity', '') or 'N')}'>{_esc(s.get('rarity', '') or 'N')}</span></td>"
+        f"<td style='text-align:left'>{_fmt_trigger(s.get('trigger', {}), path_names)}</td>"
+        f"<td style='text-align:left'>{_fmt_effect(s.get('effect', {}))}</td></tr>"
         for s in syns
     )
     return f"""<div class="card"><table class="data-table">
-<tr><th>联动</th><th>Rarity</th><th>触发条件</th><th>效果</th></tr>
+<tr><th>联动</th><th>Rarity</th><th style="text-align:left">触发条件</th><th style="text-align:left">效果</th></tr>
 {rows}</table></div>"""
 
 
-def _render_affixes_table(data) -> str:
-    affixes = data.get("affixes", [])
-    rows = "".join(
-        f"<tr><td>{a.get('id','')}</td><td>{a.get('name','')}</td>"
-        f"<td><span class='rarity-{a.get('rarity','N')}'>{a.get('rarity','')}</span></td>"
-        f"<td>{a.get('stacking','')}</td>"
-        f"<td>{_fmt_effect(a.get('effect',{}))}</td></tr>"
-        for a in affixes
-    )
-    return f"""<div class="card"><table class="data-table">
-<tr><th>id</th><th>名称</th><th>稀有度</th><th>叠加</th><th>效果</th></tr>
-{rows}</table></div>"""
+def _flatten(data, prefix: str = "") -> list[tuple[str, str]]:
+    """嵌套 dict / list 摊平成 (key 路径, 值) 行，不截断。"""
+    rows: list[tuple[str, str]] = []
+    dumps = lambda v: json.dumps(v, ensure_ascii=False)
+    if isinstance(data, dict):
+        for k, v in data.items():
+            key = f"{prefix}.{k}" if prefix else str(k)
+            if isinstance(v, dict) and v:
+                rows.extend(_flatten(v, key))
+            elif isinstance(v, list) and v and all(not isinstance(x, (dict, list)) for x in v):
+                rows.append((key, dumps(v)))
+            elif isinstance(v, (dict, list)) and v:
+                rows.extend(_flatten(v, key))
+            else:
+                rows.append((key, dumps(v) if isinstance(v, (dict, list, bool)) else str(v)))
+    else:
+        for i, x in enumerate(data):
+            key = f"{prefix}[{i}]"
+            if isinstance(x, dict):
+                rows.extend(_flatten(x, key))
+            else:
+                rows.append((key, dumps(x)))
+    return rows
 
 
 def _render_generic_table(data) -> str:
-    """通用 dict/list 渲染。"""
-    if isinstance(data, dict):
-        rows = ""
-        for k, v in data.items():
-            if isinstance(v, (dict, list)):
-                import json
-                val_str = f"<code>{json.dumps(v, ensure_ascii=False)[:200]}</code>"
-            else:
-                val_str = str(v)
-            rows += f"<tr><td>{k}</td><td>{val_str}</td></tr>"
-        return f'<div class="card"><table class="data-table"><tr><th>key</th><th>value</th></tr>{rows}</table></div>'
-    return f"<div class='card'><pre>{data}</pre></div>"
+    rows = "".join(f"<tr><td>{_esc(k)}</td><td style='text-align:left'><code>{_esc(v)}</code></td></tr>" for k, v in _flatten(data))
+    return f'<div class="card"><table class="data-table"><tr><th>key</th><th style="text-align:left">value</th></tr>{rows}</table></div>'
 
 
 def _fmt_effect(eff: dict) -> str:
     """格式化 effect dict 为简洁文本。"""
     if not eff:
         return "—"
-    import json
-    return f"<code>{json.dumps(eff, ensure_ascii=False)}</code>"
+    return f"<code>{html.escape(json.dumps(eff, ensure_ascii=False))}</code>"
 
 
-def _fmt_trigger(trigger: dict) -> str:
+def _fmt_trigger(trigger: dict, path_names: dict) -> str:
     """格式化触发条件。"""
-    conds = trigger.get("all", [])
+    label = {"bond_devoured_set": "修满", "path_realm": "境界", "equipment_affix": "已选词条"}
+    name = lambda v: path_names.get(str(v).lstrip(">=").strip(), str(v)) if isinstance(v, str) else json.dumps(v, ensure_ascii=False)
     parts = []
-    for c in conds:
+    for c in trigger.get("all", []):
         for k, v in c.items():
-            label = {"bond_devoured_set": "吞噬", "skill_tag": "标签",
-                     "equipment_affix": "装备", "affix_owned": "词条"}.get(k, k)
-            parts.append(f"{label}: {v}")
+            if isinstance(v, dict):
+                parts.append(" / ".join(f"境界 {name(kk)} {vv}" for kk, vv in v.items()))
+            else:
+                parts.append(f"{label.get(k, k)} {name(v)}")
     return " + ".join(parts)
-
-
-def render_economy() -> str:
-    """B-2 经济模拟页：每波操作数 + 稀有度分布 + B6 校准结论。"""
-    try:
-        d = _load_json("economy")
-    except FileNotFoundError:
-        return _page("经济模拟", '<p class="subtitle">economy.json 未生成（跑 reports/economy_report.py）</p>', "econ")
-    b6 = d["b6_calibration"]
-    status_cls = {"saturation_crash": "bad", "over": "warn", "under": "warn", "ok": "good"}.get(b6["status"], "")
-    # 收入表（前 5 + Boss 波）
-    inc_rows = "".join(
-        f"<tr><td>{w}</td><td>{d['income_per_wave'][w-1]:,.0f}</td>"
-        f"<td>{d['ops_median_per_wave'][w-1]}</td>"
-        f"<td>{d['reroll_rate_per_wave'][w-1]*100:.0f}%</td></tr>"
-        for w in [1, 2, 3, 5, 10, 15, 20, 25, 30]
-    )
-    reroll_avg = sum(d["reroll_rate_per_wave"]) / len(d["reroll_rate_per_wave"]) * 100
-    body = f"""
-<h2>B6 经济校准结论</h2>
-<div class="card">
-  <p><b class="{status_cls}">[{b6['status']}]</b> {b6['verdict']}</p>
-  <p class="subtitle">💡 {b6.get('suggestion', '无需调整，已达目标')}</p>
-</div>
-<h2>每波 Rogue 操作数</h2>
-<img src="assets/economy_ops.png" alt="每波操作数曲线">
-<div class="card">
-  <div class="grid">
-    <div class="stat"><div class="num">{d['n_runs']}</div><div class="lbl">模拟局数</div></div>
-    <div class="stat"><div class="num">{reroll_avg:.0f}%</div><div class="lbl">平均重投率(目标30-50%)</div></div>
-    <div class="stat"><div class="num">{d['final_gold']['median']:,.0f}</div><div class="lbl">终局金币(不应囤积)</div></div>
-  </div>
-</div>
-<h2>关键波次明细</h2>
-<table><thead><tr><th>波次</th><th>收入(金)</th><th>操作数中位</th><th>重投率</th></tr></thead>
-<tbody>{inc_rows}</tbody></table>"""
-    return _page("经济模拟", body, "econ")
-
-
-def render_run() -> str:
-    """B-3 通关模拟页：通关率/死波分布/玩家vs所需DPS/诊断。"""
-    try:
-        d = _load_json("run")
-    except FileNotFoundError:
-        return _page("通关模拟", '<p class="subtitle">run.json 未生成</p>', "run")
-    diag = d["diagnosis"]
-    diag_cls = {"too_hard": "bad", "too_easy": "warn", "ok": "good"}.get(diag["status"], "")
-    win_pct = d["win_rate"] * 100
-    win_cls = "good" if 0.10 <= d["win_rate"] <= 0.40 else ("bad" if d["win_rate"] < 0.10 else "warn")
-    death_dist = d["death_wave_distribution"]
-    dist_rows = "".join(
-        f"<tr><td>第 {w} 波</td><td>{c}</td><td>{c/d['n_runs']*100:.1f}%</td></tr>"
-        for w, c in sorted(death_dist.items(), key=lambda x: int(x[0]))
-    ) if death_dist else "<tr><td colspan=3>全员通关</td></tr>"
-    hp_buckets = d["death_hp_buckets"]
-
-    body = f"""
-<div class="card">
-  <div class="grid">
-    <div class="stat"><div class="num {win_cls}">{win_pct:.1f}%</div><div class="lbl">通关率(目标10-40%)</div></div>
-    <div class="stat"><div class="num">{d['median_death_wave']:.0f}</div><div class="lbl">中位死亡波次(目标15-25)</div></div>
-    <div class="stat"><div class="num">{d['maxed_paths']['median']}</div><div class="lbl">修满体系数</div></div>
-    <div class="stat"><div class="num">{d['n_runs']}</div><div class="lbl">模拟局数</div></div>
-  </div>
-</div>
-<h2>诊断</h2>
-<div class="card">
-  <p><b class="{diag_cls}">[{diag['status']}]</b> {diag['verdict']}</p>
-  {'<p class="subtitle">根因: ' + diag.get('root_cause','') + '</p>' if diag.get('root_cause') else ''}
-  {'<p class="subtitle">💡 ' + diag.get('suggestion','') + '</p>' if diag.get('suggestion') else ''}
-</div>
-<h2>玩家 DPS vs 所需 DPS</h2>
-<img src="assets/run_dps.png" alt="玩家vs所需DPS">
-<p class="subtitle">两线交叉点 = 卡点波次。玩家低于所需 → 清不完波 → 失败。</p>
-<h2>死亡波次分布</h2>
-<img src="assets/run_death.png" alt="死亡波次分布">
-<table><thead><tr><th>死亡波次</th><th>局数</th><th>占比</th></tr></thead>
-<tbody>{dist_rows}</tbody></table>
-<h2>死时核心血量分布（near-miss 分析）</h2>
-<div class="card">
-  <p>0-5%（惜败）: <b>{hp_buckets['0-5%']}</b> &nbsp; 5-20%: <b>{hp_buckets['5-20%']}</b> &nbsp; 20-50%: <b>{hp_buckets['20-50%']}</b> &nbsp; 50-100%（碾压死）: <b>{hp_buckets['50-100%']}</b></p>
-  <p class="subtitle">理想：5-20% 惜败为主（near-miss 驱动"再来一局"）。当前若大量 0-5% 或集中某波 = 难度断层。</p>
-</div>"""
-    return _page("通关模拟", body, "run")
 
 
 def build_site() -> Path:
@@ -539,15 +711,20 @@ def build_site() -> Path:
     assets = SITE_DIR / "assets"
     assets.mkdir(parents=True, exist_ok=True)
     (assets / "style.css").write_text(CSS, encoding="utf-8")
+    from reports import charts   # 需要 matplotlib：放到这里，单测可以只导入本模块渲染页面
+
     charts.render_all(assets)
-    (SITE_DIR / "index.html").write_text(render_index(), encoding="utf-8")
-    (SITE_DIR / "curves.html").write_text(render_curves(), encoding="utf-8")
-    (SITE_DIR / "walkthrough.html").write_text(render_walkthrough(), encoding="utf-8")
-    if (REPORTS_OUT / "economy.json").exists():
-        (SITE_DIR / "economy.html").write_text(render_economy(), encoding="utf-8")
-    if (REPORTS_OUT / "run.json").exists():
-        (SITE_DIR / "run.html").write_text(render_run(), encoding="utf-8")
-    (SITE_DIR / "data.html").write_text(render_data(), encoding="utf-8")
+    pages = {
+        "index.html": render_index(),
+        "rules.html": render_rules(),
+        "curves.html": render_curves(),
+        "run.html": render_run(),
+        "economy.html": render_economy(),
+        "walkthrough.html": render_walkthrough(),
+        "data.html": render_data(),
+    }
+    for fname, html_text in pages.items():
+        (SITE_DIR / fname).write_text(html_text, encoding="utf-8")
     return SITE_DIR
 
 

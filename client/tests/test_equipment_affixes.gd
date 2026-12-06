@@ -35,6 +35,7 @@ func _init():
 	for id in merged:
 		var build := BuildState.new()
 		build.setup(pools, RandomNumberGenerator.new())
+		build.gold = 0.0   # 金币类词条从 0 起算（开局金币现在是 180，这里只量词条带来的进账）
 		build.take_milestone_affix(merged[id])
 		if _check(id, build):
 			n_ok += 1
@@ -65,6 +66,7 @@ func _init():
 	print("\n[测试3] earn() 收入结算 / 退款原额")
 	var be := BuildState.new()
 	be.setup(pools, RandomNumberGenerator.new())
+	be.gold = 0.0   # 从 0 金起算（开局金币现在是 180，这里只验证收入结算）
 	be.accumulated_effects.append({"gold_mult": 0.15})
 	be.earn(100.0)
 	var ok_e1: bool = is_equal_approx(be.gold, 115.0 * 1.03)

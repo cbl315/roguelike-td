@@ -18,8 +18,6 @@ from matplotlib.ticker import FuncFormatter
 
 
 # ── 中文字体解析（跨平台）──
-# 按优先级尝试常见 CJK 字体名；命中第一个存在的就用。
-# CI（Ubuntu）需配 apt 装 fonts-noto-cjk（见 .github/workflows/pages.yml）。
 _CJK_CANDIDATES = [
     "PingFang SC",        # macOS
     "Heiti SC",           # macOS 备选
@@ -60,12 +58,13 @@ plt.rcParams.update({
 if _CJK_FONT:
     plt.rcParams["font.sans-serif"] = [_CJK_FONT, "DejaVu Sans"]
 else:
-    # 没找到 CJK 字体：明确警告（CI 应通过 apt 装字体解决）
     import sys
-    print("⚠️  未找到中文字体，图表中文将渲染为 tofu。"
+    print("⚠️  未找到中文字体，图表中文将渲染成 tofu。"
           "CI 请 apt install fonts-noto-cjk；macOS 自带 PingFang。", file=sys.stderr)
 
 REPORTS_OUT = Path(__file__).resolve().parent / "out"
+PROFILE_LABEL = {"greedy": "贪心（会玩的）", "novice": "新手"}
+PROFILE_COLOR = {"greedy": "#7aa2f7", "novice": "#e0af68"}
 
 
 def _load(name: str) -> dict | list:
@@ -73,12 +72,21 @@ def _load(name: str) -> dict | list:
         return json.load(f)
 
 
-def _to_k(x, _pos):
-    if x >= 1_000_000:
-        return f"{x/1_000_000:.1f}M"
-    if x >= 1_000:
-        return f"{x/1_000:.0f}k"
-    return f"{int(x)}"
+def _fmt(x, _pos=None):
+    """1.2k / 3.4M / 5.6B / 1.5T。"""
+    for cut, suffix in ((1e12, "T"), (1e9, "B"), (1e6, "M"), (1e3, "k")):
+        if abs(x) >= cut:
+            return f"{x / cut:.1f}{suffix}"
+    return f"{x:.0f}"
+
+
+def _legend(ax, loc="upper left"):
+    ax.legend(loc=loc, facecolor="#1a1b26", edgecolor="#565f89", labelcolor="#c0caf5")
+
+
+def _positive(values: list) -> list:
+    """对数轴用：没打到的波（0）画成断点。"""
+    return [v if v > 0 else float("nan") for v in values]
 
 
 def plot_curves_dps(out_dir: Path) -> Path:
@@ -96,11 +104,11 @@ def plot_curves_dps(out_dir: Path) -> Path:
     ax.scatter([r["wave"] for r in elite], [r["required_dps"] for r in elite],
                color="#e0af68", s=80, zorder=4, label="精英波", marker="s")
     ax.set_yscale("log")
-    ax.yaxis.set_major_formatter(FuncFormatter(_to_k))
+    ax.yaxis.set_major_formatter(FuncFormatter(_fmt))
     ax.set_xlabel("波次")
     ax.set_ylabel("所需 DPS（对数轴）")
-    ax.set_title("30 波所需 DPS 曲线（指数增长）", fontsize=14, pad=12)
-    ax.legend(loc="upper left", facecolor="#1a1b26", edgecolor="#565f89", labelcolor="#c0caf5")
+    ax.set_title("30 波所需 DPS（对数轴）", fontsize=14, pad=12)
+    _legend(ax)
     fig.tight_layout()
     out_dir.mkdir(parents=True, exist_ok=True)
     path = out_dir / "curves_dps.png"
@@ -120,11 +128,11 @@ def plot_curves_hp(out_dir: Path) -> Path:
     ax.plot(waves, hp, color="#bb9af7", linewidth=2.2, marker="o", markersize=3.5, label="单怪血量")
     ax.plot(waves, total, color="#9ece6a", linewidth=2.2, marker="s", markersize=3.5, label="该波总血量")
     ax.set_yscale("log")
-    ax.yaxis.set_major_formatter(FuncFormatter(_to_k))
+    ax.yaxis.set_major_formatter(FuncFormatter(_fmt))
     ax.set_xlabel("波次")
     ax.set_ylabel("血量（对数轴）")
     ax.set_title("敌人血量曲线（单怪 / 总血量）", fontsize=14, pad=12)
-    ax.legend(loc="upper left", facecolor="#1a1b26", edgecolor="#565f89", labelcolor="#c0caf5")
+    _legend(ax)
     fig.tight_layout()
     path = out_dir / "curves_hp.png"
     fig.savefig(path)
@@ -133,9 +141,9 @@ def plot_curves_hp(out_dir: Path) -> Path:
 
 
 def plot_walkthrough_compare(out_dir: Path) -> Path:
-    """第 15 波：build DPS / 联动后 DPS / 所需 DPS 对比条形。"""
+    """第 15 波：示例 build DPS / 叠联动后 / 所需 DPS 对比条形。"""
     d = _load("walkthrough")
-    labels = ["中期 build\nDPS", "+ 天帝之拳联动", "第15波\n所需 DPS"]
+    labels = ["示例 build\nDPS", "+ 最终伤害\n+100%", "第 15 波\n所需 DPS"]
     vals = [d["build_dps"], d["synergy_dps"], d["required_dps"]]
     colors = ["#e0af68", "#7aa2f7", "#f7768e"]
 
@@ -145,9 +153,9 @@ def plot_walkthrough_compare(out_dir: Path) -> Path:
         ax.text(b.get_x() + b.get_width() / 2, v * 1.02, f"{v:,.0f}",
                 ha="center", va="bottom", color="#c0caf5", fontsize=11, fontweight="bold")
     ax.set_ylabel("DPS")
-    ax.set_title(f"第 15 波 build 走查（达成率 {d['ratio']*100:.0f}%）", fontsize=14, pad=12)
+    ax.set_title(f"第 15 波公式走查（build / 所需 = {d['ratio']*100:.0f}%）", fontsize=14, pad=12)
     ax.set_ylim(0, max(vals) * 1.25)
-    ax.yaxis.set_major_formatter(FuncFormatter(_to_k))
+    ax.yaxis.set_major_formatter(FuncFormatter(_fmt))
     fig.tight_layout()
     path = out_dir / "walkthrough_compare.png"
     fig.savefig(path)
@@ -159,30 +167,24 @@ def plot_walkthrough_waterfall(out_dir: Path) -> Path:
     """第 15 波伤害乘区瀑布图（逐步累乘）。"""
     d = _load("walkthrough")
     b = d["breakdown"]
-    # 步骤：从 ATK×ratio 起，逐步乘各乘区
     steps = [
         ("ATK×ratio", b["base"]),
         ("× dmg_type", b["base"] * b["dmg_type_mult"]),
         ("× skill", b["base"] * b["dmg_type_mult"] * b["skill_mult"]),
         ("× final", b["base"] * b["dmg_type_mult"] * b["skill_mult"] * b["final_mult"]),
         ("× elemental", b["pre_def"]),
-        ("× crit", b["pre_def"]),  # crit 已含在 pre_def 里，仅标注
         ("× defense", b["after_def"]),
         ("× 弹数", b["after_def"] * b["proj_mult"]),
         ("× 攻速 = DPS", b["dps"]),
     ]
-    # crit 与 elemental 同值会显得平，这里把 crit 单独画为占位（实际已乘入）
-    # 改为只画有变化的步骤
-    labels = [s[0] for s in steps]
-    vals = [s[1] for s in steps]
 
     fig, ax = plt.subplots(figsize=(10, 5.5), dpi=120)
-    ax.plot(range(len(steps)), vals, color="#7aa2f7", linewidth=2.2, marker="o", markersize=6)
+    ax.plot(range(len(steps)), [s[1] for s in steps], color="#7aa2f7", linewidth=2.2, marker="o", markersize=6)
     for i, (lab, v) in enumerate(steps):
         ax.annotate(f"{v:.1f}", (i, v), textcoords="offset points", xytext=(0, 10),
                     ha="center", color="#c0caf5", fontsize=9)
     ax.set_xticks(range(len(steps)))
-    ax.set_xticklabels(labels, rotation=20, ha="right", fontsize=9)
+    ax.set_xticklabels([s[0] for s in steps], rotation=20, ha="right", fontsize=9)
     ax.set_ylabel("伤害 / DPS")
     ax.set_title("第 15 波 伤害公式逐步展开（乘区瀑布）", fontsize=14, pad=12)
     fig.tight_layout()
@@ -192,75 +194,22 @@ def plot_walkthrough_waterfall(out_dir: Path) -> Path:
     return path
 
 
-def plot_economy_ops(out_dir: Path) -> Path:
-    """每波操作数中位数曲线 + 1.5–2 目标带（B-2 经济验证）。"""
-    d = _load("economy")
-    waves = list(range(1, d["n_waves"] + 1))
-    ops = d["ops_median_per_wave"]
-    target = d["target_ops_per_wave"]
-
-    fig, ax = plt.subplots(figsize=(10, 5.5), dpi=120)
-    # 目标带
-    ax.axhspan(target[0], target[1], color="#9ece6a", alpha=0.15, label=f"目标带 {target[0]}–{target[1]}")
-    ax.plot(waves, ops, color="#7aa2f7", linewidth=2.2, marker="o", markersize=4, label="每波操作数中位数")
-    # Boss 波标记
-    boss_waves = [10, 20, 30]
-    ax.scatter(boss_waves, [ops[w - 1] for w in boss_waves], color="#f7768e", s=100, zorder=5, marker="D", label="Boss 波")
-    ax.set_xlabel("波次")
-    ax.set_ylabel("操作数（中位数 / 1000 局）")
-    status = d["b6_calibration"]["status"]
-    ax.set_title(f"每波 Rogue 操作数（B6 校准: {status}）", fontsize=14, pad=12)
-    ax.legend(loc="upper right", facecolor="#1a1b26", edgecolor="#565f89", labelcolor="#c0caf5")
-    ax.set_ylim(0, max(ops) * 1.2)
-    fig.tight_layout()
-    path = out_dir / "economy_ops.png"
-    fig.savefig(path)
-    plt.close(fig)
-    return path
-
-
-def plot_economy_rarity(out_dir: Path) -> Path:
-    """抽到的技能稀有度分布（对照权重 58/30/9/2.5/0.5）。"""
-    d = _load("economy")
-    dist = d["rarity_distribution"]
-    labels = ["N", "SR", "SSR", "UR", "EX"]
-    actual = [dist.get(l, 0) for l in labels]
-    expected = [0.58, 0.30, 0.09, 0.025, 0.005]
-
-    x = range(len(labels))
-    fig, ax = plt.subplots(figsize=(8, 5), dpi=120)
-    w = 0.35
-    ax.bar([i - w / 2 for i in x], actual, w, color="#7aa2f7", label="实际分布")
-    ax.bar([i + w / 2 for i in x], expected, w, color="#565f89", label="权重目标 58/30/9/2.5/0.5")
-    ax.set_xticks(list(x))
-    ax.set_xticklabels(labels)
-    ax.set_ylabel("占比")
-    ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v*100:.0f}%"))
-    ax.set_title(f"技能抽取稀有度分布（{d['total_skill_draws']:,} 次抽取）", fontsize=14, pad=12)
-    ax.legend(loc="upper right", facecolor="#1a1b26", edgecolor="#565f89", labelcolor="#c0caf5")
-    fig.tight_layout()
-    path = out_dir / "economy_rarity.png"
-    fig.savefig(path)
-    plt.close(fig)
-    return path
-
-
-def plot_run_dps_vs_required(out_dir: Path) -> Path:
-    """玩家实际 DPS 中位 vs 所需 DPS（揭示卡点波次）。"""
+def plot_run_dps(out_dir: Path) -> Path:
+    """玩家 DPS 中位（两个画像）vs 所需 DPS（对数轴，揭示卡点波次）。"""
     d = _load("run")
     waves = list(range(1, 31))
-    player = d["dps_median_per_wave"]
-    required = d["required_dps_per_wave"]
-
     fig, ax = plt.subplots(figsize=(10, 5.5), dpi=120)
-    ax.plot(waves, required, color="#f7768e", linewidth=2.2, marker="o", markersize=4, label="所需 DPS")
-    ax.plot(waves, player, color="#7aa2f7", linewidth=2.2, marker="s", markersize=4, label="玩家 DPS 中位")
+    ax.plot(waves, _positive(d["required_dps_per_wave"]), color="#f7768e", linewidth=2.2,
+            marker="o", markersize=4, label="所需 DPS")
+    for prof, a in d["profiles"].items():
+        ax.plot(waves, _positive(a["dps_median_per_wave"]), color=PROFILE_COLOR.get(prof), linewidth=2.0,
+                marker="s", markersize=3, label=f"{PROFILE_LABEL.get(prof, prof)} DPS 中位")
     ax.set_yscale("log")
-    ax.yaxis.set_major_formatter(FuncFormatter(_to_k))
+    ax.yaxis.set_major_formatter(FuncFormatter(_fmt))
     ax.set_xlabel("波次")
     ax.set_ylabel("DPS（对数轴）")
-    ax.set_title(f"玩家 DPS vs 所需 DPS（通关率 {d['win_rate']*100:.0f}%）", fontsize=14, pad=12)
-    ax.legend(loc="upper left", facecolor="#1a1b26", edgecolor="#565f89", labelcolor="#c0caf5")
+    ax.set_title("玩家 DPS vs 所需 DPS（曲线断开 = 没有局打到那一波）", fontsize=14, pad=12)
+    _legend(ax)
     fig.tight_layout()
     path = out_dir / "run_dps.png"
     fig.savefig(path)
@@ -268,29 +217,27 @@ def plot_run_dps_vs_required(out_dir: Path) -> Path:
     return path
 
 
-def plot_run_death_dist(out_dir: Path) -> Path:
-    """死亡波次分布柱状图。"""
+def plot_run_death(out_dir: Path) -> Path:
+    """死亡波次分布（两个画像并排）。"""
     d = _load("run")
-    dist = d["death_wave_distribution"]
-    if not dist:
-        # 无人死亡（全通关）
-        fig, ax = plt.subplots(figsize=(8, 4), dpi=120)
+    dists = {prof: {int(w): c for w, c in a["death_wave_distribution"].items()} for prof, a in d["profiles"].items()}
+    waves = sorted({w for dist in dists.values() for w in dist})
+    fig, ax = plt.subplots(figsize=(10, 5), dpi=120)
+    if not waves:
         ax.text(0.5, 0.5, "全员通关，无死亡", ha="center", va="center", fontsize=16)
         ax.axis("off")
-        path = out_dir / "run_death.png"
-        fig.savefig(path)
-        plt.close(fig)
-        return path
-    waves = [int(w) for w in dist.keys()]
-    counts = list(dist.values())
-
-    fig, ax = plt.subplots(figsize=(10, 5), dpi=120)
-    ax.bar(waves, counts, color="#e0af68", edgecolor="#1a1b26")
-    for w, c in zip(waves, counts):
-        ax.text(w, c, str(c), ha="center", va="bottom", color="#c0caf5", fontsize=9)
-    ax.set_xlabel("死亡波次")
-    ax.set_ylabel("局数")
-    ax.set_title(f"死亡波次分布（中位 {d['median_death_wave']:.0f}，{d['n_runs']} 局）", fontsize=14, pad=12)
+    else:
+        width = 0.8 / len(dists)
+        for i, (prof, dist) in enumerate(dists.items()):
+            n = d["profiles"][prof]["n_runs"]
+            pos = [w - 0.4 + width * (i + 0.5) for w in waves]
+            ax.bar(pos, [dist.get(w, 0) / n * 100 for w in waves], width=width,
+                   color=PROFILE_COLOR.get(prof), edgecolor="#1a1b26", label=PROFILE_LABEL.get(prof, prof))
+        ax.set_xticks(waves)
+        ax.set_xlabel("死亡波次")
+        ax.set_ylabel("占该画像局数的 %")
+        ax.set_title(f"死亡波次分布（每画像 {d['n_runs']} 局）", fontsize=14, pad=12)
+        _legend(ax)
     fig.tight_layout()
     path = out_dir / "run_death.png"
     fig.savefig(path)
@@ -298,20 +245,62 @@ def plot_run_death_dist(out_dir: Path) -> Path:
     return path
 
 
+def plot_lobby_ops(out_dir: Path) -> Path:
+    """每波大厅操作数 / 抽卡数中位（真实对局统计）。"""
+    d = _load("run")
+    waves = list(range(1, 31))
+    fig, axes = plt.subplots(2, 1, figsize=(10, 8), dpi=120, sharex=True)
+    for prof, a in d["profiles"].items():
+        lobby = a["lobby"]
+        axes[0].plot(waves, lobby["ops_median_per_wave"], color=PROFILE_COLOR.get(prof), linewidth=2.0,
+                     marker="o", markersize=3, label=PROFILE_LABEL.get(prof, prof))
+        axes[1].plot(waves, lobby["draws_median_per_wave"], color=PROFILE_COLOR.get(prof), linewidth=2.0,
+                     marker="o", markersize=3, label=PROFILE_LABEL.get(prof, prof))
+    axes[0].set_ylabel("操作数中位")
+    axes[0].set_title("每波大厅的操作数（抽卡 / 刷新 / 升装备 / 升境 …）", fontsize=13, pad=10)
+    axes[1].set_ylabel("抽卡数中位")
+    axes[1].set_xlabel("进第几波前的那间大厅")
+    axes[1].set_title("其中付费抽卡次数", fontsize=13, pad=10)
+    for ax in axes:
+        _legend(ax)
+    fig.tight_layout()
+    path = out_dir / "lobby_ops.png"
+    fig.savefig(path)
+    plt.close(fig)
+    return path
+
+
+def plot_lobby_gold(out_dir: Path) -> Path:
+    """每波战斗收入中位（贪心，柱）与两个画像的大厅剩金中位（线）。"""
+    d = _load("run")
+    waves = list(range(1, 31))
+    g = d["profiles"]["greedy"]["lobby"]
+    fig, ax = plt.subplots(figsize=(10, 5.5), dpi=120)
+    ax.bar(waves, g["income_median_per_wave"], color="#565f89", edgecolor="#1a1b26", label="战斗收入中位（贪心）")
+    for prof, a in d["profiles"].items():
+        ax.plot(waves, a["lobby"]["gold_left_median_per_wave"], color=PROFILE_COLOR.get(prof), linewidth=2.0,
+                marker="o", markersize=3, label=f"大厅花完剩的金币中位（{PROFILE_LABEL.get(prof, prof)}）")
+    ax.set_xlabel("波次")
+    ax.set_ylabel("金币")
+    ax.yaxis.set_major_formatter(FuncFormatter(_fmt))
+    ax.set_title("每波收入与大厅剩金（真实对局统计）", fontsize=14, pad=12)
+    _legend(ax, "upper left")
+    fig.tight_layout()
+    path = out_dir / "lobby_gold.png"
+    fig.savefig(path)
+    plt.close(fig)
+    return path
+
+
 def render_all(assets_dir: Path) -> list[Path]:
-    """生成全部图，返回路径列表。"""
+    """生成全部图，返回路径列表。run.json 没生成时只出曲线与走查图。"""
     out = [
         plot_curves_dps(assets_dir),
         plot_curves_hp(assets_dir),
         plot_walkthrough_compare(assets_dir),
         plot_walkthrough_waterfall(assets_dir),
     ]
-    # 经济图（若 economy.json 存在）
-    if (REPORTS_OUT / "economy.json").exists():
-        out.append(plot_economy_ops(assets_dir))
-        out.append(plot_economy_rarity(assets_dir))
-    # Run 模拟图（若 run.json 存在）
     if (REPORTS_OUT / "run.json").exists():
-        out.append(plot_run_dps_vs_required(assets_dir))
-        out.append(plot_run_death_dist(assets_dir))
+        out += [plot_run_dps(assets_dir), plot_run_death(assets_dir),
+                plot_lobby_ops(assets_dir), plot_lobby_gold(assets_dir)]
     return out

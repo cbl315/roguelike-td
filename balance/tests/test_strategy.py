@@ -337,8 +337,8 @@ def test_all_profiles_and_fixed_paths_run():
             assert fixed is None or strat.starting_path == fixed
 
 
-def test_run_starts_with_zero_gold_and_earnings_after_combat():
-    """开局 0 金；首波白手起家，收入在战斗后到账。"""
+def test_run_starts_with_starting_gold_and_earnings_after_combat():
+    """开局 180 金（economy.yaml starting_gold，2026-12-06 六：0 → 180）；收入在战斗后到账。"""
     traces: list = []
 
     class Traced(SimpleStrategy):
@@ -346,6 +346,8 @@ def test_run_starts_with_zero_gold_and_earnings_after_combat():
             traces.append((wave, state.gold))
             return super().spend_lobby(state, pools, econ, wave, wave_params, reroll_delta)
 
+    econ = load_economy_params()
     run_sim.simulate_run(seed=1, strategy=Traced())
-    assert traces[0] == (1, 0.0)
+    assert econ.starting_gold == 180.0
+    assert traces[0] == (1, econ.starting_gold)
     assert traces[1][1] > 0.0   # 第 1 波的收入到第 2 波前到账

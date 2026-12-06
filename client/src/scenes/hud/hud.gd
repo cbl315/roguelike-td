@@ -841,8 +841,7 @@ func _render_char_panel(build: BuildState, pools: RoguePools) -> void:
 				var missing_names: Array = prog.get("missing_names", [])
 				if not missing_names.is_empty():
 					var ml := Label.new()
-					# 升境只要 3 张（RoguePools.REALM_REQUIRED）：境界里多出来的卡标「可选」，不是都必须拿到
-					ml.text = ("      可选: " if prog.get("has_extra", false) else "      缺: ") + ", ".join(missing_names)
+					ml.text = "      缺: " + ", ".join(missing_names)
 					ml.add_theme_color_override("font_color", Color(0.9, 0.6, 0.3))
 					ml.add_theme_font_size_override("font_size", 16)
 					vbox.add_child(ml)

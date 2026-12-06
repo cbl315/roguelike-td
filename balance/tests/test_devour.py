@@ -76,8 +76,7 @@ def test_current_realm_bonds():
 def test_devour_loop_runs_full_game():
     """端到端：境界树策略能跑完整局，且产生吞噬操作（不卡死）。
 
-    收入二次校准后囤积本就低（~255），吞噬是否进一步降低取决于 RNG，
-    故此测试只验证"能正常吞噬 + 跑完"，囤积达标由 economy_report 验证。
+    这条只验证"能正常吞噬 + 跑完"；终局剩金与囤积看 reports/run_report.py 的大厅统计。
     """
     from td_balance.economy import load_economy_params, wave_income
     from td_balance.strategy import SimpleStrategy

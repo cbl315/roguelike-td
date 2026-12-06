@@ -22,7 +22,7 @@ def test_load_params_mirror_client():
     """economy.yaml = 客户端实际数值。"""
     e = load_economy_params()
     assert e.base_passive == 0            # 客户端无基础被动收入
-    assert e.starting_gold == 0           # 开局 0 金
+    assert e.starting_gold == 180         # 开局 180 金（2026-12-06 六：升境改回「集齐全部」后第一次升境要 3–5 张卡）
     assert e.per_kill == 2.25             # 普通怪（2026-12-06：2 → 2.5 补清不完波的弱构筑；四起点再校准 → 2.25）
     assert e.per_kill_elite == 4          # 精英波整波精英
     assert e.per_kill_boss == 8           # Boss 本体

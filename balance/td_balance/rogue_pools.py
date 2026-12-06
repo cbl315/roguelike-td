@@ -25,11 +25,6 @@ from .loader import (
 from .rng import RNG
 from .schemas import EquipAffixDef
 
-# 升境门槛：当前境界集齐这么多张即可吞噬升境（境界不足则全要）。与客户端 RoguePools.REALM_REQUIRED 同值。
-# 2026-12-06：四体系每境界的羁绊张数不同（遮天 5–6、斗破 3–4、宠魅 3–4、星辰变 3），「集齐全部」
-# 让同样的金币升境速度差一倍；统一成 3 张后升境所需抽数一致，多出来的卡是可选加成（升境后仍可抽到）。
-REALM_REQUIRED = 3
-
 # 抽取的"选项"种类
 KIND_BOND = "bond"
 
@@ -111,10 +106,10 @@ class RoguePools:
     ) -> list[Offer]:
         """生成 n 个羁绊选项（严格阶梯抽取）。
 
-        阶梯规则（GDD §6.1，2026-12-06 修订；与客户端 rogue_pools.gd 同式）：
+        阶梯规则（GDD §6.1；与客户端 rogue_pools.gd 同式）：
           - 开局无体系：只能抽 4 张种子 + 各系初级符文；抽到种子才解锁体系。
-          - 已解锁体系：当前境界及之前境界里还没拿到的羁绊（升境只要 REALM_REQUIRED 张，
-            多出来的卡是可选加成，升境后仍可抽到）。
+          - 已解锁体系：当前境界的羁绊（集齐全部才吞噬升境；2026-12-06 五从「满 3 张」改回原设计——
+            满池需要取舍的决策从这里来）。
           - 已拥有的羁绊不重复出现（owned_bond_ids 排除）。
           - 吞噬升境后 path_realm[id] +1，自动解锁下一境界。
 
@@ -146,13 +141,13 @@ class RoguePools:
         for b in self.bonds:
             if b.set == "seed" and b.seed_path not in pr:
                 legal.append(b.id)
-        # 已解锁体系：当前境界 + 之前境界里还没拿到的（升境只要 3 张，多出来的是可选加成）
+        # 已解锁体系的当前境界羁绊（集齐全部才升境；升过境的卡都在已吞噬池里，不会再抽到）
         for p in self.paths:
             if p.id not in pr:
                 continue
             idx = pr[p.id]
-            for ri in range(min(idx + 1, len(p.realms))):
-                legal.extend(p.realms[ri].bonds)
+            if idx < len(p.realms):
+                legal.extend(p.realms[idx].bonds)
         # 去重 + 排除已拥有
         legal = [bid for bid in dict.fromkeys(legal) if bid not in owned and bid in bond_map]
 
@@ -243,44 +238,23 @@ class RoguePools:
                 return []
         return []
 
-    def realm_requirement(self, realm_size: int) -> int:
-        """当前境界升境需要的张数 = min(REALM_REQUIRED, 该境界的张数)。"""
-        return min(REALM_REQUIRED, realm_size)
-
-    def bond_realm(self, bond_id: str) -> tuple[str, int] | None:
-        """卡所在体系的境界 (path_id, realm_idx)；不在任何体系的境界里返回 None。"""
-        for p in self.paths:
-            if p.id.startswith("generic_"):
-                continue
-            for ri, realm in enumerate(p.realms):
-                if bond_id in realm.bonds:
-                    return (p.id, ri)
-        return None
-
-    def cleared_realm_of(self, bond_id: str, path_realm: dict) -> bool:
-        """「补票卡」：卡所在体系已升过它所在的境界（升境只要 REALM_REQUIRED 张，当时没拿到）。
-        拿到后直接进已吞噬池——永久生效、不占羁绊池位（客户端 BuildState.take_bond_offer 同式）。"""
-        where = self.bond_realm(bond_id)
-        return where is not None and path_realm.get(where[0], 0) > where[1]
-
     def find_devourable(self, bond_pool: list[str], path_realm: dict) -> tuple[str, int, list[str]] | None:
-        """找一条可晋升的修炼路径：当前境界已持有的羁绊达到 realm_requirement 张。
+        """找一条可晋升的修炼路径：当前境界的羁绊已全部在池中。
 
         path_realm: {path_id: 当前境界索引}
-        返回 (path_id, realm_idx, 池中属于该境界的那几张) 或 None——吞噬只消耗返回的这几张；
-        境界里没拿到的卡留在抽取池里（可选加成，之后拿到直接永久生效）。
+        返回 (path_id, realm_idx, needed_bond_ids) 或 None。
+        一旦某路径当前境界凑齐 → 可吞噬（升境）。羁绊池只有 10 格而境界有 3–6 张，
+        同时修几个体系时池子会满——「先修满哪个境界、哪张先让位」是玩家的决策。
         """
         pool_set = set(bond_pool)
         for p in self.paths:
             idx = path_realm.get(p.id, 0)
             if idx >= len(p.realms):
                 continue  # 已修满
-            realm_bonds = p.realms[idx].bonds
-            if not realm_bonds:
-                continue
-            owned_here = [b for b in realm_bonds if b in pool_set]
-            if len(owned_here) >= self.realm_requirement(len(realm_bonds)):
-                return (p.id, idx, owned_here)
+            needed = p.realms[idx].bonds
+            if needed and all(b in pool_set for b in needed):
+                return (p.id, idx, list(needed))
+        return None
         return None
 
     def devour(self, bond_pool: list[str], needed: list[str]) -> list[str]:

@@ -23,7 +23,10 @@ var third_pet_id: String = ""   # 选中的第三魂宠（dragon/flower/wind；�
 var equip_guard_milestone: int = 0   # 待挑战的里程碑级（5/10/15/20；0=无）
 var equip_guard_cleared: int = 0     # 已通过的里程碑级（本级守卫已死）
 
-var gold: float = 0.0
+# 开局金币（economy.yaml income.starting_gold）：升境改回「集齐当前境界的全部羁绊」后第一次升境要凑满
+# 3–5 张卡，开局 0 金时新手约六成在 w12 前出局。180 = 种子 30 + 前三张卡 40/50/60。GDD §14.9。
+const STARTING_GOLD := 180.0
+var gold: float = STARTING_GOLD
 var accumulated_effects: Array = []    # Array[Dictionary] 累积的 effect（境界 reward + 装备词条）
 const BOND_POOL_CAPACITY_BASE := 10   # bonds.yaml bond_pool.capacity
 var bond_pool: Array = []              # Array[String] 当前羁绊 id（容量见 bond_pool_capacity）
@@ -153,14 +156,8 @@ func take_bond_offer(offer: Dictionary) -> bool:
 			summon_unit_requested.emit("moxie", "莫邪")
 		changed.emit()
 		return true
-	# 补票卡（所属体系已升过它所在的境界）：直接进已吞噬池，永久生效、不占池位（池满也能拿）
-	if pools != null and pools.is_cleared_realm_bond(bid, path_realm):
-		if not devoured_bonds.has(bid):
-			devoured_bonds.append(bid)
-		changed.emit()
-		return true
 	if bond_pool.size() >= bond_pool_capacity:
-		return false   # 池满——调用方应弹替换 UI
+		return false   # 池满——调用方应弹替换 UI（先修满哪个境界、哪张让位，由玩家决定）
 	bond_pool.append(bid)
 	# bonds_drawn 在 open_bond 时已递增（扣款时机 = 打开面板）
 	# 检查境界吞噬
@@ -172,12 +169,6 @@ func take_bond_offer(offer: Dictionary) -> bool:
 ## 替换羁绊：丢掉 discard_id，加入 offer（池满时用）。
 func replace_bond(discard_id: String, offer: Dictionary) -> void:
 	var bid: String = offer.get("id")
-	# 补票卡不占池位：不用丢任何卡
-	if pools != null and pools.is_cleared_realm_bond(bid, path_realm):
-		if not devoured_bonds.has(bid):
-			devoured_bonds.append(bid)
-		changed.emit()
-		return
 	bond_pool.erase(discard_id)
 	bond_pool.append(bid)
 	# bonds_drawn 在 open_bond 时已递增

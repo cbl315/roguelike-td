@@ -8,7 +8,7 @@
     "clear_per_wave": 5,
     "time_bonus_per_sec": 2,
     "econ_mult": 1.03,
-    "starting_gold": 0
+    "starting_gold": 180
   },
   "costs": {
     "draw_bond": 30,
