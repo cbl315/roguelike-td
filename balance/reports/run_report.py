@@ -18,6 +18,7 @@ from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from statistics import mean, median
+from typing import NamedTuple
 
 from td_balance import curves
 from td_balance.economy import load_economy_params
@@ -39,6 +40,19 @@ DEATH_BANDS = (("early", "w12 及以前", 1, 12), ("mid", "w13–20", 13, 20),
 NEVER = 99                # 这局没买完全部内容
 
 
+class Lobby(NamedTuple):
+    """进第 wave 波之前那间大厅的记录。用字段名而不是下标：2026-12-07 汇总时「操作数」读成了抽卡列、
+    「抽卡」读成了刷新列，站点的「大厅购买」页错了一版。"""
+    wave: int
+    ops: int              # 这间大厅记下来的操作数：抽卡 / 刷新 / 退款 / 升装备 / 升境 / 换卡 / 选体系
+    draws: int            # 付费抽卡并拿到卡的次数（= 本间大厅里 bonds_drawn 的增量）
+    rerolls: int          # 免费刷新次数
+    gold_in: float        # 进大厅时的金币
+    gold_out: float       # 花完剩下的金币
+    replaces: int         # 池满替换次数
+    full_on_entry: bool   # 进大厅时池子已经满了（满着跨过了上一波）
+
+
 def _run_one(job):
     """跑一局：(profile, fixed_path | None, seed) → 一局的原始记录（可 pickle）。"""
     profile, fixed, seed = job
@@ -46,7 +60,7 @@ def _run_one(job):
     base = strat.spend_lobby
     done = [NEVER]
     total = [None]
-    lobby: list[tuple] = []       # 每次大厅：(波次, 操作数, 抽卡, 刷新, 进大厅时的金币, 花完剩的金币, 池满替换次数, 进大厅时池已满)
+    lobby: list[Lobby] = []       # 每次大厅一条
 
     def spend(state, pools, econ, wave=1, wave_params=None, reroll_delta=0):
         gold_in = state.gold
@@ -58,10 +72,10 @@ def _run_one(job):
             done[0] = wave
         wave_actions = state.history[-1]
         counts = Counter(a.type for a in wave_actions)
-        lobby.append((wave, len(wave_actions), counts[ActionType.DRAW_BOND], counts[ActionType.BOND_REROLL],
-                      gold_in, state.gold,
-                      sum(1 for a in wave_actions if a.type == ActionType.DISCARD_BOND and "池满替换" in (a.detail or "")),
-                      full_on_entry))
+        lobby.append(Lobby(wave, len(wave_actions), counts[ActionType.DRAW_BOND], counts[ActionType.BOND_REROLL],
+                           gold_in, state.gold,
+                           sum(1 for a in wave_actions if a.type == ActionType.DISCARD_BOND and "池满替换" in (a.detail or "")),
+                           full_on_entry))
         return acts
 
     strat.spend_lobby = spend
@@ -108,29 +122,31 @@ def band_status(win_rate: float, band) -> str:
 
 def _lobby_stats(records: list[dict], starting_gold: float) -> dict:
     """大厅逐波统计（真实对局里记的）：每波收入 / 操作数 / 抽卡 / 刷新 / 波末剩金 + 池满抉择的两种口径。"""
-    has = lambda x, w: len(x["lobby"]) >= w
-    col = lambda w, i: [x["lobby"][w - 1][i] for x in records if has(x, w)]
-    reroll = lambda w: [x["lobby"][w - 1][3] for x in records if has(x, w)]
+    reached = lambda x, w: len(x["lobby"]) >= w       # 打到过第 w 波 = 进过它前面那间大厅
+    col = lambda w, name: [getattr(x["lobby"][w - 1], name) for x in records if reached(x, w)]
+    med = lambda xs: median(xs) if xs else 0.0        # 没有局打到这一波时记 0
+    rate = lambda xs: round(sum(1 for r in xs if r > 0) / len(xs), 3) if xs else 0.0
     # 第 w 项 = 进第 w 波前那间大厅里的新增收入（= 上一波战斗的收入；第 1 项是开局，恒为 0）
     income = []
     for x in records:
         run, prev = [], starting_gold
         for row in x["lobby"]:
-            run.append(row[4] - prev)
-            prev = row[5]
+            run.append(row.gold_in - prev)
+            prev = row.gold_out
         income.append(run)
-    full = [sum(run) for run, x in zip(income, records) if has(x, 30)]
-    replaces = [sum(row[6] for row in x["lobby"]) for x in records]
-    full_entries = [sum(1 for row in x["lobby"] if row[7]) for x in records]
-    firsts = [next(row[0] for row in x["lobby"] if row[7]) for x in records if any(row[7] for row in x["lobby"])]
+    full = [sum(run) for run, x in zip(income, records) if reached(x, 30)]
+    replaces = [sum(row.replaces for row in x["lobby"]) for x in records]
+    full_entries = [sum(1 for row in x["lobby"] if row.full_on_entry) for x in records]
+    firsts = [next(row.wave for row in x["lobby"] if row.full_on_entry)
+              for x in records if any(row.full_on_entry for row in x["lobby"])]
     return {
-        "income_median_per_wave": [round(median([run[w - 1] for run, x in zip(income, records) if has(x, w)]), 1)
+        "income_median_per_wave": [round(med([run[w - 1] for run, x in zip(income, records) if reached(x, w)]), 1)
                                    for w in range(1, 31)],
-        "ops_median_per_wave": [median(col(w, 2)) for w in range(1, 31)],
-        "draws_median_per_wave": [median(col(w, 3)) for w in range(1, 31)],
-        "reroll_rate_per_wave": [round(sum(1 for r in reroll(w) if r > 0) / len(reroll(w)), 3) for w in range(1, 31)],
-        "gold_left_median_per_wave": [round(median(col(w, 5)), 1) for w in range(1, 31)],
-        "total_income_median": round(median(full), 1) if full else 0.0,
+        "ops_median_per_wave": [med(col(w, "ops")) for w in range(1, 31)],
+        "draws_median_per_wave": [med(col(w, "draws")) for w in range(1, 31)],
+        "reroll_rate_per_wave": [rate(col(w, "rerolls")) for w in range(1, 31)],
+        "gold_left_median_per_wave": [round(med(col(w, "gold_out")), 1) for w in range(1, 31)],
+        "total_income_median": round(med(full), 1),
         # 「有过的局」占比保留 4 位小数：400 局里每局 0.25%，3 位会被二次舍入（197/400 → 0.492）
         "pool_full_replace_per_run": {
             "median": median(replaces), "mean": round(mean(replaces), 2),

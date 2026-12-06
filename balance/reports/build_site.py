@@ -476,7 +476,7 @@ def render_economy() -> str:
                 + (f"（首次中位 w{first:g}）" if first is not None else ""))
     body = f"""
 <p class="subtitle">从 <a href="run.html">通关模拟</a> 的真实对局里逐波记下来的（进每一波前的那间大厅）：收入 = 上一波战斗赚到的金币，
-操作数 = 这间大厅里的抽卡 / 刷新 / 升装备 / 升境次数。没打到那一波的局不计入。</p>
+操作数 = 这间大厅里记下的动作数（抽卡 / 刷新 / 升装备 / 升境 / 退款）；刷新使用率 = 用过免费刷新的局占比。没打到那一波的局不计入。</p>
 <div class="card">
   <div class="grid">
     <div class="stat"><div class="num">{_gold(g['total_income_median'])}</div><div class="lbl">贪心 整局收入中位</div></div>

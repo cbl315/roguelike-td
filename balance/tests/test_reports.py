@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import json
+from collections import Counter
 
 from reports import build_site, build_walkthrough, run_report
+from td_balance.player import ActionType
+from td_balance.run_sim import simulate_run
+from td_balance.strategy import SimpleStrategy
 
 
 def test_data_pages_match_the_yaml_files():
@@ -122,3 +126,30 @@ def test_run_pages_render_from_recorded_runs(tmp_path, monkeypatch):
         assert "未生成" not in page and "None" not in page and "nan" not in page
     assert "进大厅时池子就已经满了的局" in index
     assert "至少替换过一次" in econ and "进大厅时池子已满" in econ
+
+
+def test_lobby_record_columns_match_what_they_claim():
+    """大厅记录的每一列对得上自己的口径，汇总时读的也是对的那一列。
+    2026-12-07：站点「大厅购买」页的「操作数」显示的其实是抽卡数、「抽卡」显示的是刷新数（汇总时下标读错）。"""
+    truth, strat = [], SimpleStrategy()
+    base = strat.spend_lobby
+
+    def spy(state, pools, econ, wave=1, wave_params=None, reroll_delta=0):
+        drawn = state.bonds_drawn
+        acts = base(state, pools, econ, wave, wave_params, reroll_delta)
+        c = Counter(a.type for a in state.history[-1])
+        truth.append((len(state.history[-1]), state.bonds_drawn - drawn, c[ActionType.BOND_REROLL]))
+        return acts
+
+    strat.spend_lobby = spy
+    simulate_run(seed=0, strategy=strat)
+    rec = run_report._run_one(("greedy", None, 0))
+    assert [(r.ops, r.draws, r.rerolls) for r in rec["lobby"]] == truth
+    assert sum(t[1] for t in truth) == rec["bonds_drawn"] > 100      # 抽卡数 = 抽卡计数的逐波增量
+    assert rec["lobby"][0].gold_in == 180.0 and rec["lobby"][0].wave == 1
+    rest = [0] * (30 - len(truth))
+    stats = run_report._lobby_stats([rec], 180.0)
+    assert stats["ops_median_per_wave"] == [t[0] for t in truth] + rest
+    assert stats["draws_median_per_wave"] == [t[1] for t in truth] + rest
+    assert stats["reroll_rate_per_wave"] == [float(t[2] > 0) for t in truth] + rest
+    assert stats["gold_left_median_per_wave"][:len(truth)] == [round(r.gold_out, 1) for r in rec["lobby"]]
