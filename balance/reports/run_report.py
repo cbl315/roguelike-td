@@ -46,10 +46,11 @@ def _run_one(job):
     base = strat.spend_lobby
     done = [NEVER]
     total = [None]
-    lobby: list[tuple] = []       # 每次大厅：(波次, 操作数, 抽卡, 刷新, 进大厅时的金币, 花完剩的金币, 池满替换次数)
+    lobby: list[tuple] = []       # 每次大厅：(波次, 操作数, 抽卡, 刷新, 进大厅时的金币, 花完剩的金币, 池满替换次数, 进大厅时池已满)
 
     def spend(state, pools, econ, wave=1, wave_params=None, reroll_delta=0):
         gold_in = state.gold
+        full_on_entry = state.bond_pool_full      # 进这间大厅时池子已经满了（满着跨过了上一波）
         acts = base(state, pools, econ, wave, wave_params, reroll_delta)
         if total[0] is None:
             total[0] = sum(len(r.bonds) for p in pools.paths for r in p.realms)
@@ -59,7 +60,8 @@ def _run_one(job):
         counts = Counter(a.type for a in wave_actions)
         lobby.append((wave, len(wave_actions), counts[ActionType.DRAW_BOND], counts[ActionType.BOND_REROLL],
                       gold_in, state.gold,
-                      sum(1 for a in wave_actions if a.type == ActionType.DISCARD_BOND and "池满替换" in (a.detail or ""))))
+                      sum(1 for a in wave_actions if a.type == ActionType.DISCARD_BOND and "池满替换" in (a.detail or "")),
+                      full_on_entry))
         return acts
 
     strat.spend_lobby = spend
@@ -105,7 +107,7 @@ def band_status(win_rate: float, band) -> str:
 
 
 def _lobby_stats(records: list[dict], starting_gold: float) -> dict:
-    """大厅逐波统计（真实对局里记的）：每波收入 / 操作数 / 抽卡 / 刷新 / 波末剩金 + 池满替换频率。"""
+    """大厅逐波统计（真实对局里记的）：每波收入 / 操作数 / 抽卡 / 刷新 / 波末剩金 + 池满抉择的两种口径。"""
     has = lambda x, w: len(x["lobby"]) >= w
     col = lambda w, i: [x["lobby"][w - 1][i] for x in records if has(x, w)]
     reroll = lambda w: [x["lobby"][w - 1][3] for x in records if has(x, w)]
@@ -119,6 +121,8 @@ def _lobby_stats(records: list[dict], starting_gold: float) -> dict:
         income.append(run)
     full = [sum(run) for run, x in zip(income, records) if has(x, 30)]
     replaces = [sum(row[6] for row in x["lobby"]) for x in records]
+    full_entries = [sum(1 for row in x["lobby"] if row[7]) for x in records]
+    firsts = [next(row[0] for row in x["lobby"] if row[7]) for x in records if any(row[7] for row in x["lobby"])]
     return {
         "income_median_per_wave": [round(median([run[w - 1] for run, x in zip(income, records) if has(x, w)]), 1)
                                    for w in range(1, 31)],
@@ -127,9 +131,15 @@ def _lobby_stats(records: list[dict], starting_gold: float) -> dict:
         "reroll_rate_per_wave": [round(sum(1 for r in reroll(w) if r > 0) / len(reroll(w)), 3) for w in range(1, 31)],
         "gold_left_median_per_wave": [round(median(col(w, 5)), 1) for w in range(1, 31)],
         "total_income_median": round(median(full), 1) if full else 0.0,
+        # 「有过的局」占比保留 4 位小数：400 局里每局 0.25%，3 位会被二次舍入（197/400 → 0.492）
         "pool_full_replace_per_run": {
             "median": median(replaces), "mean": round(mean(replaces), 2),
-            "runs_with_any": round(sum(1 for r in replaces if r > 0) / len(replaces), 3)},
+            "runs_with_any": round(sum(1 for r in replaces if r > 0) / len(replaces), 4)},
+        # 两个口径的数不一样：池子多半是在大厅里抽着抽着才满的（当场替换），满着跨波的局更少
+        "pool_full_at_lobby_entry": {
+            "mean_waves": round(mean(full_entries), 2),
+            "runs_with_any": round(sum(1 for f in full_entries if f) / len(full_entries), 4),
+            "median_first_wave": median(firsts) if firsts else None},
     }
 
 
@@ -231,8 +241,15 @@ def main() -> dict:
         print(f"  {prof:7s} 通关 {a['win_rate']*100:5.1f}% {band}（目标 {lo*100:.0f}–{hi*100:.0f}%）"
               f"  买完全部内容：p10/中位/p90 = w{d['p10']}/w{d['median']}/w{d['p90']}"
               f"（{d['never']} 局没买完）  中位死波 w{a['median_death_wave']}")
-        bands = "  ".join(f"{v['label']} {v['deaths']*100/a['n_runs']:.0f}%" for v in a["death_bands"].values())
+        # 占比打精确值（400 局里每局 0.25%，两位小数够）；日志里不取整，免得和站点的取整方式对不上
+        share_pct = lambda share: f"{share * 100:.2f}".rstrip("0").rstrip(".")
+        bands = "  ".join(f"{v['label']} {share_pct(v['deaths'] / a['n_runs'])}%" for v in a["death_bands"].values())
         print(f"          死亡分布：{bands}")
+        rep, entry = a["lobby"]["pool_full_replace_per_run"], a["lobby"]["pool_full_at_lobby_entry"]
+        first = entry["median_first_wave"]
+        print(f"          池满抉择：{share_pct(rep['runs_with_any'])}% 的局替换过（每局中位 {rep['median']:g} 次）；"
+              f"{share_pct(entry['runs_with_any'])}% 的局进大厅时池已满"
+              + (f"（首次中位 w{first:g}）" if first is not None else "") + "\n")
     print("  四起点（固定第一个种子）：")
     for path, cells in data["per_start"].items():
         print("   ", f"{path:13s}", "  ".join(f"{prof} {c['win_rate']*100:5.1f}%" for prof, c in cells.items()))

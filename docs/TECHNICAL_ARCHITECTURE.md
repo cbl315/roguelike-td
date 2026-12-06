@@ -221,7 +221,7 @@ res://
 - **DPS/经济曲线工具**：从数据计算理论 DPS 与所需 DPS 曲线（可做成一个独立小脚本/表格），playtest 前先做静态校验。
 
 > **现状（2026-12-06）**
-> - 单元测试没用 GUT：客户端是 `client/tests/test_*.gd` 一次性 headless 脚本（17 套，`tools/run_headless_tests.sh` 一键跑，第一项是整工程启动 20 帧抓解析错误——`game_manager.gd` / `hud.gd` 引用 autoload，`-s` 单测编译不到它们）；Python 端 `cd balance && uv run pytest`（218 用例）。两端各有一份效果键守卫互相对照。
+> - 单元测试没用 GUT：客户端是 `client/tests/test_*.gd` 一次性 headless 脚本（17 套，`tools/run_headless_tests.sh` 一键跑，第一项是整工程启动 20 帧抓解析错误——`game_manager.gd` / `hud.gd` 引用 autoload，`-s` 单测编译不到它们）；Python 端 `cd balance && uv run pytest`（220 用例）。两端各有一份效果键守卫互相对照。
 > - 调试面板已实现（`client/src/ui/debug_panel.gd`；调试键 G=+500 金 / B=跳 Boss 波 / N=秒杀 / Q=大招 / R=重开 / M=静音）。
 > - DPS / 经济曲线工具已实现：`balance/validate.py` 曲线表、`run_report.py` 蒙特卡洛、`diag_paths.py` 分体系诊断、`scan_params.py` 扫参；理论 DPS 之外还有按客户端机制逐拍模拟的 `wave_sim.py`（承压 / 回血 / 大招）。
 > - 数值报告站点：`balance/reports/build_all.py` 生成 JSON 报告并渲染 `site/`（现行规则 / 波次曲线 / 通关模拟 / 大厅购买 / 公式走查 / 数据表），`.github/workflows/pages.yml` 在 push 到 main 时重建并发布到 GitHub Pages（https://cbl315.github.io/roguelike-td/ ）。`tests/test_reports.py` 锁住生成器（数据页清单 = `data/*.yaml`、只有基础报告时也能出页面）。
@@ -475,7 +475,7 @@ class_name SynergyEngine
 
 ### 9.1 测试基建
 
-- **Python**：218 用例（`cd balance && uv run pytest`；曲线锚点 / 经济 / 联动 / 策略 / 波内模拟 / 胜率复现 / 效果键守卫 / 报告与站点生成器）
+- **Python**：220 用例（`cd balance && uv run pytest`；曲线锚点 / 经济 / 联动 / 策略 / 波内模拟 / 胜率复现 / 效果键守卫 / 报告与站点生成器）
 - **Godot headless**：17 套 `-s` 脚本测试，`tools/run_headless_tests.sh` 一键跑（合计 18 项：第 1 项是整工程 headless 启动 20 帧抓解析错误）
   —— `BuildState` 已解耦 `EventBus` autoload（改自有 signal `realm_devoured`，game_manager 桥接），headless 可测
 - **交互回归**：`tools/gmcp/regression.py`（种子→吞噬→Boss→换删道具→大招，10/10）

@@ -37,7 +37,7 @@ uv run python reports/build_all.py    # 一键：导出 JSON + 全部报告 + si
 # 一键：跑全部单测 + 打印 30 波曲线表 + 第 15 波走查
 python validate.py
 
-# 仅跑测试（218 用例）
+# 仅跑测试（220 用例）
 uv run pytest -q
 ```
 
@@ -45,7 +45,7 @@ uv run pytest -q
 
 - **30 波曲线表**（血量 / 总血量 / 时长 / 所需 DPS）—— 对照 GDD §3.3。
 - **第 15 波 build 走查**（逐步展开每个乘区）—— 对照 GDD §8。
-- **通关模拟**（`reports/run_report.py`：标准种子 400 局 × 贪心 / 新手两个画像 + 四起点矩阵；2026-12-06 六：42.5% / 29.0%）—— 与 GDD §14.9 的校准表同口径，对不上说明改了数值没更新文档。
+- **通关模拟**（`reports/run_report.py`：标准种子 400 局 × 贪心 / 新手两个画像 + 四起点矩阵；2026-12-06 六：42.5% / 29.0%）—— 与 GDD §14.9 的校准表同口径（通关率、买完波次、死亡分布、池满频率、四起点），对不上说明改了数值没更新文档。
 - **数值报告站点**（`reports/build_all.py` → `site/`，发布在 https://cbl315.github.io/roguelike-td/ ）：现行规则、波次曲线、通关模拟、大厅购买、公式走查、数据表。
 - **分体系诊断**（`diag_paths.py`）与**参数扫描**（`scan_params.py`）—— 调参时看哪个参数动多少。
 - 测试失败 = GDD 数值与代码不一致，需 review。
@@ -68,7 +68,7 @@ balance/
   export_json.py       yaml → client/data/*.json（改了数据必跑）
   validate.py          一键验证；run_report.py / diag_paths.py / scan_params.py 见上
   reports/             报告 + 站点生成器（build_all.py 一键；build_site.py 渲染 site/，charts.py 出图）
-  tests/               单测（218；含 GDD §8 走查基线、两端效果键对照、站点生成器回归）
+  tests/               单测（220；含 GDD §8 走查基线、两端效果键对照、站点生成器回归）
 ```
 
 ## 修改流程

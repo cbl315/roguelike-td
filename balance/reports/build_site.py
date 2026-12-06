@@ -19,6 +19,7 @@ import html
 import json
 import shutil
 from datetime import datetime
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -156,7 +157,12 @@ def _gold(x: float) -> str:
 
 
 def _pct(x, digits: int = 1) -> str:
-    return "—" if x is None else f"{x * 100:.{digits}f}%"
+    """百分比，按十进制四舍五入。不能直接 f"{x * 100:.0f}"：浮点下 0.575 × 100 = 57.499…，
+    230/400 局会显示成 57% 而不是 58%，和 run_report 日志里的同一个数对不上。"""
+    if x is None:
+        return "—"
+    q = Decimal(str(float(x))) * 100
+    return f"{q.quantize(Decimal(1).scaleb(-digits), rounding=ROUND_HALF_UP):.{digits}f}%"
 
 
 def _tag(status: str) -> str:
@@ -214,6 +220,9 @@ def render_index() -> str:
     if run:
         g, n = run["profiles"]["greedy"], run["profiles"]["novice"]
         bands = lambda a: " / ".join(f"{v['label']} {_pct(v['deaths'] / a['n_runs'], 0)}" for v in a["death_bands"].values())
+        # 池满抉择的两个口径：做过替换的局 / 进大厅时池子就已经满了的局
+        replaced = lambda a: _pct(a["lobby"]["pool_full_replace_per_run"]["runs_with_any"], 0)
+        full = lambda a: _pct(a["lobby"]["pool_full_at_lobby_entry"]["runs_with_any"], 0)
         now_html = f"""
 <div class="card">
   <p>标准种子 {run['n_runs']} 局 × 两个画像：<b>{PROFILE_LABEL['greedy']} {_pct(g['win_rate'])}</b>
@@ -221,8 +230,9 @@ def render_index() -> str:
   <b>{PROFILE_LABEL['novice']} {_pct(n['win_rate'])}</b>（目标带 {_pct(run['targets']['novice'][0], 0)}–{_pct(run['targets']['novice'][1], 0).replace('%', '')}）。</p>
   <p>买完全部内容的中位波次：贪心 w{g['buy_done_wave']['median']}、新手 w{n['buy_done_wave']['median']}。
   死亡分布——贪心：{bands(g)}；新手：{bands(n)}。</p>
-  <p>池满替换（「先修哪个境界 / 哪张让位」的决策）：{_pct(n['lobby']['pool_full_replace_per_run']['runs_with_any'], 0)} 的新手局、
-  {_pct(g['lobby']['pool_full_replace_per_run']['runs_with_any'], 0)} 的贪心局会碰到。</p>
+  <p>池满抉择（「先修哪个境界 / 哪张让位」）：至少替换过一次的局——新手 {replaced(n)}、贪心 {replaced(g)}
+  （新手每局中位 {n['lobby']['pool_full_replace_per_run']['median']:g} 次）；进大厅时池子就已经满了的局——
+  新手 {full(n)}、贪心 {full(g)}。两个数不一样：池子多半是在大厅里抽着抽着才满的。</p>
   <p class="note">与 GDD §14.9 的校准表同一组种子；对不上说明改了数值没更新文档。细节见通关模拟页。</p>
 </div>"""
 
@@ -458,8 +468,12 @@ def render_economy() -> str:
                   for l in (g, n))
         + "</tr>"
         for w in KEY_WAVES)
-    pf = lambda l: (f"中位 {l['pool_full_replace_per_run']['median']:g} 次，"
-                    f"{_pct(l['pool_full_replace_per_run']['runs_with_any'], 0)} 的局至少碰到一次")
+    def pf(l):
+        rep, entry = l["pool_full_replace_per_run"], l["pool_full_at_lobby_entry"]
+        first = entry["median_first_wave"]
+        return (f"每局中位 {rep['median']:g} 次替换，{_pct(rep['runs_with_any'], 0)} 的局至少替换过一次；"
+                f"{_pct(entry['runs_with_any'], 0)} 的局进大厅时池子已满"
+                + (f"（首次中位 w{first:g}）" if first is not None else ""))
     body = f"""
 <p class="subtitle">从 <a href="run.html">通关模拟</a> 的真实对局里逐波记下来的（进每一波前的那间大厅）：收入 = 上一波战斗赚到的金币，
 操作数 = 这间大厅里的抽卡 / 刷新 / 升装备 / 升境次数。没打到那一波的局不计入。</p>
@@ -481,7 +495,9 @@ def render_economy() -> str:
 <h2>池满替换</h2>
 <div class="card">
   <p>升境要集齐整个境界，几个体系一起修时羁绊池会满：再拿卡得先丢一张（「先修哪个境界 / 哪张让位」）。</p>
-  <p>贪心：{pf(g)}。新手：{pf(n)}。会玩的升境快、池子随升境腾空，所以很少碰到。</p>
+  <p>贪心：{pf(g)}。新手：{pf(n)}。</p>
+  <p class="note">两个数为什么不一样：池子多半是在大厅里抽着抽着才满的，当场就替换了；「进大厅时已满」是满着跨过了上一波的局。
+  会玩的升境快、池子随升境腾空，所以很少碰到。</p>
 </div>
 <p class="note">抽卡价格、每波节流与退款规则见 <a href="rules.html">现行规则</a>；这条规则的校准见 GDD §14.8 / §14.9。</p>"""
     return _page("大厅购买", body, "econ")
