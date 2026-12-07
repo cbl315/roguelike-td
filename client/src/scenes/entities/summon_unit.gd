@@ -142,12 +142,12 @@ var _aura_tex: Texture2D = null   # 宠物光环 t1（VFX 批次二）
 
 
 func _draw() -> void:
-	# 宠物光环 t1（脚下微呼吸）
+	# 宠物光环 t1（脚下椭圆，微呼吸）：中性贴图按宠魅体系色染色
 	if _aura_tex:
 		var bs: float = 1.0 + sin(Time.get_ticks_msec() * 0.004) * 0.05
 		draw_set_transform(Vector2.ZERO, 0, Vector2(bs, bs))
 		var asz: Vector2 = _aura_tex.get_size()
-		draw_texture(_aura_tex, -asz / 2 + Vector2(0, 10))
+		draw_texture(_aura_tex, -asz / 2 + Vector2(0, 16), Color(0.8, 0.45, 0.95, 0.55))
 		draw_set_transform(Vector2.ZERO, 0, Vector2.ONE)
 	# 应用 juice 变换（idle呼吸 + 移动挤压 + 攻击反馈）
 	draw_set_transform(_juice.offset, _juice.rotation, _juice.scale)

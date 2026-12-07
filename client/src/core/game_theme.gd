@@ -29,6 +29,123 @@ const RARITY := {
 }
 
 
+# ── 程序化贴图（tools/gen_proc_art.py 的 ui / cardart 生成）──
+# 各构造函数在贴图没生成 / 没导入时退回 StyleBoxFlat：仓库里没有这些 PNG 时游戏照常能跑。
+const UI_DIR := "res://src/assets/ui/"
+const ART_DIR := "res://src/assets/bonds/art/"
+static var _tex_cache: Dictionary = {}
+static var _theme: Theme = null
+
+
+static func _tex(path: String) -> Texture2D:
+	if _tex_cache.has(path):
+		return _tex_cache[path]
+	var tex: Texture2D = load(path) if ResourceLoader.exists(path) else null
+	_tex_cache[path] = tex
+	return tex
+
+
+## ui/ 目录下的贴图；缺失返回 null。
+static func ui_texture(file: String) -> Texture2D:
+	return _tex(UI_DIR + file)
+
+
+## 贴图九宫格。贴图四周的 margin 圈（阴影 / 外发光 / 托角）用 expand_margin 画到控件矩形之外，
+## 可见面板正好落在控件矩形上——内容边距、布局都和原来的 StyleBoxFlat 一致。
+## content = (左, 上, 右, 下)；留 -1 表示沿用贴图边距。
+static func make_texture_style(file: String, margin: int, border_w: float, content := Vector4(-1, -1, -1, -1),
+		tint := Color.WHITE) -> StyleBoxTexture:
+	var sb := StyleBoxTexture.new()
+	sb.texture = ui_texture(file)
+	sb.set_texture_margin_all(margin + border_w + 2)
+	sb.set_expand_margin_all(margin)
+	sb.modulate_color = tint
+	if content.x >= 0.0:
+		sb.content_margin_left = content.x
+		sb.content_margin_top = content.y
+		sb.content_margin_right = content.z
+		sb.content_margin_bottom = content.w
+	return sb
+
+
+## 面板：渐变底 + 金边 + 外侧托角（HUD 底板 / 角色面板 / 大厅面板）
+static func panel_style() -> StyleBox:
+	if ui_texture("panel.png"):
+		return make_texture_style("panel.png", 30, 2, Vector4(12, 8, 12, 8))
+	return make_panel_style()
+
+
+## 卡片边框：稀有度色；高亮 2 = 当前境界（金）、1 = 同体系（青）
+static func card_frame_style(rarity: String, highlight: int) -> StyleBox:
+	var file: String = "card_frame_%s.png" % (rarity if highlight <= 0 else ("gold" if highlight == 2 else "cyan"))
+	if ui_texture(file):
+		return make_texture_style(file, 34, 3)
+	var s := rarity_glow(rarity)
+	if highlight == 2:
+		s.border_color = Color(1.0, 0.85, 0.2)
+		s.set_border_width_all(4)
+		s.shadow_color = Color(1.0, 0.85, 0.2, 0.5)
+		s.shadow_size = 10
+	elif highlight == 1:
+		s.border_color = Color(0.3, 0.8, 1.0)
+		s.set_border_width_all(3)
+	return s
+
+
+# 羁绊卡面：id 前缀 → 该体系的卡面（bonds/art/，由现有 22 张 AI 卡面裁出来）。
+# 羁绊 170 个、卡面 22 张 → 同体系内按 id 哈希错开，同屏不重复由调用方传 exclude 保证。
+const CARD_ART := {
+	"seed_zhutian": ["zhutian_sage_fruit", "zhutian_mortal", "zhutian_heaven_emperor", "blackmyth_qitian"],
+	"zt_": ["zhutian_sage_fruit", "zhutian_mortal", "zhutian_heaven_emperor", "blackmyth_qitian"],
+	"seed_xingchenbian": ["xingyun_eye", "xingyun_meteor_hit", "cangyan_thunder_talon", "cangyan_cangyan", "fengyun_storm_combo"],
+	"xc_": ["xingyun_eye", "xingyun_meteor_hit", "cangyan_thunder_talon", "cangyan_cangyan", "fengyun_storm_combo"],
+	"seed_chongmei": ["shouhun_pack_alpha", "shouhun_primal_roar", "shouhun_pack_hunt"],
+	"cm_": ["shouhun_pack_alpha", "shouhun_primal_roar", "shouhun_pack_hunt"],
+	"seed_doupo": ["blackmyth_great_sage", "cangyan_flame_heart", "blackmyth_destiny"],
+	"dp_": ["blackmyth_great_sage", "cangyan_flame_heart", "blackmyth_destiny"],
+	"rw_p": ["tiebi_bulwark", "tiebi_thorns", "tiebi_unbreakable", "fengyun_wind_legs"],
+	"rw_m": ["cangyan_cangyan", "fengyun_storm_combo", "xingyun_eye"],
+	"rw_s": ["shouhun_pack_hunt", "shouhun_pack_alpha"],
+}
+const CARD_ART_FALLBACK := ["taojin_hoarder", "taojin_midas", "taojin_golden_age"]   # 装备 / 里程碑词条等
+
+
+## 选哪张卡面（纯逻辑，不碰贴图，可单测）：体系内从 id 哈希位置起逐个往后探，跳过 exclude 里已用过的。
+## 逐个探，不能用固定步长——步长与张数不互质时会一直落在同一张上。
+static func pick_card_art_stem(id: String, exclude: Array = []) -> String:
+	var stems: Array = CARD_ART_FALLBACK
+	for prefix in CARD_ART:
+		if id.begins_with(prefix):
+			stems = CARD_ART[prefix]
+			break
+	var h: int = absi(id.hash())
+	var n: int = stems.size()
+	for k in n:
+		var stem: String = stems[(h + k) % n]
+		if not exclude.has(stem):
+			return stem
+	return stems[h % n]   # 该体系的卡面全用过了（同屏卡多于卡面数）：宁可重复也不留空
+
+
+## 取一张卡面：返回 [Texture2D 或 null, 用掉的 stem]。exclude 里的 stem 本轮已用过，跳过。
+## 同一张图再按 id 选一档裁切（整图 / 放大 1.3 / 1.6，中心偏移不同）——同图的不同羁绊看起来不一样。
+static func card_art(id: String, exclude: Array = []) -> Array:
+	var stem: String = pick_card_art_stem(id, exclude)
+	var tex: Texture2D = _tex(ART_DIR + stem + ".jpg")
+	if tex == null:
+		return [null, ""]
+	var h: int = absi(id.hash())
+	var zoom: float = [1.0, 1.3, 1.6][(h / 3) % 3]
+	if zoom <= 1.0:
+		return [tex, stem]
+	var at := AtlasTexture.new()
+	at.atlas = tex
+	var w: float = tex.get_width() / zoom
+	var hh: float = tex.get_height() / zoom
+	at.region = Rect2((tex.get_width() - w) * (((h / 11) % 100) / 100.0), (tex.get_height() - hh) * (((h / 13) % 100) / 100.0), w, hh)
+	return [at, stem]
+
+
 static func make_panel_style(bg := BG_PANEL, border := ACCENT, border_w := 2, radius := 12) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
 	s.bg_color = Color(bg.r, bg.g, bg.b, 0.92)
@@ -45,6 +162,14 @@ static func make_panel_style(bg := BG_PANEL, border := ACCENT, border_w := 2, ra
 
 
 static func make_button_style(bg := BG_PANEL, border := ACCENT) -> Dictionary:
+	if ui_texture("button_normal.png"):
+		var c := Vector4(16, 6, 16, 6)
+		return {
+			"normal": make_texture_style("button_normal.png", 14, 1.5, c),
+			"hover": make_texture_style("button_hover.png", 14, 2, c),
+			"pressed": make_texture_style("button_pressed.png", 14, 1.5, c),
+			"disabled": make_texture_style("button_disabled.png", 14, 1.5, c),
+		}
 	var normal := StyleBoxFlat.new()
 	normal.bg_color = bg
 	normal.border_color = Color(border.r, border.g, border.b, 0.5)
@@ -72,6 +197,9 @@ static func make_button_style(bg := BG_PANEL, border := ACCENT) -> Dictionary:
 
 
 static func make_progress_style(fill := ACCENT, bg := BG_DARK) -> Dictionary:
+	if ui_texture("bar_bg.png"):
+		# 填充贴图是中性亮度渐变，乘上 fill 色（各血条再按 modulate 二次染色，与原色块写法一致）
+		return {"background": make_texture_style("bar_bg.png", 5, 1), "fill": make_texture_style("bar_fill.png", 5, 0, Vector4(-1, -1, -1, -1), fill)}
 	var bg_style := StyleBoxFlat.new()
 	bg_style.bg_color = bg
 	bg_style.set_corner_radius_all(4)
@@ -85,13 +213,15 @@ static func make_progress_style(fill := ACCENT, bg := BG_DARK) -> Dictionary:
 	return {"background": bg_style, "fill": fill_style}
 
 
-## 应用到 Theme 资源
+## 整套主题（HUD / 大厅共用同一个实例）
 static func build_theme() -> Theme:
+	if _theme != null:
+		return _theme
 	var t := Theme.new()
 
 	# Panel
-	t.set_stylebox("panel", "PanelContainer", make_panel_style())
-	t.set_stylebox("panel", "Panel", make_panel_style())
+	t.set_stylebox("panel", "PanelContainer", panel_style())
+	t.set_stylebox("panel", "Panel", panel_style())
 
 	# Button
 	var btn := make_button_style()
@@ -120,9 +250,10 @@ static func build_theme() -> Theme:
 	t.set_color("font_color", "LineEdit", TEXT_MAIN)
 
 	# TabContainer
-	t.set_stylebox("panel", "TabContainer", make_panel_style())
+	t.set_stylebox("panel", "TabContainer", panel_style())
 	t.set_color("font_color", "TabContainer", TEXT_MAIN)
 
+	_theme = t
 	return t
 
 

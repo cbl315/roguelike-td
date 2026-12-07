@@ -5,6 +5,7 @@ extends Node
 
 # ── 缓存：避免重复加载同一张图 ──
 var _cache: Dictionary = {}   # "path@size" → ImageTexture
+var _flash_cache: Dictionary = {}   # 贴图 instance_id → 白色剪影（get_flash_tex）
 
 # ── 预加载贴图引用 ──
 var hero_tex: Texture2D = null
@@ -25,9 +26,7 @@ var aura_hero_texs: Array[Texture2D] = []
 var aura_pet_texs: Array[Texture2D] = []
 var realm_badge_texs: Array[Texture2D] = []
 var devour_ring_tex: Texture2D = null
-var enemy_hit_texs: Dictionary = {}
-var enemy_death_texs: Dictionary = {}
-var bg_texs: Dictionary = {}
+var hit_fx_texs: Dictionary = {}        # "normal" / "crit" → 命中火花（加法混合）
 var effect_icon_texs: Dictionary = {}   # effect key → 词条图标
 var debuff_icon_texs: Dictionary = {}   # debuff id → 图标
 var particle_texs: Array[Texture2D] = []
@@ -125,34 +124,27 @@ func _ready() -> void:
 		realm_badge_texs.append(_load_scaled("res://src/assets/auras/badge_realm_t%d.png" % (i + 1), 44))
 	devour_ring_tex = _load_scaled("res://src/assets/auras/ring_devour_progress.png", 90)
 
-	# ── 敌人受击/死亡帧（5 种敌人）──
-	var kinds5 := ["grunt", "runner", "shaman", "frost_wraith", "brute"]
-	for k in kinds5:
-		enemy_hit_texs[k] = _load_scaled("res://src/assets/enemy_states/enemy_%s_hit.png" % k, 56)
-		enemy_death_texs[k] = _load_scaled("res://src/assets/enemy_states/enemy_%s_death.png" % k, 56)
+	# ── 命中火花（弹道落点闪一下）──
+	# 受击反馈不再换「受击帧 / 死亡帧」：AI 出的状态帧和本体不是一个角色（喽啰的本体是灰皮哥布林、
+	# 受击帧却是金甲兽人），受击一律走闪白 + 压扁 + 击退（enemy.gd / juice.gd）。
+	hit_fx_texs["normal"] = _load_scaled("res://src/assets/effects/fx_hit_normal_t2.png", 64)
+	hit_fx_texs["crit"] = _load_scaled("res://src/assets/effects/fx_hit_crit_t2.png", 96)
 
-	# ── 战斗背景（3 张：普通/Boss/高境）──
-	bg_texs = {
-		"arena": _load_scaled("res://src/assets/bg/bg_battle_arena.png", 1024),
-		"dungeon": _load_scaled("res://src/assets/bg/bg_dungeon.png", 1024),
-		"heaven": _load_scaled("res://src/assets/bg/bg_heaven_realm.png", 1024),
-	}
-
-	# ── 词条效果图标（15 张：effect key → 图标，卡面/角色面板用）──
+	# ── 词条效果图标（effect key → 图标，卡面/角色面板用；tools/gen_proc_art.py icons 生成）──
 	var eff_icons := {
-		"atk_pct_delta": "skill_attack_speed", "crit_rate_delta": "skill_crit_rate",
+		"atk_pct_delta": "skill_atk", "crit_rate_delta": "skill_crit_rate",
 		"crit_dmg_delta": "skill_crit_dmg", "attack_speed_delta": "skill_attack_speed",
 		"magic_dmg_pct_delta": "skill_magic_dmg", "physical_dmg_pct_delta": "skill_phys_dmg",
 		"final_dmg_mult": "skill_final_dmg", "armor_pen_delta": "skill_armor_pen",
 		"true_dmg_pct_delta": "skill_true_dmg", "lifesteal_pct": "skill_lifesteal",
-		"damage_reduction_delta": "skill_dmg_reduce", "hp_pct_delta": "skill_dmg_reduce",
-		"pet_atk_pct_delta": "skill_multishot", "projectile_delta": "skill_multishot",
+		"damage_reduction_delta": "skill_dmg_reduce", "hp_pct_delta": "skill_hp",
+		"pet_atk_pct_delta": "skill_pet_atk", "projectile_delta": "skill_multishot",
 		"all_stats_pct_delta": "skill_final_dmg",
 	}
 	for k in eff_icons.keys():
 		effect_icon_texs[k] = _load_scaled("res://src/assets/skills/%s.png" % eff_icons[k], 24)
 
-	# ── Boss debuff 图标（17 张：debuff id → 图标，预告条/横幅用）──
+	# ── Boss debuff 图标（debuff id → 图标，预告条/横幅用；同上）──
 	for db in ["armor_break", "blind_eye", "bond_suppress", "counter_force", "crit_shatter",
 			"gold_phage", "haste_order", "healing_seal", "immortal_body", "immovable",
 			"magic_resist", "mirror_armor", "phys_resist", "regen_core", "sealed_hand",
@@ -209,11 +201,29 @@ func get_realm_badge(tier: int) -> Texture2D:
 func get_devour_ring() -> Texture2D:
 	return devour_ring_tex
 
-func get_enemy_hit_tex(kind_key: String) -> Texture2D:
-	return enemy_hit_texs.get(kind_key)
+## 受击闪白用的「白色剪影」：RGB 全白、alpha 同原图——只叠在角色不透明的像素上。
+## 以前是往贴图矩形上盖一块半透明白，带透明通道的立绘一受击就闪成方块。
+## 按贴图实例缓存（结果是一张新贴图，不动原图）。
+func get_flash_tex(tex: Texture2D) -> Texture2D:
+	if tex == null:
+		return null
+	var key: int = tex.get_instance_id()
+	if _flash_cache.has(key):
+		return _flash_cache[key]
+	var img: Image = tex.get_image()
+	if img == null:
+		return null
+	img.convert(Image.FORMAT_RGBA8)
+	var data: PackedByteArray = img.get_data()
+	for i in range(0, data.size(), 4):
+		data[i] = 255
+		data[i + 1] = 255
+		data[i + 2] = 255
+	var white := Image.create_from_data(img.get_width(), img.get_height(), false, Image.FORMAT_RGBA8, data)
+	var sil := ImageTexture.create_from_image(white)
+	_flash_cache[key] = sil
+	return sil
 
-func get_enemy_death_tex(kind_key: String) -> Texture2D:
-	return enemy_death_texs.get(kind_key)
 
 func get_effect_icon(effect_key: String) -> Texture2D:
 	return effect_icon_texs.get(effect_key)
@@ -248,13 +258,17 @@ func get_particle_tex(rng: RandomNumberGenerator) -> Texture2D:
 		return null
 	return particle_texs[rng.randi() % particle_texs.size()]
 
-func get_bg(key: String) -> Texture2D:
-	return bg_texs.get(key)
-
 func get_projectile_t2_tex(rng: RandomNumberGenerator) -> Texture2D:
 	if projectile_t2_texs.is_empty():
 		return null
 	return projectile_t2_texs[rng.randi() % projectile_t2_texs.size()]
+
+
+## 程序化特效贴图加法混合用的材质（光压在战场上不发灰）。调用方各自 new，不要共享后改参数。
+static func add_blend_material() -> CanvasItemMaterial:
+	var mat := CanvasItemMaterial.new()
+	mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	return mat
 
 
 ## 加载并缩放贴图（缓存按 path+size 组合）。

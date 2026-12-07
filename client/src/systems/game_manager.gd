@@ -613,14 +613,22 @@ func _try_release_ult() -> void:
 			break
 	var ult_fx: Texture2D = SpriteAtlas.get_ult_fx_tex(main_pid)
 	if ult_fx:
+		# 程序化法阵贴图（透明底）：加法混合当「光」压在战场上，弹出 + 旋转 + 淡出
 		var fx := TextureRect.new()
 		fx.texture = ult_fx
 		fx.position = _hero.global_position - ult_fx.get_size() * 0.5
+		fx.pivot_offset = ult_fx.get_size() * 0.5
+		fx.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		fx.z_index = 60
+		fx.material = SpriteAtlas.add_blend_material()
 		add_child(fx)
+		fx.scale = Vector2(0.5, 0.5)
 		var tw := get_tree().create_tween()
-		tw.tween_property(fx, "modulate:a", 0.0, 0.6)
-		tw.tween_callback(fx.queue_free)
+		tw.set_parallel(true)
+		tw.tween_property(fx, "scale", Vector2(1.6, 1.6), 0.6).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+		tw.tween_property(fx, "rotation", TAU * 0.35, 0.6)
+		tw.tween_property(fx, "modulate:a", 0.0, 0.6).set_ease(Tween.EASE_IN)
+		tw.chain().tween_callback(fx.queue_free)
 	# 结算：普通怪 clamp(expected×8, max_hp×12%, max_hp×45%)——
 	# 前期 hit×8 主导（全额爽）；后期吃保底 12% 血。保底 2026-12-06 由 18% 下调：18% 是道悬崖
 	# （贪心通关率 61% → 38%，通关率对大招的依赖 46% → 13%），见 GDD §14.6。
@@ -706,8 +714,9 @@ func _live_enemies() -> Array:
 func _on_projectile_hit(target: Node, damage: float, is_crit: bool) -> void:
 	SoundManager.play("hit", -9.0)
 	_stats_damage += damage
-	# 伤害数字（普通白 / 暴击金大字）
+	# 伤害数字（普通白 / 暴击金大字）+ 命中火花
 	if is_instance_valid(target):
+		_spawn_hit_fx((target as Node2D).global_position, is_crit)
 		FloatingText.spawn(self, (target as Node2D).global_position, NumFmt.short(damage), is_crit)
 	if _hero == null or not is_instance_valid(_hero):
 		return
@@ -823,6 +832,27 @@ func _spawn_kill_shatter(pos: Vector2, tex: Texture2D, enemy_scale: float) -> vo
 		).set_ease(Tween.EASE_OUT)
 		tw2.tween_property(frag_node, "modulate:a", 0.0, 0.5).set_ease(Tween.EASE_IN)
 		tw2.chain().tween_callback(frag_node.queue_free)
+
+
+## 命中火花：弹道落点闪一下（普通小、暴击大）；加法混合，0.2s 放大淡出。
+## 程序化星芒贴图（tools/gen_proc_art.py vfx）。
+func _spawn_hit_fx(pos: Vector2, crit: bool) -> void:
+	var tex: Texture2D = SpriteAtlas.hit_fx_texs.get("crit" if crit else "normal")
+	if tex == null:
+		return
+	var fx := Sprite2D.new()
+	fx.texture = tex
+	fx.global_position = pos
+	fx.rotation = _rng.randf() * TAU
+	fx.z_index = 45
+	fx.material = SpriteAtlas.add_blend_material()
+	add_child(fx)
+	fx.scale = Vector2(0.6, 0.6)
+	var tw := get_tree().create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(fx, "scale", Vector2(1.1, 1.1), 0.2).set_ease(Tween.EASE_OUT)
+	tw.tween_property(fx, "modulate:a", 0.0, 0.2).set_ease(Tween.EASE_IN)
+	tw.chain().tween_callback(fx.queue_free)
 
 
 ## 击杀粒子（VFX 批次三）：4-6 个随机粒子贴图散开淡出（0.5s）

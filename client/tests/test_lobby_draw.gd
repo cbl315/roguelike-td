@@ -414,6 +414,26 @@ func _run() -> void:
 		"退款或词条叠加不对（退款 %s，含词条 %.1f）" % [refund_ok, b3.bond_draw_cost()])
 	lb.close()
 
+	# ── 测试 17：卡面同屏不重图 ──
+	# 回归（2026-12-07 MCP 实拍）：选取时的探测步长写成了 5，星辰变这组正好 5 张图，取模后一直落在同一张上——
+	# 前两张用掉两张之后，第三张星辰变卡片的卡面是空的。
+	print("\n[测试17] 卡面：同屏不重图")
+	var art_ok := true
+	var art_detail := ""
+	for prefix in GameTheme.CARD_ART:
+		var stems: Array = GameTheme.CARD_ART[prefix]
+		var used: Array = []
+		for i in 5:   # 连出 5 张：卡面最多的体系（星辰变）正好 5 张，第 5 张是出过 bug 的那张
+			var pick: String = GameTheme.pick_card_art_stem(prefix + "_abcde"[i], used)
+			# 卡面用完之后允许重复（宁可重复也不留空），但之前的每一张都得是新的
+			var must_be_new: bool = i < stems.size()
+			if pick == "" or not stems.has(pick) or (must_be_new and used.has(pick)):
+				art_ok = false
+				art_detail = "%s 第 %d 张挑到『%s』（已用 %s）" % [prefix, used.size(), pick, used]
+			used.append(pick)
+	_check(art_ok, "每个体系连出 5 张卡：卡面用完之前每张都不重复，且属于本体系",
+		"有卡片提前重复或挑错了体系（%s）" % art_detail)
+
 	lb.queue_free()
 	print("\n========================================")
 	print("  结果: %d passed, %d failed" % [_passed[0], _failed[0]])

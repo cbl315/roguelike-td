@@ -665,11 +665,21 @@ func open_character_panel(build: BuildState, pools: RoguePools) -> void:
 		add_child(_char_panel)
 	_render_char_panel(build, pools)
 	_char_panel.visible = true
+	set_status_labels_visible(false)
 
 
 func close_character_panel() -> void:
 	if _char_panel != null and is_instance_valid(_char_panel):
 		_char_panel.visible = false
+	set_status_labels_visible(true)
+
+
+## 左上角战况标签。大厅 / 角色面板压在它们上面，字叠字——面板开着时藏掉（Lobby 也会调）。
+func set_status_labels_visible(on: bool) -> void:
+	for n in ["WaveLabel", "TimerLabel", "EnemyLabel", "GoldLabel"]:
+		var l: CanvasItem = get_node_or_null(n)
+		if l != null:
+			l.visible = on
 
 
 func is_char_panel_open() -> bool:
@@ -682,12 +692,7 @@ func _build_char_panel() -> Control:
 	panel.offset_left = 100; panel.offset_right = 1820
 	panel.offset_top = 60; panel.offset_bottom = 1020
 	panel.z_index = 90
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.1, 0.1, 0.15, 0.95)
-	style.border_width_left = 2; style.border_width_right = 2
-	style.border_width_top = 2; style.border_width_bottom = 2
-	style.border_color = Color(0.5, 0.55, 0.7)
-	panel.add_theme_stylebox_override("panel", style)
+	panel.add_theme_stylebox_override("panel", GameTheme.panel_style())
 	var scroll := ScrollContainer.new()
 	scroll.position = Vector2(20, 20)
 	scroll.size = Vector2(1700 - 40, 960 - 40)   # 固定大小（panel 区域 100-1820 × 60-1020）

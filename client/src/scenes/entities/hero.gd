@@ -113,6 +113,8 @@ func refresh_stats() -> void:
 			_aura_tex = atlas.get_aura_hero(tier)
 			if _aura_tex == null:
 				_aura_tex = atlas.get_aura_circle(main_pid)
+			_main_pid = main_pid   # 光环按体系色染色（_draw）
+			queue_redraw()
 	# 三伤害类型：主体系决定弹道类型（星辰变/斗破=法术，遮天/宠魅=物理）
 	if _stats != null and build != null:
 		for pid in build.path_realm.keys():
@@ -278,12 +280,13 @@ func _update_priority_label() -> void:
 
 func _draw() -> void:
 	var hp_ratio := clampf(current_hp / max_hp, 1e-05, 1.0)
-	# 主体系光环（脚下，呼吸微缩放；VFX 批次二）
+	# 主体系光环（脚下椭圆，呼吸微缩放）：贴图是中性色，这里按体系色染色
 	if _aura_tex:
 		var bs: float = 1.0 + sin(Time.get_ticks_msec() * 0.003) * 0.04
 		draw_set_transform(Vector2.ZERO, 0, Vector2(bs, bs))
 		var as_: Vector2 = _aura_tex.get_size()
-		draw_texture(_aura_tex, -as_ / 2 + Vector2(0, 18), Color(1, 1, 1, 0.35))   # 光环限透明度 35%（防过亮）
+		var tint: Color = BondPoolBar.GROUP_COLORS.get(_main_pid, Color(0.82, 0.86, 1.0))
+		draw_texture(_aura_tex, -as_ / 2 + Vector2(0, 26), Color(tint.r, tint.g, tint.b, 0.62))
 		draw_set_transform(Vector2.ZERO, 0, Vector2.ONE)
 	# 攻击范围圈（半透明，不参与 juice 变换）
 	draw_circle(Vector2.ZERO, attack_range, Color(0.3, 0.4, 0.6, 0.02))   # 极淡填充（0.06→0.02 消除'白色一坨'感）
@@ -301,11 +304,8 @@ func _draw() -> void:
 		if _juice.get_flash() > 0.0:
 			draw_rect(Rect2(-ats / 2, ats), Color(1, 1, 1, _juice.get_flash() * 0.7), true)
 	elif _sprite_tex and _skel != null:
-		_skel.draw_split(_sprite_tex, self)
-		if _juice.get_flash() > 0.0:
-			var tsf: Vector2 = _sprite_tex.get_size()
-			draw_set_transform(Vector2.ZERO, 0, Vector2.ONE)
-			draw_rect(Rect2(-tsf / 2, tsf), Color(1, 1, 1, _juice.get_flash() * 0.7), true)
+		# 拆分渲染 + 受击闪白（白色剪影，只盖立绘的不透明像素）
+		_skel.draw_split(_sprite_tex, self, _juice.get_flash())
 	else:
 		# 外发光
 		draw_circle(Vector2.ZERO, radius + 8, Color(0.4, 0.6, 1.0, 0.25))
@@ -327,6 +327,7 @@ func set_sprite(tex: Texture2D) -> void:
 
 
 var _sprite_tex: Texture2D = null
-var _aura_tex: Texture2D = null   # 主体系光环（VFX 批次二：体系色圈+英雄t1-3）
+var _aura_tex: Texture2D = null   # 主体系光环（中性贴图，脚下椭圆；按 _main_pid 染体系色）
+var _main_pid: String = ""        # 主体系 id（zhutian / xingchenbian / chongmei / doupo；未修炼为空）
 var _skel = preload("res://src/core/skeletal_juice.gd").new()   # 骨骼动画（VFX 批次五）
 var _anim = preload("res://src/core/frame_animator.gd").new()   # 帧动画（VFX 批次七）

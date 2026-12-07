@@ -77,7 +77,6 @@ var armor: float = 20.0
 var _hero: Node2D = null
 var _dead: bool = false
 var _contact_cd: float = 0.0   # 接触冷却剩余
-var _flash_timer: float = 0.0   # #3: 受击闪白剩余（fallback 色块用）
 var _burst_timer: float = -1.0  # #3: 死亡爆裂动画（>=0 时播放，0.2s 后 queue_free）
 var _juice := Juice.new()
 var _skel = preload("res://src/core/skeletal_juice.gd").new()   # 多部件骨骼动画（VFX 批次五）
@@ -100,16 +99,14 @@ func set_current_hp(value: float) -> void:
 	# Boss 阶段转换：血 <50% → 狂暴（受击/回血必经此路径，判定稳定）
 	if is_boss and not _boss_phase2 and current_hp < max_hp * 0.5:
 		_enter_boss_phase2()
-	# #3: 受击闪白（非致命伤害）
+	# #3: 受击闪白（非致命伤害）——闪白叠在立绘的不透明像素上（SkeletalJuice._draw_flash），
+	# 不再换「受击帧 / 死亡帧」：AI 出的状态帧和本体不是一个角色，换上去像贴了张别人的图。
 	if current_hp > 0.0:
-		_flash_timer = 0.08
-		_apply_hit_frame()
-		_skel.play_hit()   # 骨骼受击反馈（兼容路径也触发）
+		_skel.play_hit()   # 骨骼受击反馈（闪白 + 压扁回弹）
 		_juice.play_flash()
 	queue_redraw()
 	if current_hp <= 0.0 and not _dead:
 		_dead = true
-		_apply_death_frame()
 		died.emit(self)
 		# #3: 不立即 queue_free，播放死亡动画
 		_burst_timer = 0.0
@@ -152,11 +149,6 @@ func _process(delta: float) -> void:
 		if _regen_timer >= 5.0:
 			_regen_timer = 0.0
 			current_hp = minf(max_hp, current_hp + max_hp * regen_pct_per_5s)
-	# #3: 受击闪白计时（到期恢复本体帧）
-	if _flash_timer > 0.0:
-		_flash_timer -= delta
-		if _flash_timer <= 0.0 and _base_tex != null:
-			_sprite_tex = _base_tex
 	# 治疗脉冲视觉计时
 	if _heal_pulse >= 0.0:
 		_heal_pulse += delta
@@ -374,44 +366,12 @@ var _fire_rng := RandomNumberGenerator.new()
 
 
 var _sprite_tex: Texture2D = null
-var _kind_tex_key: String = ""   # 本体贴图 key（grunt/runner/shaman/frost_wraith/brute）——状态帧检索
-var _base_tex: Texture2D = null  # 本体帧（受击后恢复用）
 
 
 ## 加载精灵贴图
 func set_sprite(tex: Texture2D) -> void:
 	_sprite_tex = tex
 	queue_redraw()
-
-
-## 状态帧支持（VFX 批次二）：spawner 装本体贴图后调用
-func set_kind_key(key: String) -> void:
-	_kind_tex_key = key
-	_base_tex = _sprite_tex
-
-
-## 受击帧：闪白期间换 hit 帧（set_current_hp 调用）
-func _apply_hit_frame() -> void:
-	if _kind_tex_key.is_empty():
-		return
-	var atlas := get_node_or_null("/root/SpriteAtlas")
-	if atlas == null or _base_tex == null:
-		return
-	var ht: Texture2D = atlas.get_enemy_hit_tex(_kind_tex_key)
-	if ht:
-		_sprite_tex = ht
-
-
-## 死亡帧：爆裂动画期换 death 帧
-func _apply_death_frame() -> void:
-	if _kind_tex_key.is_empty():
-		return
-	var atlas := get_node_or_null("/root/SpriteAtlas")
-	if atlas == null:
-		return
-	var dt: Texture2D = atlas.get_enemy_death_tex(_kind_tex_key)
-	if dt:
-		_sprite_tex = dt
 
 
 func _draw() -> void:
@@ -430,13 +390,9 @@ func _draw() -> void:
 		return
 	var hp_ratio := clampf(current_hp / max_hp, 0.0, 1.0)
 	# 本体：应用 juice 变换（idle呼吸 + 移动挤压 + 攻击/受击反馈）
-	# 骨骼拆分渲染
+	# 骨骼拆分渲染 + 受击闪白（白色剪影，只盖立绘的不透明像素）
 	if _sprite_tex and _skel != null:
-		_skel.draw_split(_sprite_tex, self)
-		# 命中闪白：贴图上叠加白色半透明
-		if _juice.get_flash() > 0.0:
-			var tsf: Vector2 = _sprite_tex.get_size() if _sprite_tex else Vector2(40, 40)
-			draw_rect(Rect2(-tsf / 2, tsf), Color(1, 1, 1, _juice.get_flash() * 0.7), true)
+		_skel.draw_split(_sprite_tex, self, _juice.get_flash())
 	else:
 		var col := Color(1.0, 0.25 + 0.4 * (1.0 - hp_ratio), 0.3 + 0.3 * (1.0 - hp_ratio))
 		if is_boss:
@@ -462,6 +418,11 @@ func _draw() -> void:
 		bar_col = Color(0.3, 0.85, 0.9)          # 分裂青
 	elif kind == Kind.HEALER:
 		bar_col = Color(0.4, 0.95, 0.5)          # 奶妈绿
+	# 血条：暗框 + 槽 + 血 + 顶部高光（精英略粗）
 	var bar_w := radius * 1.6
-	draw_rect(Rect2(-bar_w / 2, -radius - 12, bar_w, 4), Color(0.2, 0.2, 0.25), true)
-	draw_rect(Rect2(-bar_w / 2, -radius - 12, bar_w * hp_ratio, 4), bar_col, true)
+	var bar_h := 6.0 if is_elite else 5.0
+	var bar := Rect2(-bar_w / 2, -radius - 13, bar_w, bar_h)
+	draw_rect(bar.grow(1.0), Color(0.03, 0.04, 0.07, 0.92), true)
+	draw_rect(bar, Color(0.13, 0.14, 0.20, 0.92), true)
+	draw_rect(Rect2(bar.position, Vector2(bar_w * hp_ratio, bar_h)), bar_col, true)
+	draw_rect(Rect2(bar.position, Vector2(bar_w * hp_ratio, 2.0)), Color(1, 1, 1, 0.3), true)

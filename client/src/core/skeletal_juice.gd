@@ -261,8 +261,8 @@ func split_texture(tex: Texture2D) -> void:
 	(_parts["legs"] as AtlasTexture).region = Rect2(0, int(th * 0.66), tw, int(th * 0.34))
 
 
-## 拆分绘制（在 _draw() 里调用，替代单次 draw_texture）
-func draw_split(tex: Texture2D, canvas: CanvasItem) -> void:
+## 拆分绘制（在 _draw() 里调用，替代单次 draw_texture）。flash > 0 时叠受击闪白（见 _draw_flash）。
+func draw_split(tex: Texture2D, canvas: CanvasItem, flash: float = 0.0) -> void:
 	if tex == null:
 		return
 	if _parts.is_empty():
@@ -308,8 +308,32 @@ func draw_split(tex: Texture2D, canvas: CanvasItem) -> void:
 		)
 		canvas.draw_texture(head_t, -hs / 2)
 
+	if flash > 0.0:
+		_draw_flash(tex, canvas, flash)
+
 	# 重置
 	canvas.draw_set_transform(Vector2.ZERO, 0, Vector2.ONE)
+
+
+var _sil: Dictionary = {}   # 贴图 instance_id → 白色剪影（SpriteAtlas.get_flash_tex 生成；值可为 null）
+
+
+## 受击闪白：在立绘上叠一层「白色剪影」——只有不透明的像素变白。
+## 原先是往贴图矩形上盖一块半透明白，带透明通道的立绘一受击就闪成方块。
+## 没有 SpriteAtlas（--script 单测）时退回老行为（盖白块），保证画得出东西。
+func _draw_flash(tex: Texture2D, canvas: CanvasItem, flash: float) -> void:
+	var key: int = tex.get_instance_id()
+	if not _sil.has(key):
+		var atlas: Node = canvas.get_node_or_null("/root/SpriteAtlas")
+		_sil[key] = atlas.get_flash_tex(tex) if atlas != null else null
+	var sil: Texture2D = _sil[key]
+	if sil != null:
+		canvas.draw_set_transform(Vector2.ZERO, 0, Vector2.ONE)
+		canvas.draw_texture(sil, -sil.get_size() / 2, Color(1, 1, 1, flash * 0.85))
+	else:
+		var tsf: Vector2 = tex.get_size()
+		canvas.draw_rect(Rect2(-tsf / 2, tsf), Color(1, 1, 1, flash * 0.7), true)
+
 
 ## 验证用：返回各部件当前的中心坐标（相对于实体原点）
 func debug_part_positions(tex: Texture2D) -> Dictionary:

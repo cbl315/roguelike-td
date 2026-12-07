@@ -58,6 +58,21 @@ func setup(p_build: BuildState, p_pools: RoguePools) -> void:
 	set_build_ref(p_build, p_pools)
 
 
+func _ready() -> void:
+	# 方案 A 暗色主题此前只挂在 HUD 上；大厅这棵树一直走的是 Godot 默认样式
+	theme = GameTheme.build_theme()
+	# 卡框的托角 / 外发光画在卡片矩形外约 18px，卡片之间要留出这个间距
+	_cards_container.add_theme_constant_override("separation", 28)
+	visibility_changed.connect(_sync_hud_labels)
+
+
+## 大厅打开时藏掉 HUD 左上角那组战况标签：它们透过半透明遮罩和大厅顶栏的「金币」叠在一起。
+func _sync_hud_labels() -> void:
+	var hud := get_node_or_null("../HUD")
+	if hud != null and hud.has_method("set_status_labels_visible"):
+		hud.set_status_labels_visible(not visible)
+
+
 func set_build_ref(p_build: BuildState, p_pools: RoguePools) -> void:
 	build = p_build
 	pools = p_pools
@@ -373,12 +388,7 @@ func _render_equipment_tab() -> void:
 	# 构造装备升级卡片
 	var panel := Panel.new()
 	panel.custom_minimum_size = Vector2(400, 360)
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.15, 0.2, 0.3)
-	style.border_width_left = 3; style.border_width_right = 3
-	style.border_width_top = 3; style.border_width_bottom = 3
-	style.border_color = Color(0.4, 0.7, 1.0) if not maxed else Color(0.3, 0.3, 0.3)
-	panel.add_theme_stylebox_override("panel", style)
+	panel.add_theme_stylebox_override("panel", GameTheme.panel_style())
 	var vbox := VBoxContainer.new()
 	vbox.offset_left = 16; vbox.offset_right = 384
 	vbox.offset_top = 16; vbox.offset_bottom = 344
@@ -416,8 +426,8 @@ func _render_equipment_tab() -> void:
 		var guard_pending: bool = pools.is_milestone_level(next_level) and build.equip_guard_cleared < next_level
 		btn.text = ("⚔ 守卫看守 +%d (先击杀守关者)" % next_level) if guard_pending else ("升级到 +%d (%d金)" % [next_level, int(cost)])
 		btn.disabled = build.gold < cost
-		btn.custom_minimum_size = Vector2(300, 60)
-		btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		btn.custom_minimum_size = Vector2(300, 56)
+		btn.size_flags_vertical = Control.SIZE_SHRINK_BEGIN   # 原先撑满整块面板高，贴图按钮撑到 130px 高就不像按钮了
 		btn.pressed.connect(_on_equip_upgrade)
 		vbox.add_child(btn)
 	# 已有词条
@@ -521,13 +531,18 @@ func _record_card_rect(card: Control, idx: int) -> void:
 		card_click_rects.append({"rect": card.get_global_rect(), "idx": idx})
 
 
+## 本轮渲染已经用掉的卡面（同屏不重图）。一批卡片都从 idx 0 开始建，在那儿清空。
+var _art_used: Array = []
+
+
 func _make_card(offer: Dictionary, idx: int, compact: bool = false) -> Control:
+	if idx == 0:
+		_art_used.clear()
 	var panel := Panel.new()
 	# compact：替换 / 丢弃模式的窄卡（11 张全展示；宽 108 是为了让最左一张不压到左侧境界文字上）
 	panel.custom_minimum_size = Vector2(108, 360) if compact else Vector2(280, 360)
-	# 方案 A：稀有度边框发光（GameTheme 统一色板）
-	var panel_style := GameTheme.rarity_glow(str(offer.get("rarity", "N")))
-	var color: Color = GameTheme.RARITY.get(str(offer.get("rarity", "N")), GameTheme.RARITY["N"])
+	var rarity: String = str(offer.get("rarity", "N"))
+	var color: Color = GameTheme.RARITY.get(rarity, GameTheme.RARITY["N"])
 	# #2: 高亮——三层：当前境界需求（金）> 同体系（青）> 无关
 	var highlight_level := 0   # 0=普通, 1=同体系, 2=当前境界
 	var will_trigger_devour := false
@@ -546,89 +561,53 @@ func _make_card(offer: Dictionary, idx: int, compact: bool = false) -> Control:
 				will_trigger_devour = dev != null
 			elif pools.bond_in_path(bid, pid):
 				highlight_level = 1
-	# 方案 A：稀有度发光底色 + 高亮边框叠加（金=当前境界 / 青=同体系）
-	if highlight_level == 2:
-		panel_style.border_color = Color(1.0, 0.85, 0.2)
-		panel_style.set_border_width_all(4)
-		panel_style.shadow_color = Color(1.0, 0.85, 0.2, 0.5)
-		panel_style.shadow_size = 10
-	elif highlight_level == 1:
-		panel_style.border_color = Color(0.3, 0.8, 1.0)
-		panel_style.set_border_width_all(3)
-	panel.add_theme_stylebox_override("panel", panel_style)
-	var vbox := VBoxContainer.new()
-	if compact:
-		vbox.offset_left = 4; vbox.offset_right = 104
-		vbox.offset_top = 8; vbox.offset_bottom = 348
-	else:
-		vbox.offset_left = 12; vbox.offset_right = 268
-		vbox.offset_top = 12; vbox.offset_bottom = 348
-	vbox.add_theme_constant_override("separation", 8)
-	panel.add_child(vbox)
-	# 种子卡流派 tag（偏物理/偏法术/召唤流——选种子前看清定位）
-	var playstyle: String = offer.get("playstyle", "")
-	if playstyle != "":
-		var style_tag := Label.new()
-		style_tag.text = "【%s】" % playstyle
-		style_tag.add_theme_color_override("font_color", Color(0.45, 0.95, 0.6))
-		style_tag.add_theme_font_size_override("font_size", 19)
-		vbox.add_child(style_tag)
-	# 境界/体系标记
-	if highlight_level == 2:
-		var realm_tag := Label.new()
-		realm_tag.text = "⚡ 选此触发吞噬升境！" if will_trigger_devour else "⚡ 当前境界"
-		realm_tag.add_theme_color_override("font_color", Color(1.0, 0.85, 0.2))
-		realm_tag.add_theme_font_size_override("font_size", 18)
-		vbox.add_child(realm_tag)
-	elif highlight_level == 1:
-		var path_tag := Label.new()
-		path_tag.text = "◆ 同体系羁绊"
-		path_tag.add_theme_color_override("font_color", Color(0.3, 0.8, 1.0))
-		path_tag.add_theme_font_size_override("font_size", 18)
-		vbox.add_child(path_tag)
-	if not compact:
-		var rarity_label := Label.new()
-		rarity_label.text = "[%s]" % offer.get("rarity", "")
-		rarity_label.add_theme_color_override("font_color", Color(0.9, 0.85, 0.5))
-		vbox.add_child(rarity_label)
-	var name_label := Label.new()
-	name_label.text = offer.get("name", "")
-	name_label.add_theme_font_size_override("font_size", 14 if compact else 22)
-	name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	name_label.custom_minimum_size = Vector2(92 if compact else 0, 0)
-	vbox.add_child(name_label)
-	if not compact:
-		var kind_label := Label.new()
-		kind_label.text = offer.get("kind", "")
-		kind_label.add_theme_color_override("font_color", Color(0.6, 0.7, 0.9))
-		vbox.add_child(kind_label)
-	# 加成数值（核心：让玩家看到选什么有用）
+	# 边框：稀有度色 + 外侧托角（金 = 当前境界 / 青 = 同体系）；贴图没生成时退回色块
+	panel.add_theme_stylebox_override("panel", GameTheme.card_frame_style(rarity, highlight_level))
 	var desc: String = offer.get("desc", "")
 	if desc == "":
 		# 兜底：从 effect 字典现算
 		desc = pools._effect_to_text(offer.get("effect", {}))
-	if desc != "":
-		# VFX 批次三：词条图标（首个 effect key 检索）
-		var atlas := get_node_or_null("/root/SpriteAtlas")
-		if atlas != null and not compact:
-			var effs: Dictionary = offer.get("effect", {})
-			for ek in effs.keys():
-				var eic: Texture2D = atlas.get_effect_icon(str(ek))
-				if eic:
-					var itr := TextureRect.new()
-					itr.texture = eic
-					itr.custom_minimum_size = Vector2(22, 22)
-					itr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-					itr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-					vbox.add_child(itr)
-				break   # 只挂首个（信息密度控制）
-		var desc_label := Label.new()
-		desc_label.text = desc
-		desc_label.add_theme_color_override("font_color", Color(0.95, 0.85, 0.4))
-		desc_label.add_theme_font_size_override("font_size", 11 if compact else 18)
-		desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		desc_label.custom_minimum_size = Vector2(92 if compact else 240, 0)
-		vbox.add_child(desc_label)
+	if compact:
+		_fill_compact_card(panel, offer, idx, highlight_level, will_trigger_devour, desc)
+	else:
+		_fill_wide_card(panel, offer, idx, rarity, color, highlight_level, will_trigger_devour, desc)
+	return panel
+
+
+## 压在卡面图上的文字统一描一层深色边，图再亮也读得清。
+func _outline(l: Label, size: int = 6) -> void:
+	l.add_theme_color_override("font_outline_color", Color(0.02, 0.03, 0.08, 0.95))
+	l.add_theme_constant_override("outline_size", size)
+
+
+func _tag_label(text: String, col: Color, font_size: int) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_color_override("font_color", col)
+	l.add_theme_font_size_override("font_size", font_size)
+	_outline(l, 5)
+	return l
+
+
+## 高亮说明行：当前境界（金）/ 同体系（青）
+func _highlight_tags(vbox: VBoxContainer, highlight_level: int, will_trigger_devour: bool) -> void:
+	if highlight_level == 2:
+		vbox.add_child(_tag_label("⚡ 选此触发吞噬升境！" if will_trigger_devour else "⚡ 当前境界", Color(1.0, 0.85, 0.2), 18))
+	elif highlight_level == 1:
+		vbox.add_child(_tag_label("◆ 同体系羁绊", Color(0.3, 0.8, 1.0), 18))
+
+
+## 词条图标（首个 effect key 检索）
+func _effect_icon(offer: Dictionary) -> Texture2D:
+	var atlas := get_node_or_null("/root/SpriteAtlas")
+	if atlas == null:
+		return null
+	for ek in offer.get("effect", {}).keys():
+		return atlas.get_effect_icon(str(ek))
+	return null
+
+
+func _card_button(offer: Dictionary, idx: int) -> Button:
 	var btn := Button.new()
 	if idx < 0:
 		btn.text = "（待获得）"
@@ -639,11 +618,126 @@ func _make_card(offer: Dictionary, idx: int, compact: bool = false) -> Control:
 		btn.text = "丢弃"
 	else:
 		btn.text = "选择"
-	btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	if idx >= 0:
 		btn.pressed.connect(_on_pick.bind(idx))
+	return btn
+
+
+## 窄卡（替换 / 丢弃模式）：不放卡面，纯文字。
+func _fill_compact_card(panel: Panel, offer: Dictionary, idx: int, highlight_level: int,
+		will_trigger_devour: bool, desc: String) -> void:
+	var vbox := VBoxContainer.new()
+	vbox.offset_left = 4; vbox.offset_right = 104
+	vbox.offset_top = 8; vbox.offset_bottom = 348
+	vbox.add_theme_constant_override("separation", 8)
+	panel.add_child(vbox)
+	var playstyle: String = offer.get("playstyle", "")
+	if playstyle != "":
+		vbox.add_child(_tag_label("【%s】" % playstyle, Color(0.45, 0.95, 0.6), 19))
+	_highlight_tags(vbox, highlight_level, will_trigger_devour)
+	var name_label := Label.new()
+	name_label.text = offer.get("name", "")
+	name_label.add_theme_font_size_override("font_size", 14)
+	name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	name_label.custom_minimum_size = Vector2(92, 0)
+	vbox.add_child(name_label)
+	if desc != "":
+		var desc_label := Label.new()
+		desc_label.text = desc
+		desc_label.add_theme_color_override("font_color", Color(0.95, 0.85, 0.4))
+		desc_label.add_theme_font_size_override("font_size", 11)
+		desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		desc_label.custom_minimum_size = Vector2(92, 0)
+		vbox.add_child(desc_label)
+	var btn := _card_button(offer, idx)
+	btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	vbox.add_child(btn)
-	return panel
+
+
+## 宽卡：卡面图全出血垫底，名字压在图上方，下半部（压暗层）放 说明 + 按钮。
+## 卡面 336×432 → 270×350：比卡框内沿小 5px，不盖边框。下半部靠 ui/card_shade.png 压暗保证可读。
+func _fill_wide_card(panel: Panel, offer: Dictionary, idx: int, rarity: String, color: Color,
+		highlight_level: int, will_trigger_devour: bool, desc: String) -> void:
+	var picked: Array = GameTheme.card_art(str(offer.get("id", "")), _art_used)
+	if picked[0] != null:
+		_art_used.append(picked[1])
+		for tex in [picked[0], GameTheme.ui_texture("card_shade.png")]:
+			if tex == null:
+				continue
+			var tr := TextureRect.new()
+			tr.texture = tex
+			tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			tr.position = Vector2(5, 5)
+			tr.size = Vector2(270, 350)
+			tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			panel.add_child(tr)
+	var name_label := Label.new()
+	name_label.text = offer.get("name", "")
+	name_label.add_theme_font_size_override("font_size", 22)
+	name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	name_label.custom_minimum_size = Vector2(252, 0)
+	name_label.position = Vector2(14, 10)
+	_outline(name_label, 7)
+	panel.add_child(name_label)
+	var vbox := VBoxContainer.new()
+	vbox.offset_left = 14; vbox.offset_right = 266
+	vbox.offset_top = 168; vbox.offset_bottom = 354
+	vbox.add_theme_constant_override("separation", 6)
+	panel.add_child(vbox)
+	# 元信息行：[稀有度] 类型
+	var meta := HBoxContainer.new()
+	meta.add_theme_constant_override("separation", 8)
+	var rarity_label := Label.new()
+	rarity_label.text = "[%s]" % rarity
+	rarity_label.add_theme_color_override("font_color", color.lightened(0.25))   # 压在图上，稀有度色提亮一档
+	_outline(rarity_label, 5)
+	meta.add_child(rarity_label)
+	var raw_kind: String = str(offer.get("kind", ""))
+	var kind: String = "羁绊" if raw_kind == "bond" else raw_kind
+	if kind != "":
+		var kind_label := Label.new()
+		kind_label.text = kind
+		kind_label.add_theme_color_override("font_color", Color(0.8, 0.86, 1.0))
+		_outline(kind_label, 5)
+		meta.add_child(kind_label)
+	vbox.add_child(meta)
+	_highlight_tags(vbox, highlight_level, will_trigger_devour)
+	var playstyle: String = offer.get("playstyle", "")
+	if playstyle != "":
+		vbox.add_child(_tag_label("【%s】" % playstyle, Color(0.45, 0.95, 0.6), 19))
+	# 说明区永远在（没有说明时是空的）：它是唯一撑开的元素，按钮靠它贴底——
+	# VBox 里没有撑开元素时，多余空间全给第一个子节点，按钮会紧贴在标签下面
+	var clip := Control.new()
+	clip.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	clip.clip_contents = true
+	vbox.add_child(clip)
+	if desc != "":
+		# 图标与说明同行；说明区定高裁切——文字再长也不会把按钮挤出卡片
+		clip.custom_minimum_size = Vector2(0, 40)
+		var row := HBoxContainer.new()
+		row.set_anchors_preset(Control.PRESET_FULL_RECT)
+		row.add_theme_constant_override("separation", 6)
+		clip.add_child(row)
+		var eic: Texture2D = _effect_icon(offer)
+		if eic:
+			var itr := TextureRect.new()
+			itr.texture = eic
+			itr.custom_minimum_size = Vector2(26, 26)
+			itr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			itr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			row.add_child(itr)
+		var desc_label := Label.new()
+		desc_label.text = desc
+		desc_label.add_theme_color_override("font_color", Color(0.98, 0.9, 0.6))
+		desc_label.add_theme_font_size_override("font_size", 18)
+		desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		desc_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_outline(desc_label, 5)
+		row.add_child(desc_label)
+	var btn := _card_button(offer, idx)
+	btn.custom_minimum_size = Vector2(0, 42)
+	btn.size_flags_vertical = Control.SIZE_SHRINK_END
+	vbox.add_child(btn)
 
 
 func _clear_actions() -> void:

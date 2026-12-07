@@ -77,6 +77,45 @@ client/src/assets/
 
 ---
 
+# gen_proc_art — 程序化美术 / 素材后处理（不调 API）
+
+零成本处理现有素材 + 生成特效、UI、地板贴图。把生成结果直接写回 `client/src/assets/`
+（会覆盖同名文件，原件在 git 历史里）。依赖由 PEP 723 头自动装（pillow / numpy）。
+
+```bash
+uv run tools/gen_proc_art.py all            # 全部七步：cutout → vfx → portraits → icons → ui → floor → cardart
+uv run tools/gen_proc_art.py cutout         # 只跑一步（vfx / portraits / icons / ui / floor / cardart）
+uv run tools/gen_proc_art.py ui --out /tmp/preview   # 输出到别处先看效果，不动仓库
+```
+
+跑完要让 Godot 重新导入（编辑器切到前台会自动扫；也可以命令行）：
+
+```bash
+~/Downloads/Godot.app/Contents/MacOS/Godot --headless --path client --import
+```
+
+| 步骤 | 做什么 | 产物 |
+|---|---|---|
+| `cutout` | 白底立绘抠图（底色洪水填充 + 水印修补 + 地线剔除）、首批小图去薄雾 / 去绿幕 | `characters/` `enemies/` 原地覆盖成 256² RGBA |
+| `vfx` | 光环、境界徽章、弹道、大招法阵、粒子、命中火花 | `auras/` `effects/` `particles/` |
+| `portraits` | 现有 Boss 立绘裁头肩 + 徽章底，出常态 / 狂暴两张 | `enemy_states/boss_*_portrait.png` `*_enraged.png` |
+| `icons` | 词条 / Debuff 图标（统一底座 + 矢量图形） | `skills/` `debuffs/` |
+| `ui` | 面板 / 按钮四态 / 进度条 / 卡框九宫格、卡面压暗层、屏幕暗角 | `ui/` |
+| `floor` | 1024² 无缝地板贴图：dungeon 蓝黑板岩 / arena 余烬裂缝 / heaven 紫玉金脉 | `bg/floor_*.png` |
+| `cardart` | 现有 AI 卡面裁内窗（存 JPEG），按体系给大厅卡片垫底 | `bonds/art/*.jpg` |
+
+对接的代码：九宫格样式在 `client/src/core/game_theme.gd`（贴图缺失自动退回 StyleBoxFlat），
+卡面 → 体系的映射表是 `GameTheme.CARD_ART`，地板在 `client/src/scenes/floor_renderer.gd`。
+
+注意事项：
+
+- `cutout` 是原地覆盖：处理过的文件里写了 PNG 元数据标记，重跑会跳过；想从原件重来先 `git checkout` 那几张
+- 卡面原图有 3 张没进 `CARD_ART_STEMS`（乱码英文 / 手机白边裁不干净），不要加回去
+- 程序化图标是占位水平：要更好的图标走 `gen_art`（方案：AI 出图后覆盖 `skills/` `debuffs/` 同名文件即可，不用改代码）
+- `bg/bg_*.png` 三张整幅场景插画、`enemy_states/*_hit|_death.png` 十张状态帧还在仓库里但已不加载
+
+---
+
 # gmcp — godot_mcp 游戏自动化工具集
 
 驱动编辑器 godot_mcp 插件（WebSocket 6550）做游戏内交互实测：按键注入、
