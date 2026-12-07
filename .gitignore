@@ -105,3 +105,8 @@ balance/reports/out/
 
 # ── Generated static site (CI 生成，源是 SSOT) ──
 site/
+
+
+# ── 美术生成缓存 ──
+# AI 图标候选 + 对比表（tools/gen_icons.py，本机产物）
+tools/.icon_cache/

@@ -111,8 +111,35 @@ uv run tools/gen_proc_art.py ui --out /tmp/preview   # 输出到别处先看效�
 
 - `cutout` 是原地覆盖：处理过的文件里写了 PNG 元数据标记，重跑会跳过；想从原件重来先 `git checkout` 那几张
 - 卡面原图有 3 张没进 `CARD_ART_STEMS`（乱码英文 / 手机白边裁不干净），不要加回去
-- 程序化图标是占位水平：要更好的图标走 `gen_art`（方案：AI 出图后覆盖 `skills/` `debuffs/` 同名文件即可，不用改代码）
+- 程序化图标是占位水平：要更好的图标走下面的 `gen_icons`
 - `bg/bg_*.png` 三张整幅场景插画、`enemy_states/*_hit|_death.png` 十张状态帧还在仓库里但已不加载
+
+---
+
+# gen_icons — AI 图标：出候选 → 抠图质检 → 对比表 → 挑选入库
+
+替换 `skills/` `debuffs/` 下的 35 个程序化占位图标。不要用 `gen_art.py gen --category skills` 那条老路：
+它把模型原图直接写进仓库，上一批图标就是「带乱码英文的假 UI 截图」不裁不抠缩到 24px，成了噪点。
+
+```bash
+export ZHIPU_API_KEY=...                                 # 智谱开放平台（模型 cogview-3-flash，免费）
+uv run tools/gen_icons.py gen --only skill_fire,debuff_regen_core   # 先试几个，每个 3 张候选
+open tools/.icon_cache/sheet_01.png                       # 对比表：原图 / 纯主体 / 嵌底座 / 3 倍显示尺寸
+uv run tools/gen_icons.py gen                             # 全部 35 个（缺的候选会补）
+uv run tools/gen_icons.py install --all-best              # 每个取第一张过了质检的候选
+uv run tools/gen_icons.py install --pick skill_fire=2     # 或指定某几个用第几张
+~/Downloads/Godot.app/Contents/MacOS/Godot --headless --path client --import
+```
+
+- 候选和对比表在 `tools/.icon_cache/`（已 gitignore），不进仓库
+- 自动质检只淘汰两类：没抠出东西；「撑满四边 + 占比极高 + 线条极密」的整张 UI 截图（旧的那批占比 84%–99%）。
+  其余都算通过，由人看对比表挑——每张候选旁边印着 占比 / `clip`（主体占四条边的比例）/ `edges`（线条密度）
+- 模型不爱留白：主体撑满画面的（`clip` ≥ 0.08）会被放大后用圆形蒙版裁掉，变成「徽章里嵌一幅画」；
+  四周留白的原样缩进底座。写描述时避开「竖着的细长物体」（缩到 24px 只剩一条线）和「纯白主体」（会被当白底抠掉）
+- 入库的图标带 `proc_art=ai` 标记，`gen_proc_art.py icons` 重跑不会冲掉；想回占位图就 `git checkout` 那几个文件
+- 提示词取 `art_prompts.yaml` 里 skills / debuffs 每条的主体描述，风格由 `gen_icons.py` 统一拼。描述写「一个物体」：竖着的细长物（剑、箭）缩到 24px 只剩一条线，整幅场景会画进无关的东西
+- 主体本身是白 / 浅色的条目（如真伤的白色光刃）在 yaml 里标 `bg: black`：黑底出图，亮度直接当 alpha；放白底上会被当背景抠空
+- 报 `429 / 1309`「GLM Coding Plan 套餐已到期」是账号问题：换一把开放平台的普通 key，或续订后重跑
 
 ---
 

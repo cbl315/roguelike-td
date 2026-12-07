@@ -92,29 +92,34 @@ categories:
       - id: bond_shouhun_pack_hunt
         prompt: 一张修仙器物卡面，"群猎"——多头幽绿兽魂协同扑击的剪影，至高召唤意象。
 
+  # ═══ 图标类（词条 / Boss Debuff）═══
+  # 出 AI 图标走 tools/gen_icons.py（候选 → 抠图 → 对比表 → 挑选），它只取每条的「主体」描述；
+  # 下面的 style_suffix 只给 gen_art.py gen --category 用——那条路会把原图直接写进 assets/，
+  # 上次图标就是这么坏的（假 UI 截图不裁不抠缩到 24px 成噪点）。
+
   # ═══ Boss Debuff 图标（17 个）═══
   - id: debuffs
     size: "768x768"
     style_suffix: |-
       扁平矢量游戏图标，粗金描边，深蓝背景(#0F1420)，移动端UI图标风，居中，256x256目标尺寸，无文字。
     items:
-      - { id: debuff_blind_eye,        prompt: "图标'致盲之眼'——一只被裂痕划过的眼睛，灰白失焦。" }
-      - { id: debuff_crit_shatter,     prompt: "图标'暴击瓦解'——一颗碎裂的紫色暴击星。" }
-      - { id: debuff_armor_break,      prompt: "图标'破甲之兆'——一面裂开的灰色盾牌。" }
-      - { id: debuff_single_shot,      prompt: "图标'单发之咒'——一支孤箭，其余箭矢虚化消散。" }
-      - { id: debuff_immovable,        prompt: "图标'不动如山'——一座灰山，控制符文被锁链缠绕。" }
-      - { id: debuff_gold_phage,       prompt: "图标'贪婪之噬'——一枚被虫蛀的金币。" }
-      - { id: debuff_bond_suppress,    prompt: "图标'羁绊压制'——三条断裂的彩色羁绊锁链。" }
-      - { id: debuff_sealed_hand,      prompt: "图标'封印之手'——一只被符咒封印的手掌。" }
-      - { id: debuff_magic_resist,     prompt: "图标'法术抗性'——蓝色法阵弹开紫色法术光弹。" }
-      - { id: debuff_phys_resist,      prompt: "图标'物理抗性'——灰色钢板弹开金色箭矢。" }
-      - { id: debuff_haste_order,      prompt: "图标'急行之令'——一双带速度线的疾行靴。" }
-      - { id: debuff_mirror_armor,     prompt: "图标'镜面之甲'——一面反射光线的银色镜盾。" }
-      - { id: debuff_ult_seal,         prompt: "图标'大招禁制'——一颗暗淡的大招能量核心，被锁链封锁。" }
-      - { id: debuff_counter_force,    prompt: "图标'反噬之力'——红色反伤冲击波从胸口扩散。" }
-      - { id: debuff_immortal_body,    prompt: "图标'不灭之躯'——一具发着红光的巨大Boss轮廓。" }
-      - { id: debuff_regen_core,       prompt: "图标'回春之核'——一颗搏动的绿色生命水晶，藤蔓环绕。" }
-      - { id: debuff_healing_seal,     prompt: "图标'禁疗之印'——一个红色禁止符号覆盖绿色十字。" }
+      - { id: debuff_blind_eye, prompt: "图标'致盲之眼'——一只灰白色的石雕眼睛，瞳孔呆滞，上面有一道裂纹。" }
+      - { id: debuff_crit_shatter, prompt: "图标'暴击瓦解'——一颗碎裂成几块的紫色星星，裂口透出白光。" }
+      - { id: debuff_armor_break, prompt: "图标'破甲之兆'——一面从中间裂开的灰色盾牌。" }
+      - { id: debuff_single_shot, prompt: "图标'单发之咒'——一支孤零零的金色箭矢。" }
+      - { id: debuff_immovable, prompt: "图标'不动如山'——一座灰色的小山，山脚缠着铁链。" }
+      - { id: debuff_gold_phage, prompt: "图标'贪婪之噬'——一枚被咬掉一块的金色硬币。" }
+      - { id: debuff_bond_suppress, prompt: "图标'羁绊压制'——一条从中间断开的铁链。" }
+      - { id: debuff_sealed_hand, prompt: "图标'封印之手'——一只被符纸和锁链缠住的手掌。" }
+      - { id: debuff_magic_resist, prompt: "图标'法术抗性'——一面蓝色盾牌，挡开一颗紫色光球。" }
+      - { id: debuff_phys_resist, prompt: "图标'物理抗性'——一面灰色钢板盾牌，挡开一支金色箭矢。" }
+      - { id: debuff_haste_order, prompt: "图标'急行之令'——一只带着速度线的青色靴子。" }
+      - { id: debuff_mirror_armor, prompt: "图标'镜面之甲'——一面镜面盾牌，反射出一道白光。" }
+      - { id: debuff_ult_seal, prompt: "图标'大招禁制'——一颗暗红色的能量球，被铁链捆住。" }
+      - { id: debuff_counter_force, prompt: "图标'反噬之力'——一圈红色的冲击波。" }
+      - { id: debuff_immortal_body, prompt: "图标'不灭之躯'——一个通体发红光的魁梧巨人剪影。" }
+      - { id: debuff_regen_core, prompt: "图标'回春之核'——一颗绿色的生命水晶，缠着藤蔓。" }
+      - { id: debuff_healing_seal, prompt: "图标'禁疗之印'——一个绿色十字，被红色的禁止圈划掉。" }
 
   # ═══ 技能词条图标 ═══
   - id: skills
@@ -122,21 +127,24 @@ categories:
     style_suffix: |-
       扁平矢量游戏图标，粗金描边，深蓝背景(#0F1420)，移动端UI图标风，居中，无文字。
     items:
-      - { id: skill_multishot,    prompt: "图标'多重射'——三支金色箭矢扇形展开发光。" }
-      - { id: skill_crit_rate,    prompt: "图标'暴击率'——一颗闪耀的紫色暴击星。" }
-      - { id: skill_crit_dmg,     prompt: "图标'暴击伤害'——一颗爆裂的紫色星，冲击线。" }
-      - { id: skill_phys_dmg,     prompt: "图标'物伤加成'——一柄发光的金色刀刃，力量纹路。" }
-      - { id: skill_magic_dmg,    prompt: "图标'法伤加成'——一颗旋转的蓝色法术漩涡。" }
-      - { id: skill_final_dmg,    prompt: "图标'最终伤害'——一道金色圣光从天降，传说质感。" }
-      - { id: skill_attack_speed, prompt: "图标'攻速'——三道银色速度残影的刀光。" }
-      - { id: skill_stun,         prompt: "图标'眩晕'——一颗旋转的金色眩晕星，环绕符文。" }
-      - { id: skill_armor_pen,    prompt: "图标'穿甲'——一支贯穿灰色盾牌的金色长矛。" }
-      - { id: skill_true_dmg,     prompt: "图标'真伤'——一道纯白光刃无视一切屏障。" }
-      - { id: skill_lifesteal,    prompt: "图标'吸血'——红色血滴汇入绿色生命之泉。" }
-      - { id: skill_dmg_reduce,   prompt: "图标'减伤'——一面发金光的灰色护盾。" }
-      - { id: skill_fire,         prompt: "图标'火属性'——一朵橙红色妖火，火星迸溅。" }
-      - { id: skill_ice,          prompt: "图标'冰属性'——一朵冰蓝色冰晶花，寒气凝结。" }
-      - { id: skill_thunder,      prompt: "图标'雷属性'——一道蓝紫色闪电，电弧四射。" }
+      - { id: skill_multishot, prompt: "图标'多重射'——三支呈扇形展开的金色箭矢。" }
+      - { id: skill_crit_rate, prompt: "图标'暴击率'——一颗闪耀的紫色水晶五角星。" }
+      - { id: skill_crit_dmg, prompt: "图标'暴击伤害'——一颗炸开成四道尖角的紫金色星芒。" }
+      - { id: skill_phys_dmg, prompt: "图标'物伤加成'——一把宽刃的金色战斧，斧刃泛着寒光。" }   # 剑太细，改成宽刃
+      - { id: skill_magic_dmg, prompt: "图标'法伤加成'——一颗旋转的蓝色法术漩涡光球。" }
+      - { id: skill_final_dmg, prompt: "图标'最终伤害'——一轮金色的太阳，光芒呈放射状。" }
+      - { id: skill_attack_speed, prompt: "图标'攻速'——三道并排的青色疾风速度线，末端带箭头。" }
+      - { id: skill_stun, prompt: "图标'眩晕'——一颗金色五角星，周围环绕三颗小星。" }
+      - { id: skill_armor_pen, prompt: "图标'穿甲'——一枚巨大的金色矛尖，正刺穿一面灰色盾牌，矛尖锋利泛寒光。" }   # 整支长矛太细
+      - { id: skill_true_dmg, prompt: "图标'真伤'——一道纯白色的十字形光刃，边缘泛淡金色光芒。", bg: black }   # 纯白主体在白底上会被抠空 → 改黑底
+      - { id: skill_lifesteal, prompt: "图标'吸血'——一颗鲜红的血滴，带高光。" }
+      - { id: skill_dmg_reduce, prompt: "图标'减伤'——一面蓝色盾牌，盾面有金色符文。" }
+      - { id: skill_fire, prompt: "图标'火属性'——一朵橙红色的火苗，火星飞溅。" }
+      - { id: skill_ice, prompt: "图标'冰属性'——一朵冰蓝色的六角雪花。" }
+      - { id: skill_thunder, prompt: "图标'雷属性'——一道蓝紫色的闪电。" }
+      - { id: skill_atk, prompt: "图标'攻击力'——两把交叉的青铜古剑，剑身泛金光。" }   # 竖剑 / 斜剑都太细：缩到 24px 只剩一条线   # 竖剑太细：缩到 24px 只剩一条线
+      - { id: skill_hp, prompt: "图标'生命'——一颗红宝石质感的爱心。" }
+      - { id: skill_pet_atk, prompt: "图标'宠物攻击'——一枚幽绿色的兽爪爪印。" }
 
   # ═══ 敌人立绘（小怪 + Boss）═══
   - id: enemies

@@ -1141,10 +1141,21 @@ def _icon(glyph, accent, debuff: bool = False, n: int = 128) -> Image.Image:
 
 
 def cmd_icons() -> None:
+    # 同名文件是 AI 图标（tools/gen_icons.py 入库，带 proc_art=ai 标记）时保留，不用占位图冲掉；
+    # 要回占位图先 git checkout / 删掉那个文件。预览模式（--out）总是写。
+    def put(im: Image.Image, rel: str) -> None:
+        cur = ASSETS / rel
+        if OUT == ASSETS and cur.exists():
+            with Image.open(cur) as old:
+                if old.info.get(PROC_TAG) == "ai":
+                    print(f"  = {rel}（AI 图标，保留）")
+                    return
+        save(im, rel)
+
     for name, (g, acc) in SKILL_ICONS.items():
-        save(_icon(g, acc), f"skills/skill_{name}.png")
+        put(_icon(g, acc), f"skills/skill_{name}.png")
     for name, (g, acc) in DEBUFF_ICONS.items():
-        save(_icon(g, acc, True), f"debuffs/debuff_{name}.png")
+        put(_icon(g, acc, True), f"debuffs/debuff_{name}.png")
 
 
 
