@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from collections import Counter
 
-from reports import build_site, build_walkthrough, run_report
+from reports import build_site, build_walkthrough, run_report, test_report
 from td_balance.player import ActionType
 from td_balance.run_sim import simulate_run
 from td_balance.strategy import SimpleStrategy
@@ -127,13 +127,36 @@ def test_band_status_and_one_recorded_run():
     assert stats["pool_full_replace_per_run"]["runs_with_any"] == (1.0 if any(row[6] for row in rec["lobby"]) else 0.0)
 
 
+def test_test_report_counts_failures_without_a_summary_line():
+    """pytest 9 的 -q 有失败时不打统计行：要从进度行数 'F'，且不能把回溯里的路径（tests/test_a.py）当成通过的点。
+    2026-12-13 实测：1 条失败被记成「249 通过 / 0 失败」。"""
+    out = ("....F...[ 50%]\n....[100%]\n=========================== FAILURES ==\n"
+           "____ test_a ____\ntests/test_a.py:29: in test_a\nE   assert 0.05 <= 0.018\n"
+           "FAILED tests/test_a.py::test_a - Ass...\n")
+    assert test_report.parse_pytest_output(out) == (11, 1, 0, 0)
+    assert test_report.parse_pytest_output("....[100%]\n7 passed in 1.0s\n") == (7, 0, 0, 0)
+    assert test_report.parse_pytest_output("=== 1 failed, 7 passed in 1.0s ===") == (7, 1, 0, 0)
+
+
+def test_test_report_counts_expected_failures_separately():
+    """预期失败（xfail）不算失败，但要单独数出来：站点上要显示「N 条预期失败」——那是明知不过、挂起了的验收
+    （大招伤害占比，2026-12-13）。'1 xfailed' 不能被当成 '1 failed'；strict 的 xfail 意外通过要记成失败。"""
+    parse = test_report.parse_pytest_output
+    assert parse("1 xfailed, 239 passed in 60.0s\n") == (239, 0, 0, 1)
+    assert parse("..x.[100%]\n") == (3, 0, 0, 1)                       # 没有摘要行：从进度行数 'x'
+    assert parse("1 xpassed, 239 passed in 60.0s\n") == (239, 1, 0, 0)  # strict：意外通过 = 失败
+    assert parse("1 xpassed, 1 xfailed, 238 passed in 60.0s\n") == (238, 1, 0, 1)
+
+
 def test_pct_rounds_in_decimal_not_binary():
     """百分比按十进制四舍五入：230/400 = 57.5% 要显示 58%。直接 f"{x * 100:.0f}" 时浮点下 0.575 × 100 = 57.499…，
-    会显示 57%，和 run_report 日志里的同一个数对不上。"""
+    会显示 57%。日志和站点共用一个函数：393/400 = 98.25% 两边都是 98.3%（f"{x * 100:.1f}" 会给出 98.2%）。"""
     assert build_site._pct(230 / 400, 0) == "58%"
     assert build_site._pct(0.0225, 1) == "2.3%"
     assert build_site._pct(0.29) == "29.0%" and build_site._pct(0.06, 0) == "6%"
     assert build_site._pct(None) == "—"
+    assert build_site._pct(393 / 400) == run_report.pct(393 / 400) == "98.3%"
+    assert run_report.pct(0.77) == "77.0%" and run_report.pct(299 / 300) == "99.7%"
 
 
 def test_run_pages_render_from_recorded_runs(tmp_path, monkeypatch):
@@ -151,6 +174,9 @@ def test_run_pages_render_from_recorded_runs(tmp_path, monkeypatch):
     for page in (index, run, econ):
         assert "未生成" not in page and "None" not in page and "nan" not in page
     assert "进大厅时池子就已经满了的局" in index
+    # 目标带写成「40–55%」（原来百分号挂在前半个数上，显示成「40%–55」）
+    assert "（目标带 40–55%）" in index and "（目标带 30–40%）" in index
+    assert "目标带 40–55%" in run and "目标带 30–40%" in run
     assert "金币挑战（只到第 %d 波、玩家手动开启的金币挑战怪" % build_site.CHALLENGE_MAX_WAVE in index
     assert "至少替换过一次" in econ and "进大厅时池子已满" in econ
     assert "金币挑战" in econ and "贪心开启率" in econ and "贪心达成率" in econ and "新手达成率" in econ

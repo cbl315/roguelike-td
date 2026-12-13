@@ -981,6 +981,19 @@ func _gap_text(diag: Dictionary) -> String:
 
 # ── #6: Tab 角色面板 ──
 
+# 角色面板：左上角的屏幕坐标和里面滚动区的大小（1920×1080 设计分辨率）。
+# 面板本体是「全屏锚点 + 偏移」——背景从左边 CHAR_PANEL_LEFT、上边 CHAR_PANEL_TOP 一直铺到屏幕右缘和下缘（历来如此）；
+# 内容放在左上角固定大小的滚动区里，右缘到 x = 1800。
+# 左边缘让开左下角按钮这一列（SideButtons 在 x 40–360，含「羁绊」下面的额度小字）：面板开着时三个按钮保持可见可点——
+# 再点「收起面板」即关，点「羁绊 / 装备」直接开大厅（game_manager 开大厅前先把面板收掉）。
+# 此前左边缘在 100，面板盖住按钮的大半，触屏上只能点按钮露出面板的那一小条来关
+# （2026-12-13 改；tests/test_side_buttons.gd 盯着面板和按钮不相交）。
+const CHAR_PANEL_LEFT := 380.0
+const CHAR_PANEL_TOP := 60.0
+const CHAR_PANEL_SCROLL_SIZE := Vector2(1400, 920)
+const CHAR_BTN_TEXT := "角色面板"
+const CHAR_BTN_TEXT_WHILE_OPEN := "收起面板"
+
 ## 切换角色面板（由 game_manager 的 Tab 键调用）
 func toggle_character_panel(build: BuildState, pools: RoguePools) -> void:
 	if _char_panel != null and is_instance_valid(_char_panel) and _char_panel.visible:
@@ -995,12 +1008,14 @@ func open_character_panel(build: BuildState, pools: RoguePools) -> void:
 		add_child(_char_panel)
 	_render_char_panel(build, pools)
 	_char_panel.visible = true
+	_char_btn.text = CHAR_BTN_TEXT_WHILE_OPEN   # 面板让开了按钮：这时按钮的作用是「收起」
 	set_status_labels_visible(false)
 
 
 func close_character_panel() -> void:
 	if _char_panel != null and is_instance_valid(_char_panel):
 		_char_panel.visible = false
+	_char_btn.text = CHAR_BTN_TEXT
 	set_status_labels_visible(true)
 
 
@@ -1023,19 +1038,20 @@ func is_char_panel_open() -> bool:
 func _build_char_panel() -> Control:
 	var panel := Panel.new()
 	panel.set_anchors_preset(Control.PRESET_FULL_RECT)
-	panel.offset_left = 100; panel.offset_right = 1820
-	panel.offset_top = 60; panel.offset_bottom = 1020
+	# 全屏锚点 + 偏移：左 / 上边缘在这两个坐标，背景铺到屏幕右缘和下缘——右 / 下两个偏移落在屏幕外，只决定铺多远
+	panel.offset_left = CHAR_PANEL_LEFT; panel.offset_right = 1820
+	panel.offset_top = CHAR_PANEL_TOP; panel.offset_bottom = 1020
 	panel.z_index = 90
 	panel.add_theme_stylebox_override("panel", GameTheme.panel_style())
 	var scroll := ScrollContainer.new()
 	scroll.position = Vector2(20, 20)
-	scroll.size = Vector2(1700 - 40, 960 - 40)   # 固定大小（panel 区域 100-1820 × 60-1020）
+	scroll.size = CHAR_PANEL_SCROLL_SIZE   # 固定大小，内容都在屏幕内
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	panel.add_child(scroll)
 	var vbox := VBoxContainer.new()
 	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	vbox.custom_minimum_size = Vector2(1700 - 60, 0)   # 固定宽度，让内容撑高度
+	vbox.custom_minimum_size = Vector2(CHAR_PANEL_SCROLL_SIZE.x - 20, 0)   # 固定宽度，让内容撑高度
 	vbox.add_theme_constant_override("separation", 6)
 	scroll.add_child(vbox)
 	vbox.set_meta("vbox", true)   # 标记，方便后续 find
@@ -1052,7 +1068,7 @@ func _render_char_panel(build: BuildState, pools: RoguePools) -> void:
 		c.queue_free()
 	# 标题
 	var title := Label.new()
-	title.text = "=== 角色面板 (Tab 关闭) ==="
+	title.text = "=== 角色面板（Tab / ESC 关闭）==="
 	# VFX 批次三：吞噬进度环（标题旁视觉锚点）
 	var atlas5 := get_node_or_null("/root/SpriteAtlas")
 	if atlas5 != null and atlas5.get_devour_ring() != null:

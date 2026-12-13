@@ -112,7 +112,7 @@ def test_devour_needs_every_bond_of_the_realm():
 
 def test_systems_differ_in_size_and_fit_the_pool():
     """各体系修满所需张数不同（遮天 43 / 斗破 33 / 宠魅 30 / 星辰变 27），单个境界 3–6 张：
-    同时修几个体系时 10 格的池子会满——「先修满哪个境界」因此是决策。再小的境界也装得进断舍离压到 8 的池子。"""
+    同时修几个体系时 10 格的池子会满——「先修满哪个境界」因此是决策。"""
     econ, state, pools, strat = _ctx()
     cost = {p.id: sum(len(r.bonds) for r in p.realms) for p in pools.paths if p.id in SYSTEMS}
     assert cost == {"zhutian": 43, "doupo": 33, "chongmei": 30, "xingchenbian": 27}

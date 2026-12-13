@@ -30,7 +30,7 @@ var gold: float = STARTING_GOLD
 var accumulated_effects: Array = []    # Array[Dictionary] 累积的 effect（境界 reward + 装备词条）
 const BOND_POOL_CAPACITY_BASE := 10   # bonds.yaml bond_pool.capacity
 var bond_pool: Array = []              # Array[String] 当前羁绊 id（容量见 bond_pool_capacity）
-var bond_pool_capacity: int = BOND_POOL_CAPACITY_BASE   # 基础 10 + 词条增减（诅咒「断舍离」-2）
+var bond_pool_capacity: int = BOND_POOL_CAPACITY_BASE   # 基础 10 + 词条增减，下限 4（现行词条池里没有词条动它）
 var devoured_bonds: Array = []         # Array[String] 已吞噬的羁绊 id（仍算 owned，联动不丢失）
 var bonds_drawn: int = 0               # 本局已抽羁绊次数（用于递增成本）
 var draw_cycle_wave: int = 1           # 当前这轮抽卡对应的波次（大厅里买的卡属于下一波；开局默认第 1 波）
@@ -92,18 +92,19 @@ func bond_draw_cost() -> float:
 
 
 ## 羁绊池容量 = 基础 10 + 词条增减，下限 4。
-## 容量被压到持有数以下（诅咒「断舍离」）时，调用方必须让玩家丢弃超额的羁绊（pool_overflow /
-## GDD §6.2）。此前不处理：池满时拿断舍离等于白拿「每羁绊 +30%」——10 张全留着，代价从不生效。
+## 容量被词条压到持有数以下时，调用方必须让玩家丢弃超额的羁绊（pool_overflow / GDD §6.2）。
+## 此前不处理：池满时拿「断舍离」等于白拿「每羁绊」加成——10 张全留着，代价从不生效。
+## 断舍离 2026-12-13 改成金币 −20%、不再动池子（拿三张只剩 4 格，遮天 5 张一境永远集不齐）；这条流程留着。
 func _refresh_bond_pool_capacity() -> void:
 	bond_pool_capacity = maxi(4, BOND_POOL_CAPACITY_BASE + int(_sum_effect("bond_pool_capacity_delta")))
 
 
-## 池中羁绊超出当前上限的张数（0 = 不超）。断舍离把上限压到持有数以下时 > 0。
+## 池中羁绊超出当前上限的张数（0 = 不超）。词条把上限压到持有数以下时 > 0。
 func pool_overflow() -> int:
 	return maxi(0, bond_pool.size() - bond_pool_capacity)
 
 
-## 丢弃一张池中羁绊（断舍离超额时由玩家选）。返回是否成功（不在池里 = false）。
+## 丢弃一张池中羁绊（池上限被压到持有数以下时由玩家选）。返回是否成功（不在池里 = false）。
 func discard_bond(bid: String) -> bool:
 	if not bond_pool.has(bid):
 		return false   # 不在池里（Array.erase 无返回值，不能拿它判断）
@@ -449,7 +450,7 @@ func clear_equip_guard(milestone: int) -> void:
 
 
 ## 玩家从里程碑 3 选 1 里选了一张词条。
-## 返回池超额张数（0 = 正常）：> 0 表示诅咒「断舍离」把池上限压到持有数以下，调用方要让玩家丢弃超额的（GDD §6.2）。
+## 返回池超额张数（0 = 正常）：> 0 表示词条把池上限压到持有数以下，调用方要让玩家丢弃超额的（GDD §6.2）。
 func take_milestone_affix(affix: Dictionary) -> int:
 	equip_affixes.append(affix)
 	var aff: Dictionary = affix.get("effect", {})
@@ -459,7 +460,7 @@ func take_milestone_affix(affix: Dictionary) -> int:
 			earn(float(aff["gold_lump"]))   # 一次性金币是收入：吃金币乘区 + 双倍金币
 		else:
 			accumulated_effects.append(aff)
-		_refresh_bond_pool_capacity()   # 诅咒「断舍离」等会改池容量
+		_refresh_bond_pool_capacity()   # 带池上限增减的词条会改池容量
 		changed.emit()
 	return pool_overflow()
 

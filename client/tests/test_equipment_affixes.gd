@@ -255,9 +255,10 @@ func _check(id: String, b: BuildState) -> bool:
 			return is_equal_approx(s.dmg_taken_mult, 0.25) and is_equal_approx(b.gold_multiplier(), 1.60)
 		"burn_heaven":   # 焚天：每 5s 流失 1% 生命 / 最终伤害 +20%
 			return is_equal_approx(s.core_hp_loss_per_5s, 0.01) and _has_approx(s.final_dmg_mults, 0.20)
-		"minimalism":   # 断舍离：池容量 -2 / 每羁绊 +4%（全乘区同时放大，实际约 +37% 输出）
+		"minimalism":   # 断舍离：金币收入 -20% / 每羁绊 +4%（全乘区同时放大，实际约 +37% 输出）；不再动羁绊池
 			b.take_bond_offer({"id": "zt_lunhai_daojing"})   # 道经：攻击 +10% → 应为 10.4%
-			return b.bond_pool_capacity == 8 and is_equal_approx(b.assemble_stats().atk_pct_bonus, 0.104)
+			return b.bond_pool_capacity == b.BOND_POOL_CAPACITY_BASE and is_equal_approx(b.gold_multiplier(), 0.80) \
+				and is_equal_approx(b.assemble_stats().atk_pct_bonus, 0.104)
 		"doom_pact":   # 厄运契约：抽取成本 +20% / 传说卡出现率 +50%
 			return is_equal_approx(b.bond_draw_cost(), 36.0) and is_equal_approx(b.effect_sum("legendary_draw_chance_mult"), 0.5)
 		"time_blade":   # 时之刃：攻速 -15% / 单次伤害 +40%
@@ -277,26 +278,24 @@ func _check(id: String, b: BuildState) -> bool:
 			return false   # 未登记的新词条
 
 
-## 联动增幅端到端：遮天修满时，组合联动「天帝雷罚」需要本词条才触发；所有联动效果 ×1.2
+## 联动增幅端到端：只把每条联动的效果 ×1.2，不再点亮任何联动
+## （2026-12-13：天帝雷罚改成「遮天修满 + 符文·战魂 ≥2 境」的固定搭配，不再要这条词条）
 func _check_synergy_amp(b: BuildState) -> bool:
 	if not is_equal_approx(b.effect_sum("synergy_effect_mult"), 0.20):
 		return false
 	var baseline := BuildState.new()
 	baseline.setup(b.pools, RandomNumberGenerator.new())
 	baseline.path_realm["zhutian"] = b.pools.path_max_realm("zhutian")
-	b.path_realm["zhutian"] = b.pools.path_max_realm("zhutian")
+	baseline.path_realm["generic_phys"] = 2
+	b.path_realm = baseline.path_realm.duplicate()
 	var s0: CombatStats = baseline.assemble_stats()
 	var s1: CombatStats = b.assemble_stats()
-	var thunder_baseline := false
-	var thunder_amp := false
-	for syn in baseline.active_synergies:
-		if str(syn.get("id", "")) == "emperor_thunder_judgment":
-			thunder_baseline = true
+	var thunder: bool = false
 	for syn in b.active_synergies:
 		if str(syn.get("id", "")) == "emperor_thunder_judgment":
-			thunder_amp = true
-	# 无词条：天帝雷罚不触发；有词条：触发，且原有每条联动效果都 ×1.2
-	if thunder_baseline or not thunder_amp:
+			thunder = true
+	# 战魂 2 境 → 天帝雷罚亮；有没有词条点亮的条数一样；原有每条联动效果都 ×1.2
+	if not thunder or baseline.active_synergies.size() != b.active_synergies.size():
 		return false
 	for v in s0.final_dmg_mults:
 		if not _has_approx(s1.final_dmg_mults, float(v) * 1.2):

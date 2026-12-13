@@ -27,7 +27,9 @@
             "bond_devoured_set": "zhutian"
           },
           {
-            "equipment_affix": "synergy_amp"
+            "path_realm": {
+              "generic_phys": ">=2"
+            }
           }
         ]
       },
@@ -35,7 +37,7 @@
         "final_dmg_mult": 2.0,
         "atk_pct_delta": 0.3
       },
-      "note": "三重终极——遮天满境+天帝拳+联动增幅"
+      "note": "三重终极——遮天满境 + 天帝拳 + 同流派符文（战魂）修至高级"
     },
     {
       "id": "zhutian_nine_secrets",
@@ -102,7 +104,9 @@
             "bond_devoured_set": "xingchenbian"
           },
           {
-            "equipment_affix": "synergy_amp"
+            "path_realm": {
+              "generic_magic": ">=4"
+            }
           }
         ]
       },
@@ -110,7 +114,7 @@
         "final_dmg_mult": 0.5,
         "lifesteal_pct": 0.1
       },
-      "note": "自成宇宙，万法归一——法术吸血终极续航"
+      "note": "自成宇宙，万法归一——星辰变修满 + 同流派符文（奥术）修满，法术吸血终极续航"
     },
     {
       "id": "chongmei_evolution",
@@ -139,7 +143,9 @@
             "bond_devoured_set": "chongmei"
           },
           {
-            "equipment_affix": "synergy_amp"
+            "path_realm": {
+              "generic_summon": ">=4"
+            }
           }
         ]
       },
@@ -147,7 +153,7 @@
         "final_dmg_mult": 1.5,
         "lifesteal_pct": 0.05
       },
-      "note": "吞噬白魇魔灵魂，化身魔人——宠魅体系招牌"
+      "note": "吞噬白魇魔灵魂，化身魔人——宠魅修满 + 同流派符文（灵契）修满，宠魅体系招牌"
     },
     {
       "id": "chongmei_zidi",
@@ -197,7 +203,9 @@
             "bond_devoured_set": "doupo"
           },
           {
-            "equipment_affix": "synergy_amp"
+            "path_realm": {
+              "generic_magic": ">=2"
+            }
           }
         ]
       },
@@ -206,7 +214,7 @@
         "hp_pct_delta": 0.2,
         "lifesteal_pct": 0.04
       },
-      "note": "三重终极——斗破满境+炎帝+联动增幅"
+      "note": "三重终极——斗破满境 + 炎帝 + 同流派符文（奥术）修至高级"
     }
   ]
 }

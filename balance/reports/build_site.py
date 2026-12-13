@@ -19,7 +19,6 @@ import html
 import json
 import shutil
 from datetime import datetime
-from decimal import ROUND_HALF_UP, Decimal
 import sys
 from pathlib import Path
 
@@ -36,8 +35,8 @@ from td_balance.economy import challenge_count, challenge_reward, challenge_unit
 REPO = "https://github.com/cbl315/roguelike-td"
 PROFILE_LABEL = {"greedy": "贪心（会玩的）", "novice": "新手"}
 PROFILE_NOTE = {
-    "greedy": "追最优卡；装备词条只按金币估值（不认战斗词条）",
-    "novice": "买得散、不追最优；会同时修几个体系",
+    "greedy": "追最优卡；装备词条只看输出（在满配构筑上按真实伤害公式实算），有输出词条一定拿，一张净正的都没有才按金币估值",
+    "novice": "买得散、不追最优；会同时修几个体系；装备词条只按金币估值",
 }
 KEY_WAVES = [1, 2, 4, 6, 8, 10, 13, 16, 19, 22, 25, 28, 30]
 CHALLENGE_MAX_WAVE = max(w for w in range(1, 31) if challenge_count(w))   # 金币挑战只到第几波（economy.yaml challenge.max_wave）
@@ -163,12 +162,11 @@ def _gold(x: float) -> str:
 
 
 def _pct(x, digits: int = 1) -> str:
-    """百分比，按十进制四舍五入。不能直接 f"{x * 100:.0f}"：浮点下 0.575 × 100 = 57.499…，
-    230/400 局会显示成 57% 而不是 58%，和 run_report 日志里的同一个数对不上。"""
+    """百分比（run_report.pct：按十进制四舍五入，和日志、文档里的读数是同一个数）；没有读数时留白。"""
     if x is None:
         return "—"
-    q = Decimal(str(float(x))) * 100
-    return f"{q.quantize(Decimal(1).scaleb(-digits), rounding=ROUND_HALF_UP):.{digits}f}%"
+    from . import run_report   # 延迟导入：run_report 要装模拟器，建站只读 JSON
+    return run_report.pct(x, digits)
 
 
 def _tag(status: str) -> str:
@@ -209,9 +207,11 @@ def render_index() -> str:
     curves = _try_load("curves")
     status = "good" if tests["all_passed"] else "bad"
     status_txt = "✅ 全部通过" if tests["all_passed"] else f"❌ {tests['failed']} 失败"
+    xfailed = tests.get("xfailed") or 0       # 预期失败：不算失败，但要让人看见（明知不过、挂起了的验收）
 
     stats = [
-        f'<div class="stat"><div class="num {status}">{tests["passed"]}</div><div class="lbl">单测通过 / {tests["total"]}</div></div>'
+        f'<div class="stat"><div class="num {status}">{tests["passed"]}</div><div class="lbl">单测通过 / {tests["total"]}'
+        + (f"（{xfailed} 条预期失败）" if xfailed else "") + "</div></div>"
     ]
     if run:
         for prof, a in run["profiles"].items():
@@ -232,8 +232,8 @@ def render_index() -> str:
         now_html = f"""
 <div class="card">
   <p>标准种子 {run['n_runs']} 局 × 两个画像：<b>{PROFILE_LABEL['greedy']} {_pct(g['win_rate'])}</b>
-  （目标带 {_pct(run['targets']['greedy'][0], 0)}–{_pct(run['targets']['greedy'][1], 0).replace('%', '')}）、
-  <b>{PROFILE_LABEL['novice']} {_pct(n['win_rate'])}</b>（目标带 {_pct(run['targets']['novice'][0], 0)}–{_pct(run['targets']['novice'][1], 0).replace('%', '')}）。</p>
+  （目标带 {_pct(run['targets']['greedy'][0], 0).replace('%', '')}–{_pct(run['targets']['greedy'][1], 0)}）、
+  <b>{PROFILE_LABEL['novice']} {_pct(n['win_rate'])}</b>（目标带 {_pct(run['targets']['novice'][0], 0).replace('%', '')}–{_pct(run['targets']['novice'][1], 0)}）。</p>
   <p>买完全部内容的中位波次：贪心 w{g['buy_done_wave']['median']}、新手 w{n['buy_done_wave']['median']}。
   死亡分布——贪心：{bands(g)}；新手：{bands(n)}。</p>
   <p>池满抉择（「先修哪个境界 / 哪张让位」）：至少替换过一次的局——新手 {replaced(n)}、贪心 {replaced(g)}
@@ -245,7 +245,7 @@ def render_index() -> str:
   贪心 {_pct(g['challenge']['gold_share_median'], 0)}、新手 {_pct(n['challenge']['gold_share_median'], 0)}。</p>
   <p class="note">按法是建模假设：贪心按「开了能打完才开」（打不完就不开、不挨金币弹），新手按「看到按钮就按」——每波都开，
   整波都要躲金币弹。真人玩家的「开不开」判断在两者之间。</p>
-  <p class="note">与 GDD §14.9 / §14.10 / §14.11 的校准表同一组种子；对不上说明改了数值没更新文档。细节见通关模拟页。</p>
+  <p class="note">与 GDD §14.16 的校准表同一组种子（历史各节同口径）；对不上说明改了数值没更新文档。细节见通关模拟页。</p>
 </div>"""
 
     entries = "".join(
@@ -274,6 +274,12 @@ def render_index() -> str:
             syn_effect = (f"<p>贪心画像的联动触发率 {_pct(g['synergy_trigger_rate'], 0)}——"
                           f"几乎没有没触发的局，没法拿两者对比。</p>")
 
+    # 「已知待决」里的读数：没有 run.json 时留白，不让首页整页报错
+    win_g = _pct(g["win_rate"]) if run else "—"
+    win_n = _pct(run["profiles"]["novice"]["win_rate"]) if run else "—"
+    starts = [v["novice"]["win_rate"] for v in (run.get("per_start") or {}).values()] if run else []
+    n_min, n_max = (f"{min(starts) * 100:.0f}", f"{max(starts) * 100:.0f}") if starts else ("?", "?")
+
     body = f"""
 <p class="subtitle">数值验证报告 · 每次 push 到 main 由 GitHub Actions 重跑脚本、重建本页</p>
 <div class="card"><div class="grid">{''.join(stats)}</div></div>
@@ -290,7 +296,8 @@ def render_index() -> str:
 </div>
 <h2>联动</h2>
 <div class="card">
-  <p>共 {len(syn)} 条（{syn_counts}）。触发条件统一是「修满某体系」，部分 EX 再叠一个条件。</p>
+  <p>共 {len(syn)} 条（{syn_counts}）。触发条件统一是「修满某体系」；EX 再叠一个条件——同流派的符文 ≥2 境或修满，
+  是固定搭配、不依赖任何词条（「九秘合一·神禁」只要求修满遮天）。</p>
   <p class="note">客户端里的呈现：首次触发弹演出卡（哪几条、合计把输出从多少提到多少），左上常驻「联动 ×N（输出 +X%）」，
   生效期间弹道转青；角色面板有联动图鉴和每条的条件进度，选卡时卡片上标「选此触发联动」。</p>
   {syn_effect or '<p class="note">通关模拟未生成，暂无触发率读数。</p>'}
@@ -301,8 +308,11 @@ def render_index() -> str:
   <p>✅ <b>核心玩法闭环</b>：开局 180 金、无体系 → 抽到种子解锁体系 → 羁绊三选一（集齐当前境界的全部羁绊才升境，池满要取舍）
   → 装备 / 里程碑词条（守关者考核）→ Boss Debuff 应对（换 / 删）→ 手动大招，共 30 波。</p>
   <p>✅ Web 导出 + 虚拟摇杆。iOS / Android 打包与服务端在 TODO。</p>
-  <p>⏳ <b>已知待决</b>：四个起点的强度差（境界越大升境越慢，遮天起点最弱）；通关率对终局阈值是台阶（满配构筑几乎同档）；
-  大招依赖度高于验收口径。详见 {_doc('README', 'README.md')}、{_doc('TODO', 'docs/TODO.md')}、{_doc('GDD', 'docs/GAME_DESIGN.md')}。</p>
+  <p>⏳ <b>已知待决</b>：「会玩的」{win_g}、新手 {win_n}，都在目标带上方一大截——目标带是按「只按金币选词条」的旧画像定的；
+  2026-12-13 画像改成认战斗词条、四条 EX 联动改成「体系 + 符文」的固定搭配之后，修满的构筑输出是所需的几十倍，
+  w21–30 基本没有墙，难度目标带和后半程曲线都要重定；大招伤害占比 1.8%，低于 5–15% 的验收带（单测里标成了预期失败）；
+  「联动增幅」在满配上仍值 +162%，约为第二条词条的三倍；四个起点的强度差（新手 {n_min}–{n_max}%）。
+  详见 {_doc('README', 'README.md')}、{_doc('TODO', 'docs/TODO.md')}、{_doc('GDD', 'docs/GAME_DESIGN.md')} §14.16。</p>
 </div>"""
     return _page("数值验证总览", body, "index")
 
@@ -355,7 +365,7 @@ def render_rules() -> str:
 <h2>升境与羁绊池</h2>
 <div class="card"><dl>
   <div class="kv"><dt class="dt">升境条件</dt><dd>当前境界的羁绊<b>全部</b>在池里才自动吞噬（免费）。境界有 {f['size_min']}–{f['size_max']} 张。</dd></div>
-  <div class="kv"><dt class="dt">羁绊池</dt><dd>上限 {f['capacity']} 张（诅咒「断舍离」−2）。池满时再拿卡要先选一张池中的丢掉；也可以取消并退全款。</dd></div>
+  <div class="kv"><dt class="dt">羁绊池</dt><dd>上限 {f['capacity']} 张（现行词条池里没有词条动它）。池满时再拿卡要先选一张池中的丢掉；也可以取消并退全款。</dd></div>
   <div class="kv"><dt class="dt">抽卡池</dt><dd>已选体系<b>当前境界</b>里还没拿到的羁绊 + 符文三系已解锁档位；升过境界的卡不再出现。共 {f['n_bonds']} 张羁绊。</dd></div>
 </dl></div>
 <table><thead><tr><th>体系</th><th>id</th><th>境界数</th><th>每境羁绊张数</th><th>合计</th></tr></thead>
@@ -433,8 +443,9 @@ def render_curves() -> str:
 <h2>30 波数据表</h2>
 <table><thead><tr><th>波次</th><th>相对上一波</th><th>单怪血量</th><th>怪物数</th><th>总血量</th><th>时长</th><th>所需 DPS</th><th>类型</th></tr></thead>
 <tbody>{table_rows}</tbody></table>
-<p class="note">终局三行（w28–30）是难度所在：满配构筑的 DPS 几乎同档（约 1.35×10¹²），能不能过取决于有没有战斗词条——
-所以通关率对终局阈值是台阶而不是斜坡（GDD §14.7）。</p>"""
+<p class="note">终局三行（w28–30）原本是难度所在（GDD §14.7）：四条词条全是经济 / 生存的满配约 1.35×10¹²，只有所需的 1.3 倍。
+2026-12-13 四条 EX 联动改成「体系 + 符文」的固定搭配之后，四体系和三条符文修满的构筑约 4.7×10¹³——是第 30 波所需的 45 倍，
+w21–30 基本没有墙了，后半程曲线待重定（GDD §14.16）。</p>"""
     return _page("波次曲线", body, "curves")
 
 
@@ -455,7 +466,7 @@ def render_run() -> str:
         hp = a["death_hp_buckets"]
         b = a["buy_done_wave"]
         sections += f"""
-<h2>{PROFILE_LABEL[prof]} <span class="mut" style="font-size:.75rem;font-weight:400">{_pct(a['win_rate'])} · 目标带 {_pct(d['targets'][prof][0], 0)}–{_pct(d['targets'][prof][1], 0).replace('%', '')}</span></h2>
+<h2>{PROFILE_LABEL[prof]} <span class="mut" style="font-size:.75rem;font-weight:400">{_pct(a['win_rate'])} · 目标带 {_pct(d['targets'][prof][0], 0).replace('%', '')}–{_pct(d['targets'][prof][1], 0)}</span></h2>
 <p class="subtitle">{_tag(d['target_status'][prof])} &nbsp; {PROFILE_NOTE[prof]}</p>
 <div class="card">
   <div class="grid">
@@ -481,8 +492,10 @@ def render_run() -> str:
 <h2>四起点矩阵</h2>
 <p class="subtitle">固定第一个种子 = 指定体系，每格 {d['per_start_runs']} 局。差距来自每个境界的羁绊张数：境界越大，升境越慢。</p>
 <div class="card"><table><thead><tr><th>起点</th>{matrix_head}</tr></thead><tbody>{matrix_rows}</tbody></table></div>
-<p class="note">通关率是台阶不是斜坡：活到 w28 的构筑 DPS 几乎同档，终局三行整档整档地放人或杀人（GDD §14.7）。
-「每波买多少、剩多少金币」见 <a href="economy.html">大厅购买</a>。</p>"""
+<p class="note">2026-12-13 之后没有终局墙了：四条 EX 联动改成「体系 + 符文」的固定搭配，修满的构筑（会玩的约 w24 起、新手约 w26 起）
+输出是所需的几十倍，没通关的局几乎都倒在 w20 以前。会玩的会拿输出词条（联动增幅 / 吞噬共鸣 / 断舍离 / 玻璃大炮 / 时之刃 / 焚天），
+新手不认战斗词条，读数全靠体系和符文本身抬起来。大招伤害占比掉到 1.8%（验收带 5–15%，GDD §11），难度重定档之后复测
+（GDD §14.16）。「每波买多少、剩多少金币」见 <a href="economy.html">大厅购买</a>。</p>"""
     return _page("通关模拟", body, "run")
 
 

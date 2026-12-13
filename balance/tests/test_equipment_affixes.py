@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 import yaml
 
@@ -18,11 +20,18 @@ from td_balance.player import PlayerState
 from td_balance.rogue_pools import RoguePools
 from td_balance.rng import RNG
 from td_balance.strategy import (
+    EQUIP_MAX_LEVEL,
+    NoviceStrategy,
+    SimpleStrategy,
+    affix_dps_gain,
     affix_value,
     bond_draw_cost_with_affixes,
+    build_power,
     double_gold_chance_of,
     earn,
+    economy_value,
     equip_upgrade_cost_with_affixes,
+    full_build_projection,
     gold_mult_of,
     gold_per_sec_of,
     per_kill_bonus_of,
@@ -96,16 +105,22 @@ def test_resolver_handles_affix_offense_and_survival_keys():
     assert abs(pc.survival.heal_on_kill_pct - 0.01) < 1e-9
 
 
-def test_minimalism_scales_bond_effects_and_shrinks_pool():
-    """断舍离：每张羁绊卡效果 ×1.04（全乘区同时放大，实际约 +37% 输出），羁绊池容量 10 → 8。"""
+def test_minimalism_costs_gold_not_pool_slots():
+    """断舍离：每张羁绊卡效果 ×1.04（全乘区同时放大，满配约 +37% 输出），代价是金币收入 −20%。
+    2026-12-13 之前代价是羁绊池容量 −2：拿两张剩 6 格、三张剩 4 格，而遮天每个境界至少 5 张——第三张等于把遮天
+    永远锁在第 1 境之前。现在没有任何词条动池子上限。"""
     pools = _pools()
-    base = PlayerState()
+    plain = PlayerState()
     cursed = _state_with("minimalism")
-    base.bond_pool.append("zt_lunhai_daojing")   # 道经：攻击 +10%
+    plain.bond_pool.append("zt_lunhai_daojing")   # 道经：攻击 +10%
     cursed.bond_pool.append("zt_lunhai_daojing")
-    assert abs(resolve_player(base, pools).offense._atk_pct_bonus - 0.10) < 1e-9
+    assert abs(resolve_player(plain, pools).offense._atk_pct_bonus - 0.10) < 1e-9
     assert abs(resolve_player(cursed, pools).offense._atk_pct_bonus - 0.104) < 1e-9
-    assert cursed.bond_pool_capacity == 8
+    assert abs(gold_mult_of(cursed) - 0.8) < 1e-9
+    for _ in range(3):
+        take_affix(cursed, AFFIXES["minimalism"])
+    assert cursed.bond_pool_capacity == plain.bond_pool_capacity == 10
+    assert "bond_pool_capacity_delta" not in {k for a in AFFIXES.values() for k in a.effect}
 
 
 def test_scaled_effect_keeps_non_numeric_and_survives_count_keys():
@@ -147,10 +162,12 @@ def test_affixes_modify_draw_and_upgrade_costs():
                - (base_equip - 3.0)) < 1e-9
 
 
-# ── 联动：按词条 id 精确触发 + 联动增幅 ──
+# ── 联动：只看境界，不依赖词条；联动增幅只放大联动效果 ──
 
 
-def test_synergy_requires_equipment_affix_and_is_amped():
+def test_synergies_need_no_affix_and_amp_only_scales_them():
+    """2026-12-13：四条 EX 的触发条件从「持有联动增幅」换成本体系符文（固定搭配）；
+    「联动增幅」只剩「联动效果 +20%」——同一份满配数据在客户端引擎里核对着（client/tests/test_synergy.gd）。"""
     pools = _pools()
     engine = SynergyEngine()
     zhutian_max = len(next(p for p in pools.paths if p.id == "zhutian").realms)
@@ -160,21 +177,23 @@ def test_synergy_requires_equipment_affix_and_is_amped():
         return apply_synergies(pc, state, pools, engine), pc
 
     base = PlayerState()
-    base.path_realm["zhutian"] = zhutian_max
+    base.path_realm = {"zhutian": zhutian_max}
     ids0, pc0 = active(base)
-    assert "emperor_thunder_judgment" not in ids0        # 没有「联动增幅」→ 组合联动不触发
+    assert "zhutian_emperor_fist" in ids0 and "emperor_thunder_judgment" not in ids0   # 战魂没修 → 雷罚不亮
+    base.path_realm["generic_phys"] = 2
+    ids1, pc1 = active(base)
+    assert "emperor_thunder_judgment" in ids1                                       # 战魂 ≥2 境 → 亮，不需要词条
 
     amped = _state_with("synergy_amp")
-    amped.path_realm["zhutian"] = zhutian_max
-    ids1, pc1 = active(amped)
-    assert "emperor_thunder_judgment" in ids1
+    amped.path_realm = dict(base.path_realm)
+    ids2, pc2 = active(amped)
+    assert ids2 == ids1                                                            # 联动增幅不再点亮任何联动
     # 遮天三条联动各带一条 final_dmg_mult，排在境界 reward 之后：
     # 境界 reward 部分原样不变，只有联动贡献 ×1.2
-    tail0 = pc0.offense.final_dmg_mults[-len(ids0):]
     tail1 = pc1.offense.final_dmg_mults[-len(ids1):]
-    assert pc0.offense.final_dmg_mults[:-len(ids0)] == pc1.offense.final_dmg_mults[:-len(ids1)]
-    assert all(any(abs(x - v * 1.2) < 1e-9 for x in tail1) for v in tail0)
-    assert len(tail1) == len(ids1)
+    tail2 = pc2.offense.final_dmg_mults[-len(ids2):]
+    assert pc1.offense.final_dmg_mults[:-len(ids1)] == pc2.offense.final_dmg_mults[:-len(ids2)]
+    assert len(tail1) == len(ids1) and all(abs(x - v * 1.2) < 1e-9 for x, v in zip(tail2, tail1))
 
 
 # ── 抽取权重 / 估值 ──
@@ -234,6 +253,130 @@ def test_equipment_levels_mirror_client():
     for lv in (1, 2):
         s.accumulated_effects.append(pools.equip_level_reward(lv))
     assert gold_per_sec_of(s) == 1.0 and per_kill_bonus_of(s) == 0.5
+
+
+# ── 会玩的怎么选词条（2026-12-13）：在满配构筑上量输出增益，纯金币只作兜底 ──
+
+DPS_AFFIXES = {"synergy_amp", "devour_resonance", "minimalism", "glass_cannon", "time_blade", "burn_heaven", "fragility"}
+
+
+def _just_started(seed: int = 11) -> tuple[PlayerState, RoguePools]:
+    """刚解锁遮天、一条词条都还没拿的状态——第一次里程碑三选一就在这前后。"""
+    s = PlayerState(gold=180)
+    s.path_realm["zhutian"] = 0
+    return s, RoguePools(RNG(seed=seed))
+
+
+def test_full_build_projection_is_the_endgame_build():
+    s, pools = _just_started()
+    full = full_build_projection(s, pools)
+    assert full.path_realm == {p.id: len(p.realms) for p in pools.paths}
+    assert next(iter(full.path_realm)) == "zhutian"            # 起点体系排第一：它决定弹道的伤害类型
+    assert sorted(full.devoured_bonds) == sorted(b.id for b in pools.bonds if b.effect)
+    assert full.equip_level == EQUIP_MAX_LEVEL and full.third_pet_id == "dragon" and full.bond_pool == []
+
+    # 已经拿了的词条照带（效果 + id）；第三魂宠已选就用选中的
+    take_affix(s, AFFIXES["time_blade"])
+    s.third_pet_id = "wind"
+    full = full_build_projection(s, pools)
+    assert full.equip_affix_ids == ["time_blade"] and full.equip_affixes == [dict(AFFIXES["time_blade"].effect)]
+    assert full.third_pet_id == "wind"
+    # 和原状态不共用列表：估值时往满配上临时叠词条，不能改到真实状态
+    full.equip_affixes.append({})
+    full.equip_affix_ids.append("probe")
+    assert s.equip_affix_ids == ["time_blade"] and len(s.equip_affixes) == 1
+    assert s.path_realm == {"zhutian": 0} and s.equip_level == 0
+
+
+def test_affix_dps_gain_measures_real_power_on_full_build():
+    """满配上每条词条的输出增益（2026-12-13 的读数）。四条 EX 挂在体系 + 符文上，满配 11 条联动全亮、不需要词条。"""
+    s, pools = _just_started()
+    full = full_build_projection(s, pools)
+    base = build_power(full, pools)
+    assert len(SynergyEngine().active(full, pools)) == 11
+
+    def gain(aid: str) -> float:
+        return affix_dps_gain(AFFIXES[aid], full, pools, base)
+
+    for aid in ("gold_per_sec_plus_2", "gold_lump_2", "extra_reroll", "doom_pact",
+                "holy_spring", "vitality_core", "blood_pact"):
+        assert gain(aid) == 0.0                                # 纯经济 / 生存：不动输出
+    assert 1.4 < gain("synergy_amp") < 1.8                     # 11 条联动的效果各 ×1.2
+    assert 0.45 < gain("devour_resonance") < 0.5
+    assert 0.3 < gain("minimalism") < 0.4
+    assert 0.3 < gain("glass_cannon") < 0.4
+    assert 0.25 < gain("time_blade") < 0.35                    # −15% 攻速换 +40% 单发：净赚
+    assert 0.19 < gain("burn_heaven") < 0.21
+    assert 0.0 < gain("atk_from_gold") < 0.01                  # 满配上加法池早满了，+5% 攻击不值钱
+    assert gain("misers_curse") < 0.0
+    # 量完还原；base 传不传结果一样
+    assert full.equip_affixes == [] and full.equip_affix_ids == []
+    assert affix_dps_gain(AFFIXES["time_blade"], full, pools) == gain("time_blade")
+
+
+def test_greedy_pick_affix_maxes_output():
+    s, pools = _just_started()
+    strat = SimpleStrategy()
+
+    def pick(*ids: str) -> str:
+        return strat.pick_affix([AFFIXES[i] for i in ids], s, 5, pools).id
+
+    # 旧规则只按金币估值：时之刃 200 金 < 财源滚滚 600 金，四张战斗词条一张不拿
+    assert affix_value(AFFIXES["time_blade"].effect, 5, 5) < affix_value(AFFIXES["gold_per_sec_plus_2"].effect, 5, 5)
+    assert pick("time_blade", "gold_per_sec_plus_2", "gold_lump_2") == "time_blade"
+    assert pick("synergy_amp", "devour_resonance", "gold_per_sec_plus_2") == "synergy_amp"
+    assert pick("glass_cannon", "holy_spring", "gold_per_sec_plus_2") == "glass_cannon"   # 只看输出：玻璃大炮拿，圣泉不算
+    # 没有净正的：不伤输出的里挑经济估值最高的——生存词条不折成金币（只看输出）
+    assert economy_value(AFFIXES["holy_spring"].effect, 5, 5) == 0.0
+    assert economy_value(AFFIXES["blood_pact"].effect, 5, 5) > 0.0        # 血祭的经济部分（金币 +60%）照算
+    assert pick("holy_spring", "gold_per_sec_plus", "gold_lump") == "gold_per_sec_plus"
+    # 生机核心按金币估值是 40 金、抽卡折扣 36 金：按金币估值会拿生机核心，会玩的拿折扣
+    assert affix_value(AFFIXES["vitality_core"].effect, 5, 5) > affix_value(AFFIXES["bond_draw_discount"].effect, 5, 5)
+    assert pick("vitality_core", "bond_draw_discount", "holy_spring") == "bond_draw_discount"
+    assert pick("gold_per_sec_plus", "gold_per_sec_plus_2", "gold_lump_2") == "gold_per_sec_plus_2"
+    assert pick("blood_pact", "gold_lump", "doom_pact") == "blood_pact"                   # 血祭不伤输出：金币 +60%
+    # 都伤输出（现行池里只有守财奴一条，另一条是合成的）：拿伤得最轻的
+    heavy = SimpleNamespace(id="atk_down", effect={"atk_pct_delta": -0.5}, polarity="curse")
+    assert strat.pick_affix([heavy, AFFIXES["misers_curse"]], s, 5, pools).id == "misers_curse"
+    assert strat.pick_affix([], s, 5, pools) is None
+    # 选词条只是在满配上试算，不改真实状态
+    assert s.equip_affixes == [] and s.equip_affix_ids == [] and s.path_realm == {"zhutian": 0}
+
+
+def test_novice_pick_affix_still_gold_only():
+    """新手不认战斗词条（和 2026-12-13 之前所有画像一样）：看得懂金币加成就拿，30% 乱选。"""
+    s, pools = _just_started()
+    novice = NoviceStrategy()
+    options = [AFFIXES[i] for i in ("time_blade", "gold_per_sec_plus_2", "gold_lump_2")]
+    with patch.object(pools.rng, "float", return_value=0.9):                 # 不走乱选分支
+        assert novice.pick_affix(options, s, 5, pools).id == "gold_per_sec_plus_2"
+        # 金币估值表里生存词条也有当量：生机核心（40 金）排在抽卡折扣（36 金）前面——会玩的只看输出，不这么排
+        assert novice.pick_affix([AFFIXES[i] for i in ("vitality_core", "bond_draw_discount", "holy_spring")],
+                                 s, 5, pools).id == "vitality_core"
+    with patch.object(pools.rng, "float", return_value=0.1), \
+            patch.object(pools.rng, "choice", return_value=AFFIXES["time_blade"]):
+        assert novice.pick_affix(options, s, 5, pools).id == "time_blade"
+
+
+def test_greedy_takes_output_affix_whenever_offered():
+    """整局回归：三选一里只要有输出词条，会玩的一定拿其中一条——输出词条在满配上都是净正的，经济 / 生存的是 0。"""
+    from td_balance.run_sim import simulate_run
+
+    seen: set[str] = set()
+    wrong: list[str] = []
+
+    class Recorder(SimpleStrategy):
+        def pick_affix(self, options, state, wave, pools):
+            aff = super().pick_affix(options, state, wave, pools)
+            offered = {a.id for a in options}
+            if offered & DPS_AFFIXES and aff.id not in DPS_AFFIXES:
+                wrong.append(f"w{wave}: {sorted(offered)} → {aff.id}")
+            return aff
+
+    for seed in range(24):
+        seen.update(simulate_run(seed=seed, strategy=Recorder()).equip_affix_ids)
+    assert not wrong, wrong
+    assert seen & {"devour_resonance", "time_blade", "burn_heaven", "minimalism"}
 
 
 # ── 集成：整局模拟只从装备池里拿词条 ──

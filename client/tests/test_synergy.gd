@@ -66,29 +66,35 @@ func _init():
 		_print_active(build)
 		print("  ❌ FAIL: 联动未触发")
 		failed += 1
-	# 反向断言：没选「联动增幅」时，组合联动「天帝雷罚」不该触发
-	# （旧实现 _has_affix 恒为 true → 无需词条即可白拿；2026-12 改为按已选词条精确判断）
+	# 反向断言：符文·战魂没修到 2 境时，「天帝雷罚」不该触发
+	# （2026-12-13 起它的条件是「遮天修满 + 战魂 ≥2 境」的固定搭配；此前是持有词条「联动增幅」）
 	if _has_synergy(build, "emperor_thunder_judgment"):
-		print("  ❌ FAIL: 未选「联动增幅」却触发了天帝雷罚")
+		print("  ❌ FAIL: 战魂没修却触发了天帝雷罚")
 		failed += 1
 	else:
-		print("  ✅ PASS: 无「联动增幅」→ 天帝雷罚不触发")
+		print("  ✅ PASS: 战魂没修 → 天帝雷罚不触发")
 
-	# ── 测试 3：修满遮天 + 装备词条 → 天帝雷罚 ──
-	print("\n[测试3] 修满遮天 + 装备词条(synergy_amp) → 天帝雷罚 (final +200%)")
-	build.path_realm = {"zhutian": 9}
+	# ── 测试 3：修满遮天 + 符文·战魂 ≥2 境 → 天帝雷罚（固定搭配，不看词条）──
+	print("\n[测试3] 修满遮天 + 符文·战魂 ≥2 境 → 天帝雷罚 (final +200%)")
 	build.bond_pool = []
 	build.devoured_bonds = _ZHUTIAN_DEVOURED.duplicate()
-	# 真的选上「联动增幅」（走里程碑选词条的正式入口）
+	build.path_realm = {"zhutian": 9, "generic_phys": 1}
+	build.assemble_stats()
+	var ok3a: bool = not _has_synergy(build, "emperor_thunder_judgment")   # 战魂才 1 境：不触发
+	# 真的选上「联动增幅」（走里程碑选词条的正式入口）：它不再点亮任何联动
 	build.take_milestone_affix({"id": "synergy_amp", "name": "联动增幅", "polarity": "positive",
 		"effect": {"synergy_effect_mult": 0.20}})
+	build.path_realm = {"zhutian": 9}
+	build.assemble_stats()
+	var ok3b: bool = not _has_synergy(build, "emperor_thunder_judgment")   # 只有词条、没有战魂：不触发
+	build.path_realm = {"zhutian": 9, "generic_phys": 2}
 	var stats3: Object = build.assemble_stats()
-	if _has_synergy(build, "emperor_thunder_judgment"):
-		print("  ✅ PASS: 天帝雷罚触发, final_mult=%.2f" % _final_mult(stats3))
+	if ok3a and ok3b and _has_synergy(build, "emperor_thunder_judgment"):
+		print("  ✅ PASS: 战魂 1 境不触发 / 只有词条不触发 / 战魂 2 境触发, final_mult=%.2f" % _final_mult(stats3))
 		passed += 1
 	else:
 		_print_active(build)
-		print("  ❌ FAIL: 天帝雷罚未触发")
+		print("  ❌ FAIL: 天帝雷罚触发不对（1 境不触发 %s / 只有词条不触发 %s）" % [ok3a, ok3b])
 		failed += 1
 
 	# ── 测试 4：Bug回归 — 吞噬后联动仍触发（不丢失）──
@@ -244,9 +250,8 @@ func _init():
 	var final_bond: String = str(last_realm[last_realm.size() - 1])
 	var ids11: Array = _ids(b11.synergy_preview(final_bond))
 	var ok11a: bool = ids11.has("zhutian_emperor_fist") and ids11.has("zhutian_nine_secrets") and not ids11.has("emperor_thunder_judgment")
-	# 选了「联动增幅」之后：同一张卡连天帝雷罚一起预览出来
-	b11.take_milestone_affix({"id": "synergy_amp", "name": "联动增幅", "polarity": "positive",
-		"effect": {"synergy_effect_mult": 0.20}})
+	# 符文·战魂修到 2 境之后（天帝雷罚的条件：遮天修满 + 战魂 ≥2 境）：同一张卡连天帝雷罚一起预览出来
+	b11.path_realm["generic_phys"] = 2
 	var ids11b: Array = _ids(b11.synergy_preview(final_bond))
 	var ok11b: bool = ids11b.has("emperor_thunder_judgment")
 	# 不在当前境界里的卡 / 还差两境时：不会触发
@@ -254,10 +259,10 @@ func _init():
 	b11.path_realm = {"zhutian": 7}
 	var ok11d: bool = b11.synergy_preview(final_bond).is_empty()
 	if ok11a and ok11b and ok11c and ok11d:
-		print("  ✅ PASS: 最后一境差一张 → 预览出 %s；带「联动增幅」再加天帝雷罚；其余情况不预览" % str(ids11))
+		print("  ✅ PASS: 最后一境差一张 → 预览出 %s；战魂修到 2 境再加天帝雷罚；其余情况不预览" % str(ids11))
 		passed += 1
 	else:
-		print("  ❌ FAIL: 预览=%s / 带词条=%s / 已吞噬的卡=%s / 还差两境=%s" % [str(ids11), ok11b, ok11c, ok11d])
+		print("  ❌ FAIL: 预览=%s / 带战魂=%s / 已吞噬的卡=%s / 还差两境=%s" % [str(ids11), ok11b, ok11c, ok11d])
 		failed += 1
 
 	# ── 测试 12：重入守卫——synergy_triggered 的处理方里再调 assemble_stats 不会重复发信号 ──
@@ -278,6 +283,49 @@ func _init():
 		passed += 1
 	else:
 		print("  ❌ FAIL: 发了 %s，期望 [zhutian_emperor_fist, zhutian_nine_secrets]" % str(fired))
+		failed += 1
+
+	# ── 测试 13：四条 EX 挂在「体系 + 符文」上，不需要词条；联动增幅只放大联动效果（2026-12-13）──
+	# 此前这四条要持有「联动增幅」才触发（满配上 ×85，而那条词条只是随机三选一里的一条）。
+	# 模拟端同一份数据的读数见 balance/tests/test_synergy_engine.py、test_equipment_affixes.py。
+	print("\n[测试13] 满配（四体系 + 三条符文修满）→ 11 条联动全亮；联动增幅只把联动效果 ×1.2")
+	var b13: Object = BuildStateScript.new()
+	b13.setup(pools, rng)
+	var all_bonds13: Array = []
+	for bond in pools._bonds:
+		if not (bond.get("effect", {}) as Dictionary).is_empty():
+			all_bonds13.append(str(bond.get("id", "")))
+	b13.devoured_bonds = all_bonds13
+	var realms13: Dictionary = {}
+	for p in pools._paths:
+		realms13[str(p.get("id", ""))] = pools.path_max_realm(str(p.get("id", "")))
+	b13.path_realm = realms13
+	b13.third_pet_id = "dragon"
+	var without13: Object = b13.assemble_stats(true, false)
+	var ids13: Array = _ids(b13.active_synergies)
+	ids13.sort()
+	var want13: Array = ["chongmei_evolution", "chongmei_half_demon", "chongmei_zidi", "doupo_yandi",
+		"doupo_yaolao_legacy", "emperor_thunder_judgment", "xingchenbian_blackhole", "xingchenbian_star",
+		"xingchenbian_universe", "zhutian_emperor_fist", "zhutian_nine_secrets"]
+	# 带上联动增幅：联动的条数不变；每条联动自己的最终伤害那一项 ×1.2，最终乘区按这个算
+	var expected13 := 1.0
+	for syn in b13.active_synergies:
+		var eff: Dictionary = syn.get("effect", {})
+		if eff.has("final_dmg_mult"):
+			var x: float = float(eff["final_dmg_mult"])
+			expected13 *= (1.0 + 1.2 * x) / (1.0 + x)
+	b13.take_milestone_affix({"id": "synergy_amp", "name": "联动增幅", "polarity": "positive",
+		"effect": {"synergy_effect_mult": 0.20}})
+	var with13: Object = b13.assemble_stats(true, false)
+	var ratio13: float = _final_mult(with13) / _final_mult(without13)
+	if ids13 == want13 and b13.active_synergies.size() == ids13.size() and absf(ratio13 - expected13) < 1e-6:
+		print("  ✅ PASS: %d 条联动全亮；带联动增幅还是 %d 条，最终乘区 ×%.2f（= 各条联动的最终伤害项 ×1.2）" % [
+			ids13.size(), b13.active_synergies.size(), ratio13])
+		passed += 1
+	else:
+		_print_active(b13)
+		print("  ❌ FAIL: 联动 %d 条 / 带词条后 %d 条；最终乘区 ×%.2f（期望 ×%.2f）" % [
+			ids13.size(), b13.active_synergies.size(), ratio13, expected13])
 		failed += 1
 
 	# ── 总结 ──

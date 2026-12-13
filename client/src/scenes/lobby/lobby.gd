@@ -42,7 +42,7 @@ var _replace_mode: bool = false       # 池满替换模式：显示池子让玩�
 var _pending_offer: Dictionary = {}   # 替换模式下待入池的新羁绊
 var _milestone_select_mode: bool = false  # 装备里程碑 3 选 1 模式
 var _pending_milestone_options: Array = [] # 里程碑候选词条
-var _discard_mode: bool = false                # 断舍离超额：池上限被压到持有数以下，丢够才能关面板（GDD §6.2）
+var _discard_mode: bool = false                # 池上限超额：词条把池上限压到持有数以下，丢够才能关面板（GDD §6.2）
 
 @onready var _gold_label: Label = $TopBar/GoldLabel
 @onready var _info_label: Label = $TopBar/InfoLabel
@@ -128,7 +128,7 @@ func open_equipment() -> void:
 
 
 ## 关面板。里程碑词条三选一期间不许关（关了等于把已经付过钱的词条丢掉）；
-## 断舍离超额没丢够也不许关（丢了才能继续，否则超出的羁绊白吃加成）。
+## 池上限超额没丢够也不许关（丢了才能继续，否则超出的羁绊白吃加成）。
 ## 付费抽卡后还没拿卡就关（稍后再选 / ESC / 切去装备页再关 / 池满取消）：退全款，
 ## 候选锁定到下一波开始（_locked_offers）——再抽卡看到的是同样的候选，刷不出新的。
 func close() -> void:
@@ -186,7 +186,7 @@ func _render() -> void:
 			NumFmt.short(stats.expected_dps(20.0)), NumFmt.short(stats.single_target_dps(20.0))]
 		_realm_label.text = _realm_text()
 		_update_draw_hint()
-	# 断舍离超额：丢够之前只渲染丢弃界面；刚丢够（overflow 归 0）则退出丢弃模式回到普通界面
+	# 池上限超额：丢够之前只渲染丢弃界面；刚丢够（overflow 归 0）则退出丢弃模式回到普通界面
 	if _discard_mode:
 		if build.pool_overflow() > 0:
 			_render_discard_mode()
@@ -353,8 +353,9 @@ func _on_replace_cancel() -> void:
 	close()
 
 
-## 断舍离把羁绊池上限压到持有数以下：列出池中羁绊，点一张丢一张，丢够才能关面板（GDD §6.2）。
-## 此前不处理——池满时拿断舍离，10 张全留着白吃「每羁绊 +30%」，代价从不生效。
+## 词条把羁绊池上限压到持有数以下：列出池中羁绊，点一张丢一张，丢够才能关面板（GDD §6.2）。
+## 此前不处理——池满时拿「断舍离」，10 张全留着白吃「每羁绊」加成，代价从不生效。
+## 断舍离 2026-12-13 改成金币 −20%、不再动池子；现行词条池里没有词条动池上限，这条流程留着。
 func _render_discard_mode() -> void:
 	card_click_rects.clear()
 	for c in _cards_container.get_children():
@@ -375,7 +376,7 @@ func _render_discard_mode() -> void:
 		call_deferred("_record_card_rect", card, i)
 
 
-## 断舍离超额：点了池中某张卡 = 丢弃它
+## 池上限超额：点了池中某张卡 = 丢弃它
 func _on_discard_pick(idx: int) -> void:
 	if idx < 0 or idx >= build.bond_pool.size():
 		return
@@ -524,7 +525,7 @@ func _on_milestone_pick(idx: int) -> void:
 	# 先退出三选一再入账：入账触发 changed → _render，不能让旧的里程碑卡片留下点击区域
 	_milestone_select_mode = false
 	_pending_milestone_options = []
-	# 事先进入丢弃模式：断舍离把池上限压到持有数以下时，入账触发的 _render 直接渲染丢弃界面
+	# 事先进入丢弃模式：词条把池上限压到持有数以下时，入账触发的 _render 直接渲染丢弃界面
 	_discard_mode = true
 	if build.take_milestone_affix(chosen) > 0:
 		return   # 超额：丢弃界面已渲染，丢够才能关面板（GDD §6.2）
@@ -820,7 +821,7 @@ func _on_pick(idx: int) -> void:
 	if _replace_mode:
 		_on_replace_pick(idx)
 		return
-	# 断舍离超额：点击池中卡片 = 丢弃它
+	# 池上限超额：点击池中卡片 = 丢弃它
 	if _discard_mode:
 		_on_discard_pick(idx)
 		return
@@ -881,7 +882,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not visible:
 		return
 	if _discard_mode:
-		return   # 断舍离没丢够：Tab / ESC 都不响应，只能点卡片丢弃
+		return   # 池上限超额没丢够：Tab / ESC 都不响应，只能点卡片丢弃
 	if event is InputEventKey and event.pressed and event.keycode == KEY_TAB:
 		_on_toggle_tab()
 		get_viewport().set_input_as_handled()

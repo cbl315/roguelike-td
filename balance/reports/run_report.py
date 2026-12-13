@@ -5,9 +5,11 @@ GDD 的校准表用的是同一组种子（0..N-1）：站点上的数字应当�
 对不上，说明有人改了数值没更新文档（或反之）。
 
 画像（td_balance.strategy）：
-  greedy  SimpleStrategy  会玩的：追最优卡，词条估值只算金币
-  novice  NoviceStrategy  新手：买得散、不追最优
-目标带（GDD §10）：贪心 40–55%（现档锚 42%）、新手 30–40%。
+  greedy  SimpleStrategy  会玩的：追最优卡；里程碑词条只看输出（在「这一局打到满配」的构筑上按真实伤害公式实算提升多少，
+                        有输出词条一定拿，一张净正的都没有才按金币估值）——2026-12-13 起认战斗词条（GDD §14.16）
+  novice  NoviceStrategy  新手：买得散、不追最优；词条只按金币估值
+目标带（GDD §10）：贪心 40–55%、新手 30–40%。两条带都是 2026-12-13 之前定的：当天画像改成认战斗词条、四条 EX 联动改成
+「体系 + 符文」的固定搭配之后读数在带的上方一大截（98.3% / 77.0%），带子和后半程曲线都要重定（TODO.md）。
 四起点矩阵：固定第一个种子 = 指定体系（fixed_path），每格 PER_START_RUNS 局。
 """
 from __future__ import annotations
@@ -16,6 +18,7 @@ import json
 import os
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from statistics import mean, median
 from typing import NamedTuple
@@ -120,6 +123,13 @@ def band_status(win_rate: float, band) -> str:
     if lo <= win_rate <= hi:
         return "ok"
     return "edge" if lo - EDGE <= win_rate <= hi + EDGE else "off"
+
+
+def pct(x: float, digits: int = 1) -> str:
+    """百分比，按十进制四舍五入。日志和站点（build_site._pct）共用它，文档里的读数以它为准。
+    不能直接写 f"{x * 100:.1f}"：393/400 = 98.25% 会显示成 98.2%（浮点乘法 + 银行家舍入），这里是 98.3%。"""
+    q = Decimal(str(float(x))) * 100
+    return f"{q.quantize(Decimal(1).scaleb(-digits), rounding=ROUND_HALF_UP):.{digits}f}%"
 
 
 def _lobby_stats(records: list[dict], starting_gold: float) -> dict:
@@ -273,7 +283,7 @@ def simulate(n_runs: int = N_RUNS, per_start_runs: int = PER_START_RUNS, paralle
         "targets": {k: list(v) for k, v in TARGETS.items()},
         "target_status": {prof: band_status(profiles[prof]["win_rate"], TARGETS[prof]) for prof in PROFILES},
         "verdict": "；".join(
-            f"{LABELS[prof]} {profiles[prof]['win_rate']*100:.1f}%（目标带 {TARGETS[prof][0]*100:.0f}–{TARGETS[prof][1]*100:.0f}%）"
+            f"{LABELS[prof]} {pct(profiles[prof]['win_rate'])}（目标带 {TARGETS[prof][0]*100:.0f}–{TARGETS[prof][1]*100:.0f}%）"
             for prof in PROFILES),
     }
 
@@ -295,7 +305,7 @@ def main() -> dict:
         lo, hi = data["targets"][prof]
         band = {"ok": "✅", "edge": "≈ 贴线", "off": "⚠️ 偏离"}[data["target_status"][prof]]
         d = a["buy_done_wave"]
-        print(f"  {prof:7s} 通关 {a['win_rate']*100:5.1f}% {band}（目标 {lo*100:.0f}–{hi*100:.0f}%）"
+        print(f"  {prof:7s} 通关 {pct(a['win_rate']):>6} {band}（目标 {lo*100:.0f}–{hi*100:.0f}%）"
               f"  买完全部内容：p10/中位/p90 = w{d['p10']}/w{d['median']}/w{d['p90']}"
               f"（{d['never']} 局没买完）  中位死波 w{a['median_death_wave']}")
         # 占比打精确值（400 局里每局 0.25%，两位小数够）；日志里不取整，免得和站点的取整方式对不上
@@ -314,7 +324,7 @@ def main() -> dict:
         print("          逐波达成率：" + "  ".join(f"w{w} {share_pct(ch['win_rate_per_wave'][w - 1])}%" for w in picks) + "\n")
     print("  四起点（固定第一个种子）：")
     for path, cells in data["per_start"].items():
-        print("   ", f"{path:13s}", "  ".join(f"{prof} {c['win_rate']*100:5.1f}%" for prof, c in cells.items()))
+        print("   ", f"{path:13s}", "  ".join(f"{prof} {pct(c['win_rate'])}" for prof, c in cells.items()))
     path = write_json(data)
     print(f"\n  JSON: {path}")
     return data

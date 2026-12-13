@@ -20,7 +20,9 @@ Strategy.spend_lobby(state, pools, econ, wave, wave_params, reroll_delta) -> lis
 玩家模型：
   SimpleStrategy    会玩的玩家（greedy）：下一波 DPS 没到所需的 SAFETY_MARGIN 倍 → 钱都投羁绊保命；
                     够安全 → 有钱就升装备（逐级收入回本极快），买不起就攒钱。
-  NoviceStrategy    半新手：30% 乱选、不用免费刷新；进大厅金币 >200 才想起升装备。
+                    里程碑词条只看输出（在「这一局打到满配」的构筑上算输出提升，见 affix_dps_gain），
+                    一张净正的都没有才按经济估值兜底（生存词条不折成金币）。
+  NoviceStrategy    半新手：30% 乱选、不用免费刷新；进大厅金币 >200 才想起升装备；词条按金币估值选。
   MonoPathStrategy  纯单修：只在主体系卡里挑。
 """
 from __future__ import annotations
@@ -28,7 +30,7 @@ from __future__ import annotations
 from dataclasses import replace as _replace
 
 from .combat import damage as _dmg_mod
-from .combat_stats import effect_sum, resolve_player, resolve_pets
+from .combat_stats import PlayerCombat, effect_sum, resolve_player, resolve_pets
 from .curves import WaveParams, required_dps
 from .economy import EconomyParams, bond_draw_cost, equip_upgrade_cost, load_economy_params
 from .loader import load_equipment, load_wave_params
@@ -140,9 +142,10 @@ def reroll_cap_of(state, econ: EconomyParams, debuff_delta: int = 0) -> int:
 def take_affix(state, aff, econ: EconomyParams | None = None, pools: RoguePools | None = None,
                do=None) -> int:
     """选中一条装备里程碑词条（客户端 BuildState.take_milestone_affix + 大厅丢弃流程同口径）：
-    记 id（联动 equipment_affix 触发用）；一次性金币立即结算，其余进持续属性池；池容量随词条重算。
+    记 id；一次性金币立即结算，其余进持续属性池；池容量随词条重算。
 
-    诅咒「断舍离」把池上限压到持有数以下时，必须丢到不超为止（客户端丢够才能关面板，GDD §6.2）。
+    词条把池上限压到持有数以下时，必须丢到不超为止（客户端丢够才能关面板，GDD §6.2）。现行词条池里
+    没有词条动池上限（断舍离 2026-12-13 改成金币 −20%），这条只是和客户端对齐。
     模拟玩家按 _pick_discard 的取舍丢（先丢通用符文，再丢当前境界用不上的，全是当前境界要用的卡时
     丢进度最少的体系的一张）；池里没别的可丢时照样得丢（客户端同样强制），丢池首。
     返回被迫丢弃的张数。"""
@@ -151,7 +154,7 @@ def take_affix(state, aff, econ: EconomyParams | None = None, pools: RoguePools 
         earn(state, float(aff.effect["gold_lump"]), econ)
     else:
         state.equip_affixes.append(dict(aff.effect))
-    state.bond_pool_capacity = max(4, BOND_POOL_CAPACITY_BASE + int(effect_sum(state, "bond_pool_capacity_delta")))
+    state.bond_pool_capacity = pool_capacity_of(state)
     forced = 0
     while len(state.bond_pool) > state.bond_pool_capacity:
         discard = _pick_discard(state.bond_pool, state.path_realm, pools, "") if pools else None
@@ -159,7 +162,7 @@ def take_affix(state, aff, econ: EconomyParams | None = None, pools: RoguePools 
         state.bond_pool.remove(discard)
         forced += 1
         if do is not None:
-            do(Action(ActionType.DISCARD_BOND, detail=f"断舍离：丢弃 {discard}"))
+            do(Action(ActionType.DISCARD_BOND, detail=f"池上限：丢弃 {discard}"))
     return forced
 
 
@@ -173,14 +176,18 @@ affix_sum = effect_sum
 _VALUE_HORIZON_WAVES = 8
 _VALUE_INCOME_PER_WAVE = 180.0
 _VALUE_DISCOUNT = 0.6
+# 生存类 key 每 1.0 数值的金币当量
+_VALUE_SURVIVAL_PER_UNIT = {
+    "hp_pct_delta": 300.0, "dmg_taken_mult": -400.0, "damage_reduction_delta": 400.0,
+    "hp_regen_pct_per_5s": 1000.0, "heal_on_kill_pct": 1000.0, "core_hp_loss_per_5s": -2000.0,
+}
 # 每 1.0 数值的金币当量（未列出的 key 一律按 0 计）
 _VALUE_PER_UNIT = {
     # 战斗
     "atk_pct_delta": 800.0, "crit_rate_delta": 400.0, "crit_dmg_delta": 150.0,
     "final_dmg_mult": 800.0, "per_hit_dmg_mult": 800.0, "attack_speed_delta": 800.0,
-    # 生存
-    "hp_pct_delta": 300.0, "dmg_taken_mult": -400.0, "damage_reduction_delta": 400.0,
-    "hp_regen_pct_per_5s": 1000.0, "heal_on_kill_pct": 1000.0, "core_hp_loss_per_5s": -2000.0,
+    # 生存（只给按金币估值的画像用；会玩的兜底时也不把它们折成金币，见 economy_value）
+    **_VALUE_SURVIVAL_PER_UNIT,
     # 结构
     "per_bond_effect_mult": 7000.0,   # 断舍离 +4% ≈ +37% 输出（全乘区同时放大）
     "bond_pool_capacity_delta": 12.0,
@@ -217,6 +224,91 @@ def affix_value(eff: dict, wave: int, equip_level: int = 0) -> float:
         else:
             total += x * _VALUE_PER_UNIT.get(key, 0.0)
     return total
+
+
+def economy_value(eff: dict, wave: int, equip_level: int = 0) -> float:
+    """一条词条里经济部分的金币当量——生存类 key 不折成金币。会玩的画像没有输出词条可选时的兜底（只看输出）。"""
+    return affix_value({k: v for k, v in eff.items() if k not in _VALUE_SURVIVAL_PER_UNIT}, wave, equip_level)
+
+
+# ── 词条怎么选（会玩的；2026-12-13）──
+# 里程碑三选一先看「输出增益」：在「这一局打到满配」的构筑上，这条词条让输出提升多少（按真实的伤害公式算，
+# 联动一起算）。净正的选项里取最高；一张净正的都没有，才在不伤输出的选项里按经济估值（economy_value）挑。
+# 只看输出，承伤不进估值：模拟器里承伤几乎不决定生死（清完的波有 25% 保底、没清完的看残怪数），把承伤折成输出
+#   的权重取多少都只能靠假设。试过 1:1：圣泉 / 生机核心会排到经济词条前面、玻璃大炮不拿，通关率比只看输出低
+#   7 个多点（86.0% 对 93.5%；四条 EX 还挂在联动增幅上时的中间读数，GDD §14.16）——所以「会玩的」就按
+#   「把输出拉满」建模，承伤在实机值多少留给真人试玩。
+#   纯经济的代价（断舍离的金币 −20%）同样不进估值：满配是买完之后的构筑，钱到那时候买不到战力。
+# 为什么按满配算：词条是永久的，真正决定生死的是终局，那时全部内容都买完了——
+#   加法池早被羁绊堆满（「财气」+5% 攻击在满配上只剩 +0.3%），乘法项和「每境 / 每张」类才是大头。
+# 此前估值表把战斗类也折成金币，但定得太小（时之刃 200 金 < 财源滚滚 600 金），贪心四次全选经济——
+# 那时的满配倒在终局三波（四条 EX 还挂在联动增幅上），通关率 42.8% 是「不拿战斗词条」的读数（GDD §14.16）。
+#
+# 代价不能是羁绊池上限：诅咒「断舍离」原来的代价是羁绊位 −2，拿两张池子只剩 6 格、三张只剩 4 格，而遮天
+#   每个境界至少 5 张——第三张等于把遮天永远锁在第 1 境之前，估值里怎么算都是在给一个陷阱定价。
+#   2026-12-13 换成金币收入 −20%（GDD §14.16）。
+
+
+def pool_capacity_of(state) -> int:
+    """羁绊池上限：基础 10 + 词条增减，下限 4（客户端 BuildState._refresh_bond_pool_capacity 同式）。
+    现行词条池里没有词条动池子上限。"""
+    return max(4, BOND_POOL_CAPACITY_BASE + int(effect_sum(state, "bond_pool_capacity_delta")))
+
+
+def full_build_projection(state, pools) -> PlayerState:
+    """这一局打到满配时的构筑：羁绊的效果都在（吞噬后保留）、四体系和三条符文修满、装备 +20、
+    第三魂宠已选。只用来给词条估值，不模拟购买过程；起点体系排在 path_realm 第一位——它决定弹道的伤害类型。"""
+    main = main_path_of(state)
+    ordered: dict[str, int] = {}
+    if main:
+        ordered[main] = next((len(p.realms) for p in pools.paths if p.id == main), 0)
+    for p in pools.paths:
+        if p.realms:
+            ordered.setdefault(p.id, len(p.realms))
+    return PlayerState(
+        bond_pool=[],
+        devoured_bonds=[b.id for b in pools.bonds if b.effect],
+        accumulated_effects=list(state.accumulated_effects),
+        equip_affixes=list(state.equip_affixes),
+        equip_affix_ids=list(state.equip_affix_ids),
+        equip_level=EQUIP_MAX_LEVEL,
+        path_realm=ordered,
+        third_pet_id=state.third_pet_id or "dragon",
+    )
+
+
+def _build_dps(state, pools, armor: float = _ENEMY_ARMOR) -> tuple[float, PlayerCombat]:
+    """解算后的构筑（本体 + 宠物 + 联动）对护甲怪的期望 DPS，连同本体解算后的战斗属性。"""
+    pc = resolve_player(state, pools)
+    apply_synergies(pc, state, pools, _engine())
+    pc.offense.damage_type = _PATH_DAMAGE_TYPE.get(main_path_of(state), "physical")
+    enemy = _dmg_mod.EnemyStats(armor=armor)
+    dps = _dmg_mod.expected_dps(pc.offense, enemy)
+    for pp in resolve_pets(state, pools).values():
+        dps += _dmg_mod.expected_dps(pp.offense, enemy)
+    return dps, pc
+
+
+def build_power(state, pools) -> float:
+    """构筑的输出，和战斗判定同式：player_dps 再乘连锁乘数（run_sim._battle_outcome）。"""
+    dps, pc = _build_dps(state, pools)
+    return dps * pc.special.chain_mult()
+
+
+def affix_dps_gain(aff, full, pools, base: float | None = None) -> float:
+    """把这条词条叠到满配构筑 full 上，输出的相对提升。纯经济词条是 0；一次性金币只算金币，不算战斗。"""
+    eff = {k: v for k, v in aff.effect.items() if k != "gold_lump"}
+    if not eff:
+        return 0.0
+    if base is None:
+        base = build_power(full, pools)
+    full.equip_affixes.append(dict(eff))
+    full.equip_affix_ids.append(aff.id)
+    try:
+        return build_power(full, pools) / base - 1.0
+    finally:
+        full.equip_affixes.pop()
+        full.equip_affix_ids.pop()
 
 
 def _pick_discard(bond_pool: list[str], path_realm: dict, pools: RoguePools, incoming: str) -> str | None:
@@ -264,14 +356,7 @@ def main_path_of(state) -> str:
 
 def player_dps(state, pools, armor: float = _ENEMY_ARMOR) -> float:
     """当前构筑对基础护甲怪的期望 DPS（本体 + 联动 + 宠物），用于安全边际与守关者考核。"""
-    pc = resolve_player(state, pools)
-    apply_synergies(pc, state, pools, _engine())
-    pc.offense.damage_type = _PATH_DAMAGE_TYPE.get(main_path_of(state), "physical")
-    enemy = _dmg_mod.EnemyStats(armor=armor)
-    dps = _dmg_mod.expected_dps(pc.offense, enemy)
-    for pp in resolve_pets(state, pools).values():
-        dps += _dmg_mod.expected_dps(pp.offense, enemy)
-    return dps
+    return _build_dps(state, pools, armor)[0]
 
 
 class Strategy:
@@ -318,10 +403,20 @@ class SimpleStrategy(Strategy):
         return pools.rng.choice(("dragon", "flower", "wind"))
 
     def pick_affix(self, options: list, state, wave: int, pools: RoguePools):
-        """里程碑三选一：按估值取最高（全为净代价时也取最轻的一条——客户端必须选一张）。"""
+        """里程碑三选一（会玩的）：只看输出增益，一张净正的都没有才按金币估值（见 affix_dps_gain）。"""
         if not options:
             return None
-        return max(options, key=lambda a: affix_value(a.effect, wave, state.equip_level))
+        full = full_build_projection(state, pools)
+        base = build_power(full, pools)
+        gains = {a.id: affix_dps_gain(a, full, pools, base) for a in options}
+        gold = {a.id: economy_value(a.effect, wave, state.equip_level) for a in options}
+        if max(gains.values()) > 0.0:
+            # 净正的里取增益最高的（并列看经济）
+            return max((a for a in options if gains[a.id] > 0.0), key=lambda a: (gains[a.id], gold[a.id]))
+        harmless = [a for a in options if gains[a.id] >= 0.0]
+        if harmless:
+            return max(harmless, key=lambda a: gold[a.id])   # 都不动输出：经济估值最高的（生存不折成金币）
+        return max(options, key=lambda a: gains[a.id])       # 都伤输出：取伤得最轻的
 
     def wanted_needed(self, state, pools) -> list[str]:
         """当前各已选体系境界还缺的羁绊（去重，保持顺序）。"""
@@ -607,12 +702,13 @@ class NoviceStrategy(SimpleStrategy):
         return super().pick_offer(offers, needed, pools)
 
     def pick_affix(self, options: list, state, wave: int, pools: RoguePools):
-        """新手：30% 概率在三选一里乱选（可能误拿诅咒）。"""
+        """新手：30% 概率在三选一里乱选（可能误拿诅咒）；其余按金币估值——看到金币加成就拿，
+        不认战斗词条（和 2026-12-13 之前所有画像的选法一样，新手的校准读数因此不变）。"""
         if not options:
             return None
         if pools.rng.float() < 0.3:
             return pools.rng.choice(options)
-        return super().pick_affix(options, state, wave, pools)
+        return max(options, key=lambda a: affix_value(a.effect, wave, state.equip_level))
 
 
 class MonoPathStrategy(SimpleStrategy):

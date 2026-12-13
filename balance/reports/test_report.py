@@ -14,6 +14,28 @@ OUT_DIR = Path(__file__).resolve().parent / "out"
 BALANCE_DIR = Path(__file__).resolve().parent.parent
 
 
+def parse_pytest_output(out: str) -> tuple[int, int, int, int]:
+    """从 pytest -q 的输出里数 (passed, failed, errors, xfailed)。
+
+    优先匹配摘要行 "1 failed, 238 passed"。匹配不到就从进度行数 '.' / 'F' / 'E' / 'x'：pytest 9 的 -q
+    在有失败时不打统计行（只有 short summary 的 FAILED …）。进度行以「[ nn%]」结尾——只看这些行，
+    回溯里的路径（tests/test_x.py）也带点，整份输出数点会把失败记成通过（2026-12-13 实测：1 条失败被记成 249 通过 / 0 失败）。
+    预期失败（xfail）单独数：它不算失败，但「N 条预期失败」要显示在站点上——那是明知不过、挂起了的验收。
+    """
+    counts = [0, 0, 0, 0]
+    for i, word in enumerate(("passed", "failed", "error", "xfailed")):
+        m = re.search(rf"(\d+)\s+{word}", out)
+        if m:
+            counts[i] = int(m.group(1))
+    if any(counts):
+        # strict 的 xfail 意外通过 = 失败
+        m = re.search(r"(\d+)\s+xpassed", out)
+        counts[1] += int(m.group(1)) if m else 0
+        return counts[0], counts[1], counts[2], counts[3]
+    progress = "".join(line.split("[")[0] for line in out.splitlines() if re.search(r"\[\s*\d+%\]\s*$", line))
+    return progress.count("."), progress.count("F"), progress.count("E"), progress.count("x")
+
+
 def run_tests() -> dict:
     """跑 pytest，解析结果，返回结构化 dict。"""
     proc = subprocess.run(
@@ -23,28 +45,14 @@ def run_tests() -> dict:
         text=True,
     )
     out = proc.stdout + proc.stderr
-    passed = failed = errors = 0
-    # 优先匹配摘要行 "21 passed" / "3 failed"
-    m = re.search(r"(\d+)\s+passed", out)
-    if m:
-        passed = int(m.group(1))
-    m = re.search(r"(\d+)\s+failed", out)
-    if m:
-        failed = int(m.group(1))
-    m = re.search(r"(\d+)\s+error", out)
-    if m:
-        errors = int(m.group(1))
-    # 若摘要未匹配（被捕获时可能只有点），从进度行统计：'.' = passed
-    if passed == 0 and failed == 0 and errors == 0:
-        # 合并所有行里的 '.'（pytest 进度点）
-        dots = sum(line.count(".") for line in out.splitlines())
-        passed = dots
+    passed, failed, errors, xfailed = parse_pytest_output(out)
 
     return {
         "passed": passed,
         "failed": failed,
         "errors": errors,
-        "total": passed + failed + errors,
+        "xfailed": xfailed,
+        "total": passed + failed + errors + xfailed,
         "returncode": proc.returncode,
         "all_passed": proc.returncode == 0,
         "output_tail": "\n".join(out.splitlines()[-15:]),
@@ -65,5 +73,7 @@ def main() -> dict:
     data = run_tests()
     path = write_json(data)
     status = "✅ 全部通过" if data["all_passed"] else f"❌ {data['failed']} 失败"
-    print(f"\n═══ 测试结果 ═══\n  {status}  ({data['passed']}/{data['total']})\n  JSON: {path}\n")
+    if data["xfailed"]:
+        status += f"（其中 {data['xfailed']} 条预期失败，见下方 XFAILED 的原因）"
+    print(f"\n═══ 测试结果 ═══\n  {status}  ({data['passed']}/{data['total']} 通过)\n  JSON: {path}\n")
     return data

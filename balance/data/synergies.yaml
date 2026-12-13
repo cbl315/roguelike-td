@@ -9,6 +9,12 @@
 # 2026-12 修订：「黑洞·吞噬万物」「紫帝降临」原条件 equipment_affix: magic_amp——词条池里没有
 # 这条词条，永不可达。改为本体系联动：体系修满 + 同流派符文系已吞噬 2 境（星辰变=法术→奥术，
 # 宠魅=召唤→灵契）。
+# 2026-12-13：「天帝雷罚」「宇宙诞生」「半魔楚暮·灵魂吞噬」「药老传承」原条件 equipment_affix: synergy_amp——
+# 四条 EX 共用一条随机词条当门槛：它只是三选一里随机出现的一条，约四成的局会碰到，而满配上这四条一起点亮
+# 是 ×85 的最终伤害——拿到的局几乎必过，拿不到的倒在终局（GDD §14.16）。同样改成本体系联动（固定搭配）：
+#   遮天（物理）→ 战魂、星辰变（法术）/ 斗破（法术）→ 奥术、宠魅（召唤）→ 灵契；
+#   本体系已有「≥2 境」那条 EX 的（黑洞 / 紫帝），再往上的一档用「符文修满 4 境」。
+#   联动增幅从此只是「联动效果 +20%」的普通正面词条。
 synergies:
   # ── 天帝之拳（修满遮天 + 起点技能自动满足）──
   - id: zhutian_emperor_fist
@@ -23,18 +29,18 @@ synergies:
     note: 修满遮天即触发。2026-12-06 补物理伤害：星辰变两条必然触发的联动给全体构筑 +60% 法伤，
       遮天的只给最终伤害——弹道只吃主体系那一种类型，物理起点因此少了这一截
 
-  # ── 三重联动：天帝雷罚（修满 + 装备联动增幅）──
+  # ── 天帝雷罚（修满遮天 + 符文·战魂 已吞噬初级+中级）──
   - id: emperor_thunder_judgment
     name: 天帝雷罚
     rarity: EX
     trigger:
       all:
         - bond_devoured_set: zhutian
-        - equipment_affix: synergy_amp      # 装备"联动增幅"
+        - path_realm: { generic_phys: ">=2" }     # 符文·战魂 已吞噬初级+中级（修至高级）
     effect:
       final_dmg_mult: 2.0                   # 最终伤害 +200%
       atk_pct_delta: 0.30
-    note: 三重终极——遮天满境+天帝拳+联动增幅
+    note: 三重终极——遮天满境 + 天帝拳 + 同流派符文（战魂）修至高级
 
   # ── 九秘合一·神禁（集齐全部 9 个九秘羁绊触发）──
   # 九秘现在是境界子羁绊（zt_jm_*），修满 9 境界 = 自动集齐全部九秘
@@ -75,18 +81,18 @@ synergies:
       magic_dmg_pct_delta: 0.32
     note: 法术流终极——星辰变修满 + 同流派符文（奥术）修至高级
 
-  # ── 宇宙诞生（法术流天花板）──
+  # ── 宇宙诞生（法术流天花板：比「黑洞」再高一档，符文·奥术修满）──
   - id: xingchenbian_universe
     name: 宇宙诞生
     rarity: EX
     trigger:
       all:
         - bond_devoured_set: xingchenbian
-        - equipment_affix: synergy_amp
+        - path_realm: { generic_magic: ">=4" }    # 符文·奥术 四境全修满
     effect:
       final_dmg_mult: 0.5
       lifesteal_pct: 0.10
-    note: 自成宇宙，万法归一——法术吸血终极续航
+    note: 自成宇宙，万法归一——星辰变修满 + 同流派符文（奥术）修满，法术吸血终极续航
 
   # ══ 宠魅联动 ══
 
@@ -102,18 +108,18 @@ synergies:
       elemental_dmg_mult: 0.20
     note: 修满宠魅境界，莫邪终极进化
 
-  # ── 半魔化·灵魂吞噬（三重联动）──
+  # ── 半魔化·灵魂吞噬（比「紫帝降临」再高一档，符文·灵契修满）──
   - id: chongmei_half_demon
     name: 半魔楚暮·灵魂吞噬
     rarity: EX
     trigger:
       all:
         - bond_devoured_set: chongmei
-        - equipment_affix: synergy_amp
+        - path_realm: { generic_summon: ">=4" }   # 符文·灵契 四境全修满
     effect:
       final_dmg_mult: 1.5
       lifesteal_pct: 0.05
-    note: 吞噬白魇魔灵魂，化身魔人——宠魅体系招牌
+    note: 吞噬白魇魔灵魂，化身魔人——宠魅修满 + 同流派符文（灵契）修满，宠魅体系招牌
 
   # ── 紫帝降临（终极，本体系联动）──
   - id: chongmei_zidi
@@ -140,16 +146,16 @@ synergies:
       final_dmg_mult: 1.0                 # 最终伤害 +100%
     note: 异火尽收，斗帝之姿——修满斗破自动触发
 
-  # ── 药老传承（斗破中期 + 装备联动增幅）──
+  # ── 药老传承（修满斗破 + 符文·奥术 已吞噬初级+中级）──
   - id: doupo_yaolao_legacy
     name: 药老传承·炼药之道
     rarity: EX
     trigger:
       all:
         - bond_devoured_set: doupo
-        - equipment_affix: synergy_amp
+        - path_realm: { generic_magic: ">=2" }    # 符文·奥术 已吞噬初级+中级（修至高级）；斗破的弹道是法术
     effect:
       final_dmg_mult: 2.0
       hp_pct_delta: 0.20
       lifesteal_pct: 0.04
-    note: 三重终极——斗破满境+炎帝+联动增幅
+    note: 三重终极——斗破满境 + 炎帝 + 同流派符文（奥术）修至高级

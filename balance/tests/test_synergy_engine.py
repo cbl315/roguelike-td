@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from td_balance.player import PlayerState
 from td_balance.rng import RNG
+from td_balance.schemas import SynergyDef
 from td_balance.rogue_pools import RoguePools
 from td_balance.synergy_engine import SynergyEngine
 
@@ -39,20 +40,24 @@ def test_no_trigger_when_conditions_unmet():
     assert all(a.id != "zhutian_emperor_fist" for a in active)
 
 
-def test_triple_synergy_emperor_thunder():
-    """三重联动：天帝雷罚（遮天 + 天帝拳 + 联动增幅）。"""
+def test_emperor_thunder_requires_matching_rune_series():
+    """「天帝雷罚」：遮天修满 + 符文·战魂已完成 ≥2 境。
+    原条件 equipment_affix: synergy_amp（2026-12-13 改）：四条 EX 共用一条随机词条当门槛，拿到与否决定终局。"""
     pools = RoguePools(RNG(seed=1))
     engine = SynergyEngine()
     s = PlayerState()
     s.path_realm = {"zhutian": 9}
-    # 没选词条「联动增幅」：天帝之拳（两重）触发，天帝雷罚（三重）不触发
-    ids = [a.id for a in engine.active(s, pools)]
-    assert "zhutian_emperor_fist" in ids
-    assert "emperor_thunder_judgment" not in ids
-    # 选了词条「联动增幅」（equipment_affix: synergy_amp）→ 三重触发
+    assert "zhutian_emperor_fist" in _ids(engine, s, pools)
+    assert "emperor_thunder_judgment" not in _ids(engine, s, pools)    # 战魂没修：雷罚不亮
+    s.path_realm = {"zhutian": 9, "generic_phys": 1}
+    assert "emperor_thunder_judgment" not in _ids(engine, s, pools)    # 1 境不够
+    s.path_realm = {"zhutian": 9, "generic_summon": 4}
+    assert "emperor_thunder_judgment" not in _ids(engine, s, pools)    # 错系的符文不算
+    s.path_realm = {"zhutian": 9, "generic_phys": 2}
     s.equip_affix_ids = ["synergy_amp"]
-    ids = [a.id for a in engine.active(s, pools)]
-    assert "emperor_thunder_judgment" in ids
+    assert "emperor_thunder_judgment" in _ids(engine, s, pools)        # 只看境界；词条有没有都一样
+    s.equip_affix_ids = []
+    assert "emperor_thunder_judgment" in _ids(engine, s, pools)
 
 
 def test_all_synergies_require_devoured_set():
@@ -102,12 +107,11 @@ def test_devour_does_not_disable_synergy():
 
 
 def test_triple_synergies_have_3_conditions():
-    """EX 联动的条件数检查（重构后九秘合一=1条件，天帝雷罚=2条件）。"""
+    """EX 联动的条件数检查（九秘合一=1条件，其余=2条件：修满体系 + 符文境界）。"""
     engine = SynergyEngine()
     for syn in engine.synergies:
         conditions = syn.trigger.get("all", [])
         if syn.rarity and syn.rarity.upper() == "EX":
-            # 重构后：九秘合一=1条件(bond_devoured_set)，天帝雷罚=2条件(+equipment_affix)
             assert len(conditions) <= 2, f"EX 联动 {syn.id} 条件数 {len(conditions)}，预期 ≤2"
 
 
@@ -169,12 +173,41 @@ def test_every_synergy_condition_is_reachable():
 
 
 def test_affix_condition_only_counts_equipment_milestones():
-    """联动词条条件只认装备里程碑已选词条（客户端 SynergyEngine._has_affix 同口径）。"""
+    """联动词条条件只认装备里程碑已选词条（客户端 SynergyEngine._has_affix 同口径）。
+    现行数据里没有联动拿词条当条件（2026-12-13 四条 EX 改成本体系符文）；引擎两端仍支持，这里用一条合成的联动守着。"""
     pools = RoguePools(RNG(seed=1))
     engine = SynergyEngine()
+    engine.synergies = engine.synergies + [SynergyDef(
+        id="probe_affix", name="探针", rarity="EX",
+        trigger={"all": [{"bond_devoured_set": "zhutian"}, {"equipment_affix": "synergy_amp"}]},
+        effect={"final_dmg_mult": 9.0})]
     s = PlayerState()
     s.path_realm = {"zhutian": _realms(pools, "zhutian")}
     s.skills = {"emperor_fist": 1}                           # 技能不算
-    assert "emperor_thunder_judgment" not in _ids(engine, s, pools)
+    assert "probe_affix" not in _ids(engine, s, pools)
     s.equip_affix_ids.append("synergy_amp")
-    assert "emperor_thunder_judgment" in _ids(engine, s, pools)
+    assert "probe_affix" in _ids(engine, s, pools)
+
+
+def test_ex_synergies_pair_each_system_with_its_rune_series():
+    """四体系各一条「修满 + 同流派符文 ≥2 境」的 EX；星辰变 / 宠魅再往上各有一条「符文修满 4 境」的。
+    固定搭配，不依赖任何词条（2026-12-13）。"""
+    pools = RoguePools(RNG(seed=1))
+    engine = SynergyEngine()
+    table = [("emperor_thunder_judgment", "zhutian", "generic_phys", 2),
+             ("doupo_yaolao_legacy", "doupo", "generic_magic", 2),
+             ("xingchenbian_blackhole", "xingchenbian", "generic_magic", 2),
+             ("xingchenbian_universe", "xingchenbian", "generic_magic", 4),
+             ("chongmei_zidi", "chongmei", "generic_summon", 2),
+             ("chongmei_half_demon", "chongmei", "generic_summon", 4)]
+    for sid, system, rune, need in table:
+        s = PlayerState()
+        s.path_realm = {system: _realms(pools, system)}
+        assert sid not in _ids(engine, s, pools), sid                     # 只修满体系：不触发
+        s.path_realm = {system: _realms(pools, system), rune: need - 1}
+        assert sid not in _ids(engine, s, pools), sid                     # 差一境
+        s.path_realm = {system: _realms(pools, system), rune: need}
+        assert sid in _ids(engine, s, pools), sid
+    assert not any("equipment_affix" in c or "affix_owned" in c
+                   for syn in engine.synergies for c in syn.trigger.get("all", []))
+

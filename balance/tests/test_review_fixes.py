@@ -2,12 +2,15 @@
 
 每一项都对应一处"纸面有、实际没有"：
   - 兵字秘·御万兵：effect 键写错（armor_pen），两端静默忽略，UR 两个多月没效果
-  - 断舍离：池上限被压到持有数以下时不强制丢弃 → 白吃「每羁绊 +30%」
+  - 池上限被压到持有数以下时不强制丢弃 → 超出的羁绊白吃加成（当时的触发方是断舍离；它 2026-12-13 换成了
+    金币 −20% 的代价，现行词条池里没有词条再压池子上限，引擎两端仍支持——下面用一条合成的词条守着）
   - 不动如山：以"无控制技能"为由过滤，理由早已过期
   - 禁疗之印：只乘弹道吸血，节拍回复 / 击杀回血不乘（设计是回血全部 -70%）
   - 宠魅 / 斗破：数据齐全却不能选为起点
 """
 from __future__ import annotations
+
+from dataclasses import replace
 
 from td_balance import run_sim as rs
 from td_balance import curves
@@ -20,6 +23,8 @@ from td_balance.rng import RNG
 from td_balance.strategy import (STARTING_PATHS, SimpleStrategy, take_affix)
 
 AFFIX = {a.id: a for a in load_equipment_affixes()}
+POOL_SHRINK = replace(AFFIX["minimalism"], id="pool_shrink", name="压缩池子",
+                      effect={"bond_pool_capacity_delta": -2})   # 合成的：现行词条池里没有词条动池子上限
 P = load_wave_params()
 ECON = load_economy_params()
 
@@ -34,8 +39,8 @@ def test_bing_secret_grants_armor_pen():
     assert abs(pc.offense.armor_pen - 0.15) < 1e-9
 
 
-def test_minimalism_forces_discard_down_to_new_capacity():
-    """池满（10 张）时拿断舍离：上限降到 8，必须立刻丢到 8 张（客户端丢够才能关面板）。"""
+def test_pool_shrinking_affix_forces_discard_down_to_new_capacity():
+    """池满（10 张）时拿到压池子上限的词条：上限降到 8，必须立刻丢到 8 张（客户端丢够才能关面板）。"""
     pools = RoguePools(RNG(seed=1))
     state = PlayerState()
     state.path_realm = {"zhutian": 0, "generic_phys": 0}
@@ -46,19 +51,19 @@ def test_minimalism_forces_discard_down_to_new_capacity():
     state.bond_pool = [b for b in state.bond_pool if b in {x.id for x in pools.bonds}]
     assert len(state.bond_pool) == 10
     actions: list = []
-    forced = take_affix(state, AFFIX["minimalism"], ECON, pools, actions.append)
+    forced = take_affix(state, POOL_SHRINK, ECON, pools, actions.append)
     assert forced == 2 and len(state.bond_pool) == 8 == state.bond_pool_capacity
     left_generic = [b for b in state.bond_pool if b in generic]
     assert len(left_generic) == 2, "先丢通用符文"
     assert [a.type for a in actions] == [ActionType.DISCARD_BOND] * 2
 
 
-def test_minimalism_without_overflow_discards_nothing():
+def test_pool_shrinking_affix_without_overflow_discards_nothing():
     pools = RoguePools(RNG(seed=1))
     state = PlayerState()
     state.path_realm = {"zhutian": 0}
     state.bond_pool = ["zt_lunhai_daojing", "zt_lunhai_kuhai"]
-    assert take_affix(state, AFFIX["minimalism"], ECON, pools) == 0
+    assert take_affix(state, POOL_SHRINK, ECON, pools) == 0
     assert len(state.bond_pool) == 2 and state.bond_pool_capacity == 8
 
 

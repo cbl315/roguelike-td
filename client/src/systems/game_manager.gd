@@ -392,10 +392,18 @@ func open_bond_picker() -> void:
 	if _build.gold < _build.bond_draw_cost():
 		SoundManager.play("error")
 		return
+	_close_char_panel_for_lobby()
 	get_tree().paused = true
 	_lobby.set_build_ref(_build, _pools)
 	_lobby.reroll_delta = _lobby_reroll_delta   # 封印之手：Boss 波后大厅刷新 -1
 	_lobby.open_bond()
+
+
+## 开大厅前先把角色面板收掉。面板让开了左下角按钮（HUD.CHAR_PANEL_LEFT），开着面板也能点「羁绊 / 装备」；
+## 不收的话大厅（z 100）压在面板（z 90）上面，大厅一关游戏恢复运行、面板却还挂着。
+func _close_char_panel_for_lobby() -> void:
+	if _hud != null and is_instance_valid(_hud) and _hud.is_char_panel_open():
+		_hud.close_character_panel()
 
 
 ## M3: 装备升级入口
@@ -406,6 +414,7 @@ func open_equipment_picker() -> void:
 	if _build.gold < cost:
 		SoundManager.play("error")
 		return
+	_close_char_panel_for_lobby()
 	get_tree().paused = true
 	_lobby.set_build_ref(_build, _pools)
 	_lobby.open_equipment()

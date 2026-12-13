@@ -114,15 +114,24 @@ func _init():
 		failed += 1
 
 	# ── 测试 7：经济属性汇总正确 ──
+	# 三个数都从持续效果池（逐级收入 + 已选词条）汇总。拿到的词条里可能有诅咒「断舍离」（金币 −20%，2026-12-13 起），
+	# 金币乘区会小于 1——按实际拿到的词条算，不写死 ≥ 1
 	print("\n[测试7] 经济属性汇总")
 	var gps: float = build.gold_per_sec()
 	var pkb: float = build.per_kill_bonus()
 	var gm: float = build.gold_multiplier()
-	if gps > 0.0 and gm >= 1.0:
-		print("  ✅ PASS: gps=%.1f pkb=%.1f gold_mult=%.2f" % [gps, pkb, gm])
+	var expect: Dictionary = {"gold_per_sec_delta": 0.0, "per_kill_gold_delta": 0.0, "gold_mult": 0.0, "gold_gain_mult": 0.0}
+	for eff in build.accumulated_effects:
+		for key in expect:
+			expect[key] += float(eff.get(key, 0.0))
+	var ok7: bool = is_equal_approx(gps, float(expect["gold_per_sec_delta"])) \
+		and is_equal_approx(pkb, float(expect["per_kill_gold_delta"])) \
+		and is_equal_approx(gm, 1.0 + float(expect["gold_mult"]) + float(expect["gold_gain_mult"])) and gps > 0.0
+	if ok7:
+		print("  ✅ PASS: gps=%.1f pkb=%.1f gold_mult=%.2f（按已选词条逐项汇总）" % [gps, pkb, gm])
 		passed += 1
 	else:
-		print("  ❌ FAIL: gps=%.1f pkb=%.1f gold_mult=%.2f" % [gps, pkb, gm])
+		print("  ❌ FAIL: gps=%.1f pkb=%.1f gold_mult=%.2f，期望 %s" % [gps, pkb, gm, str(expect)])
 		failed += 1
 
 	# ── 测试 8：Bug回归 — gold_per_sec 显示绝对值不是百分比 ──

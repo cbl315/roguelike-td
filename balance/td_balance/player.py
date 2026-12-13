@@ -20,7 +20,7 @@ class ActionType(str, Enum):
     REFUND_DRAW = "refund_draw"      # 池满且没有更优的卡 → 取消替换，原额退款
     UPGRADE_EQUIP = "upgrade_equip"  # 升装备（逐级收入；里程碑出词条）
     DEVOUR = "devour"                # 境界吞噬（自动、免费）
-    DISCARD_BOND = "discard_bond"    # 诅咒「断舍离」压低池上限后被迫丢弃超额羁绊
+    DISCARD_BOND = "discard_bond"    # 池上限被压到持有数以下后被迫丢弃超额羁绊（2026-12-13 起现行词条池里没有词条动池上限）
 
 
 @dataclass
