@@ -37,7 +37,7 @@ uv run python reports/build_all.py    # 一键：导出 JSON + 全部报告 + si
 # 一键：跑全部单测 + 打印 30 波曲线表 + 第 15 波走查
 python validate.py
 
-# 仅跑测试（221 用例）
+# 仅跑测试（233 用例）
 uv run pytest -q
 ```
 
@@ -45,7 +45,7 @@ uv run pytest -q
 
 - **30 波曲线表**（血量 / 总血量 / 时长 / 所需 DPS）—— 对照 GDD §3.3。
 - **第 15 波 build 走查**（逐步展开每个乘区）—— 对照 GDD §8。
-- **通关模拟**（`reports/run_report.py`：标准种子 400 局 × 贪心 / 新手两个画像 + 四起点矩阵；2026-12-06 六：42.5% / 29.0%）—— 与 GDD §14.9 的校准表同口径（通关率、买完波次、死亡分布、池满频率、四起点），对不上说明改了数值没更新文档。
+- **通关模拟**（`reports/run_report.py`：标准种子 400 局 × 贪心 / 新手两个画像 + 四起点矩阵；2026-12-13：42.8% / 29.5%）—— 与 GDD §14.14 的校准表同口径（通关率、买完波次、死亡分布、池满频率、四起点、金币挑战逐波开启率 / 达成率），对不上说明改了数值没更新文档。
 - **数值报告站点**（`reports/build_all.py` → `site/`，发布在 https://cbl315.github.io/roguelike-td/ ）：现行规则、波次曲线、通关模拟、大厅购买、公式走查、数据表。
 - **分体系诊断**（`diag_paths.py`）与**参数扫描**（`scan_params.py`）—— 调参时看哪个参数动多少。
 - 测试失败 = GDD 数值与代码不一致，需 review。
@@ -59,16 +59,16 @@ balance/
     combat/damage.py     伤害公式（Master Damage Pipeline）
     combat_stats.py      effect key → 战斗 / 经济属性
     curves.py            波次曲线（含后 10 波逐波表）
-    economy.py           经济公式（升级价格、抽卡价格、清波奖励…）
+    economy.py           经济公式（升级价格、抽卡价格、击杀金币、金币挑战怪的只数 / 血量 / 奖励 / 只到第几波）
     rogue_pools.py       羁绊阶梯抽取、装备词条池、里程碑
     synergy_engine.py    联动规则匹配
     strategy.py          玩家画像（贪心 / 新手 / 单体系）的花钱与选卡启发式
-    wave_sim.py          波内逐拍战斗（刷怪时刻表、集火、大招、承压、回血）
-    run_sim.py           一局 30 波的完整模拟；run_sim_flags.py 是开关（消融用）
+    wave_sim.py          波内逐拍战斗（刷怪时刻表、集火、大招、金币挑战的「玩家按不按」、承压、回血）
+    run_sim.py           一局 30 波的完整模拟（含金币挑战怪金币弹的承压）；run_sim_flags.py 是开关（消融用）
   export_json.py       yaml → client/data/*.json（改了数据必跑）
   validate.py          一键验证；run_report.py / diag_paths.py / scan_params.py 见上
   reports/             报告 + 站点生成器（build_all.py 一键；build_site.py 渲染 site/，charts.py 出图）
-  tests/               单测（221；含 GDD §8 走查基线、两端效果键对照、站点生成器回归）
+  tests/               单测（233；含 GDD §8 走查基线、两端效果键对照、站点生成器回归）
 ```
 
 ## 修改流程
@@ -91,4 +91,4 @@ python diag_paths.py -n 200     # 快速迭代小样本
 输出各体系的胜率、死亡波次中位、w5-15 死亡数、末期 DPS 与死亡热点——定位
 "哪条体系在哪个波次失血"，是历次数值轮的主抓手。
 
-四个可选起点（遮天 / 星辰变 / 宠魅 / 斗破）的强度对照：现行（2026-12-06 六）新手 27.7–32.3%，见 `docs/GAME_DESIGN.md` §14.9；差距来自每个境界的羁绊张数，拉平每境张数仍是待办。
+四个可选起点（遮天 / 星辰变 / 宠魅 / 斗破）的强度对照：现行（2026-12-13）新手 25.0–33.3%，见 `docs/GAME_DESIGN.md` §14.14；差距来自每个境界的羁绊张数，拉平每境张数仍是待办。

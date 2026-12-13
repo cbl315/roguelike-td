@@ -1,7 +1,11 @@
 #!/bin/sh
 # pre-commit：GDScript 编译检查（防 wdvar 类脏文本事故混入提交）
 # 启用：git config core.hooksPath .githooks（一次性，README 有说明）
-GODOT="${GODOT_BIN:-$HOME/Downloads/Godot.app/Contents/MacOS/Godot}"
+# 默认二进制依次找：PATH 里的 godot（brew / 软链接）→ ~/Downloads（最早的位置）→ /Applications。
+# 2026-12-13：Godot 搬家后旧默认路径失效，这里一直走「未找到、跳过」，编译检查静默停了一阵。
+GODOT="${GODOT_BIN:-$(command -v godot || true)}"
+[ -x "$GODOT" ] || GODOT="$HOME/Downloads/Godot.app/Contents/MacOS/Godot"
+[ -x "$GODOT" ] || GODOT="/Applications/Godot.app/Contents/MacOS/Godot"
 [ -x "$GODOT" ] || { echo "⚠ 未找到 Godot（可 export GODOT_BIN=...），跳过编译检查"; exit 0; }
 
 CHANGED=$(git diff --cached --name-only --diff-filter=ACM | grep '\.gd$' | grep '^client/')
