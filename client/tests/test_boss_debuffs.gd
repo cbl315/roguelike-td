@@ -212,17 +212,52 @@ func _init() -> void:
 				fails += _check(is_equal_approx(hm, 0.3), "禁疗之印：回血倍率 ×%.1f（弹道吸血 / 节拍回复 / 击杀回血）" % hm,
 					"禁疗之印倍率不对（%.2f）" % hm)
 			elif eid == "greed_devour":
-				fails += _check(is_equal_approx(bd.modify_gold(10.0), 5.0), "贪婪之噬：击杀金币 10 → 5",
+				# 2026-12-12 击杀即得后击杀金币是整波收入：-50% → -20%（与 boss_debuffs.yaml 同值）
+				fails += _check(is_equal_approx(bd.modify_gold(10.0), 8.0), "贪婪之噬：击杀金币 10 → 8",
 					"贪婪之噬不对（10 → %.1f）" % bd.modify_gold(10.0))
 			else:
+				# 羁绊压制：造成的伤害 -30% = 最终伤害 ×0.7。final_dmg_mults 每条是「+x」增量（Π(1+x)），塞的是 -0.3 本身。
+				# 回归（2026-12-13）：原先塞 1.0 + x = 0.7，算出来是 ×1.7——Boss 波里反而 +70% 增伤。
 				var cs = CS.new()
 				bd.modify_stats(cs)
-				fails += _check(cs.final_dmg_mults.size() == 1 and is_equal_approx(cs.final_dmg_mults[0], 0.7),
-					"羁绊压制：塞一条 ×0.7 的最终伤害乘区", "羁绊压制不对（乘区 %s）" % str(cs.final_dmg_mults))
+				var fm: float = CS.final_mult(cs.final_dmg_mults)
+				fails += _check(cs.final_dmg_mults.size() == 1 and is_equal_approx(cs.final_dmg_mults[0], -0.3)
+					and is_equal_approx(fm, 0.7),
+					"羁绊压制：造成的伤害 ×%.2f（塞一条 +(-0.3) 的最终伤害乘区）" % fm,
+					"羁绊压制不对（乘区 %s → ×%.2f，应为 ×0.7）" % [str(cs.final_dmg_mults), fm])
 			bd.on_wave_finished()
 	bd._picked[0] = {}
 	fails += _check(bd.healing_mult() == 1.0 and is_equal_approx(bd.modify_gold(10.0), 10.0),
 		"未生效时：回血 ×1、金币不变", "未生效时读数不为默认值")
+
+	# 测试14：单发之咒（2026-12-13 加强）——弹数减半，向下取整，至少保留 1 发；多重射是纯 AoE，单体伤害不变
+	var curse: Dictionary = {}
+	for entry in pool:
+		if str(entry.get("id", "")) == "single_shot_curse":
+			curse = entry
+	var half_ok: bool = curse.has("debuff") and is_equal_approx(float(curse["debuff"].get("projectile_mult", 0.0)), 0.5) \
+		and not curse["debuff"].has("projectile_delta")
+	bd._picked[0] = curse
+	bd.on_wave_started(10)
+	var got: Array = []
+	var single_ok: bool = true
+	for n in [1, 2, 3, 4, 7, 9, 19]:
+		var st = CS.new()
+		st.projectile_count = n
+		var hit_before: float = st.expected_hit_dmg(20.0)
+		bd.modify_stats(st)
+		got.append(st.projectile_count)
+		single_ok = single_ok and is_equal_approx(st.expected_hit_dmg(20.0), hit_before)
+	fails += _check(half_ok and got == [1, 1, 1, 2, 3, 4, 9],
+		"单发之咒：弹数减半（向下取整、至少 1 发）——1/2/3/4/7/9/19 根 → %s" % str(got),
+		"单发之咒不对（数据 %s，结果 %s）" % [str(curse.get("debuff", {})), str(got)])
+	fails += _check(single_ok, "单发之咒：单体伤害不变（多重射是纯 AoE，只削清场）", "单发之咒改了单发伤害")
+	bd.on_wave_finished()
+	var after = CS.new()
+	after.projectile_count = 19
+	bd.modify_stats(after)
+	fails += _check(after.projectile_count == 19, "波结束：弹数恢复 19", "波结束后弹数 %d" % after.projectile_count)
+	bd._picked[0] = {}
 
 	print("\n========================================")
 	if fails == 0:

@@ -8,6 +8,7 @@ Windows 微软雅黑），避免 CI 无中文字体导致中文渲染成 tofu/�
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 import matplotlib
@@ -15,6 +16,10 @@ matplotlib.use("Agg")           # 无头后端，CI 友好
 import matplotlib.pyplot as plt
 from matplotlib import font_manager
 from matplotlib.ticker import FuncFormatter
+
+if str(Path(__file__).resolve().parent.parent) not in sys.path:   # 读金币挑战的波数上限 / 只数分档：和模拟器、客户端同一个公式
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from td_balance.economy import challenge_count, load_economy_params  # noqa: E402
 
 
 # ── 中文字体解析（跨平台）──
@@ -292,6 +297,36 @@ def plot_lobby_gold(out_dir: Path) -> Path:
     return path
 
 
+def plot_challenge_win(out_dir: Path) -> Path:
+    """金币挑战逐波达成率（两个画像；只算打到过那一波的局；只画到波数上限为止）。
+    竖虚线 = 挑战怪只数加档的波次；右端的实线 = 波数上限（之后没有挑战）。"""
+    d = _load("run")
+    max_wave = max(w for w in range(1, 31) if challenge_count(w))
+    waves = list(range(1, max_wave + 1))
+    fig, ax = plt.subplots(figsize=(10, 5), dpi=120)
+    for prof, a in d["profiles"].items():
+        ax.plot(waves, [r * 100 for r in a["challenge"]["win_rate_per_wave"][:max_wave]], color=PROFILE_COLOR.get(prof),
+                linewidth=2.2, marker="o", markersize=3.5, label=PROFILE_LABEL.get(prof, prof))
+    tiers = [t[0] for t in load_economy_params().challenge_count_tiers if 1 < t[0] <= max_wave]
+    for w in tiers:
+        ax.axvline(w - 0.5, color="#565f89", linestyle="--", linewidth=1.0)
+    ax.axvline(max_wave + 0.5, color="#c0392b", linestyle="-", linewidth=1.6)
+    ax.annotate(f"只到第 {max_wave} 波", xy=(max_wave + 0.3, 6), xytext=(0, 0), textcoords="offset points",
+                ha="right", va="bottom", fontsize=10, color="#c0392b")   # 右下角是空的：两条线在右端都贴着 90–100%
+    ax.set_ylim(0, 105)
+    ax.set_xlim(0.5, max_wave + 0.5)
+    ax.set_xticks(waves)
+    ax.set_xlabel("波次（虚线：挑战怪只数加档；红线：波数上限，之后没有挑战）")
+    ax.set_ylabel("达成率 %")
+    ax.set_title("金币挑战逐波达成率（打到过这一波的局里，全部击杀的占比）", fontsize=13, pad=12)
+    _legend(ax)
+    fig.tight_layout()
+    path = out_dir / "challenge_win.png"
+    fig.savefig(path)
+    plt.close(fig)
+    return path
+
+
 def render_all(assets_dir: Path) -> list[Path]:
     """生成全部图，返回路径列表。run.json 没生成时只出曲线与走查图。"""
     out = [
@@ -302,5 +337,5 @@ def render_all(assets_dir: Path) -> list[Path]:
     ]
     if (REPORTS_OUT / "run.json").exists():
         out += [plot_run_dps(assets_dir), plot_run_death(assets_dir),
-                plot_lobby_ops(assets_dir), plot_lobby_gold(assets_dir)]
+                plot_lobby_ops(assets_dir), plot_lobby_gold(assets_dir), plot_challenge_win(assets_dir)]
     return out

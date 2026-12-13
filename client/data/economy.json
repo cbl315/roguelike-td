@@ -1,14 +1,32 @@
 {
   "income": {
     "base_passive": 0,
-    "per_kill": 2.25,
-    "per_kill_elite": 4,
-    "per_kill_boss": 8,
-    "per_wave_clear": 30,
-    "clear_per_wave": 5,
-    "time_bonus_per_sec": 2,
+    "per_kill": 5.7,
+    "per_kill_elite": 7.45,
+    "per_kill_boss": 11.45,
     "econ_mult": 1.03,
     "starting_gold": 180
+  },
+  "challenge": {
+    "count_tiers": [
+      {
+        "from": 1,
+        "count": 1
+      },
+      {
+        "from": 6,
+        "count": 2
+      },
+      {
+        "from": 13,
+        "count": 3
+      }
+    ],
+    "max_wave": 20,
+    "hp_share_base": 0.08,
+    "hp_share_per_level": 0.006,
+    "reward_base": 8,
+    "reward_per_level": 3
   },
   "costs": {
     "draw_bond": 30,

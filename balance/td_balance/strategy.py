@@ -292,6 +292,9 @@ class Strategy:
 class SimpleStrategy(Strategy):
     """会玩的玩家（greedy）。fixed_path：诊断用，指定主修体系。"""
 
+    # 金币挑战什么时候按（wave_sim.simulate_wave 的 challenge_mode）：会玩的开了能打完才开，打不完就不开、不挨金币弹
+    challenge_mode = "smart"
+
     def __init__(self, fixed_path: str | None = None) -> None:
         self.fixed_path = fixed_path          # 诊断用：指定主修体系
         self.commit_path = fixed_path         # 想主修的体系（已解锁的体系里优先；没解锁的先抓种子）
@@ -583,6 +586,9 @@ class SimpleStrategy(Strategy):
 
 
 class NoviceStrategy(SimpleStrategy):
+    # 新手：看到按钮就按（开波就开）——打不打得完都开，挑战怪整个波次都在朝英雄扔金币弹
+    challenge_mode = "immediate"
+
     """半新手画像：30% 概率乱选（不看 needed）、不用免费刷新；进大厅时金币 >200 才想起来升装备。
     平衡含义：新手体验护栏。"""
 

@@ -1,6 +1,7 @@
 ## test_wave_spawner.gd — 刷怪调度回归（headless）
 ## 背景（2026-12 真实场景 60FPS 实测）：间隔 = 时长/数量 时，末只出生时刻 = 时长 − 时长/数量 + 1，
 ## w16+ 的余量仅 0.03–0.3s，小于计时器逐次重启的累计延迟（+0.4~0.6s）→ w20/w30 各少刷 1 只。
+## 这里只测普通怪的刷怪计划；金币挑战怪（2026-12-12 起每波都有，走单独的计时器）见 test_coin_challenge.gd。
 ## 运行：godot --headless --path client -s tests/test_wave_spawner.gd
 extends SceneTree
 
@@ -209,35 +210,79 @@ func _run() -> void:
 	gm.queue_free()
 	sp3.queue_free()
 
-	# ── 测试 6：超时清波奖励的击杀比例 = 已击杀 /（已击杀 + 场上剩余当前血量）──
-	# 模拟端 wave_sim.wave_killed_ratio 同式。2026-12-06 起超时没清完清波奖励按它折算（拖时间不再白拿）。
-	print("\n[测试6] 清波奖励击杀比例（wave_killed_ratio）")
+	# ── 测试 6：守关者的召唤物登记 / 撤退一起撤 / 再点按钮重新召唤 ──
+	# 回归（2026-12-13 试玩「挑战失败后留了一个小红点，再点挑战没反应」）：
+	# ① 守关者是外部登记的，minion_spawned 没接 → 它召出来的小怪打不到、杀不死、永不清场，也没有贴图，
+	#    守关者撤退后变成一直留在场上的小红点；
+	# ② equip_guard_required 只在第一次被看守时发一次 → 守关者活到波末撤退后，再点按钮什么都不发生，这档词条永远卡住。
+	print("\n[测试6] 突破守关者：召唤物登记 / 在场不重复召唤 / 撤退一起撤 / 再点按钮重新召唤")
 	var sp4: Node = _make_spawner()
-	sp4.start_wave(4)
-	for _i in range(10):                 # 逐次驱动超时回调 → 10 只在场（w4 无分裂怪）
-		sp4._spawn_timer.stop()
-		sp4._on_spawn_timer_timeout()
-	sp4._spawn_timer.stop()
-	sp4.stop_spawning()
-	var live: Array = sp4.active_enemies().duplicate()
-	var killed_hp: float = 0.0
-	for i in range(7):                   # 满血击杀 7 只
-		var e: Enemy = live[i]
-		killed_hp += e.max_hp
-		e.take_damage(1.0e18)
-	(live[7] as Enemy).take_damage((live[7] as Enemy).max_hp * 0.5)   # 剩下 3 只里 1 只半血
-	var remaining_hp: float = (live[7] as Enemy).current_hp + (live[8] as Enemy).max_hp + (live[9] as Enemy).max_hp
-	var expected: float = killed_hp / (killed_hp + remaining_hp)
-	var ratio: float = sp4.wave_killed_ratio()
-	if live.size() == 10 and is_equal_approx(ratio, expected) and ratio < 7.0 / 7.5:
-		print("  ✅ PASS: 10 只打死 7 只、1 只半血 → 比例 %.3f = 已击杀 /（已击杀 + 剩余当前血量）" % ratio)
+	var gm4 := StubGM.new()
+	gm4._spawner = sp4
+	gm4._hero = Node2D.new()
+	gm4.add_child(gm4._hero)
+	gm4._build = BuildState.new()
+	gm4._build.setup(RoguePools.new(RandomNumberGenerator.new()), RandomNumberGenerator.new())
+	root.add_child(gm4)
+	var btc4 = btc_script.new()
+	btc4.setup(gm4)
+	var emitted := [0]
+	# 和 game_manager 的接线一样：被看守 → 记下档位 + 召唤
+	gm4._build.equip_guard_required.connect(func(m: int) -> void:
+		emitted[0] += 1
+		btc4.on_equip_guard_required(m)
+		btc4.challenge())
+	gm4._build.equip_level = 4
+	gm4._build.add_gold(1000.0)
+	var gold0: float = gm4._build.gold
+	var r1: Dictionary = gm4._build.equip_upgrade()
+	var guard4: Enemy = sp4.active_enemies()[0] as Enemy
+	guard4._boss_summon_minions()
+	var active4: Array = sp4.active_enemies()
+	var died_wired4 := true
+	for i in range(1, active4.size()):
+		var conns: Array = (active4[i] as Enemy).died.get_connections()
+		if not conns.any(func(c: Dictionary) -> bool: return c["callable"] == sp4._on_enemy_died):
+			died_wired4 = false
+	var first: bool = r1.get("blocked", false) and int(r1.get("milestone", 0)) == 5 and gm4._build.equip_level == 4 \
+		and is_equal_approx(gm4._build.gold, gold0) and btc4.is_guard_alive() and active4.size() == 3 and died_wired4
+	if first:
+		print("  ✅ PASS: +4 → +5 被看守（不扣费、不升级）：守关者登场；它召唤的 2 只已登记（死亡接刷怪器）")
 		passed += 1
 	else:
-		print("  ❌ FAIL: 在场 %d 只，比例 %.3f（期望 %.3f）" % [live.size(), ratio, expected])
+		print("  ❌ FAIL: 被拦 %s / 等级 %d / 守关者在场 %s / 活跃 %d（期望 3）/ 死亡接线 %s" % [
+			r1.get("blocked", false), gm4._build.equip_level, btc4.is_guard_alive(), active4.size(), died_wired4])
 		failed += 1
+	# 守关者还在场上时再点：照常被拦，但不重复召唤
+	var r2: Dictionary = gm4._build.equip_upgrade()
+	var no_dup: bool = r2.get("blocked", false) and emitted[0] == 2 and sp4.active_enemies().size() == 3
+	# 活到波末 → 撤退：守关者和召唤物一起走
+	btc4.withdraw()
+	var gone: bool = not btc4.is_guard_alive() and sp4.active_enemies().is_empty() and gm4._build.equip_guard_cleared == 0
+	if no_dup and gone:
+		print("  ✅ PASS: 在场时再点不重复召唤；撤退后活跃表清空（召唤物一起撤），里程碑仍待挑战")
+		passed += 1
+	else:
+		print("  ❌ FAIL: 不重复 %s（信号 %d 次、活跃 %d）/ 撤退后在场 %s、活跃 %d" % [
+			no_dup, emitted[0], sp4.active_enemies().size(), btc4.is_guard_alive(), sp4.active_enemies().size()])
+		failed += 1
+	# 再点按钮：重新召唤（原来卡死在这里）
+	var r3: Dictionary = gm4._build.equip_upgrade()
+	var again: bool = r3.get("blocked", false) and btc4.is_guard_alive() and emitted[0] == 3 \
+		and sp4.active_enemies().size() == 1 and (sp4.active_enemies()[0] as Enemy).is_boss
+	if again:
+		print("  ✅ PASS: 再点按钮 → 守关者重新降临（场上 1 只，Boss）")
+		passed += 1
+	else:
+		print("  ❌ FAIL: 被拦 %s / 守关者在场 %s / 信号 %d 次（期望 3）/ 活跃 %d（期望 1）" % [
+			r3.get("blocked", false), btc4.is_guard_alive(), emitted[0], sp4.active_enemies().size()])
+		failed += 1
+	btc4.withdraw()
 	for e in sp4.active_enemies().duplicate():
-		e.free()
+		if is_instance_valid(e):
+			e.free()
 	sp4._active_enemies.clear()
+	gm4.queue_free()
 	sp4.queue_free()
 
 	# ── 总结 ──

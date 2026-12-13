@@ -21,7 +21,7 @@ from statistics import mean, median
 from typing import NamedTuple
 
 from td_balance import curves
-from td_balance.economy import load_economy_params
+from td_balance.economy import challenge_count, challenge_reward, load_economy_params
 from td_balance.loader import load_wave_params
 from td_balance.player import ActionType
 from td_balance.run_sim import simulate_run
@@ -38,6 +38,7 @@ EDGE = 0.015              # 离目标带这么近算「贴线」（400 局的抽
 DEATH_BANDS = (("early", "w12 及以前", 1, 12), ("mid", "w13–20", 13, 20),
                ("late", "w21–27", 21, 27), ("final", "w28–30", 28, 30))
 NEVER = 99                # 这局没买完全部内容
+CHALLENGE_MAX_WAVE = max(w for w in range(1, 31) if challenge_count(w))   # 金币挑战只到第几波（economy.yaml）
 
 
 class Lobby(NamedTuple):
@@ -89,6 +90,7 @@ def _run_one(job):
         "bonds_drawn": r.bonds_drawn,
         "devoured_realms": r.devoured_realms,
         "synergies": r.synergies_triggered,
+        "challenge_by_wave": r.challenge_by_wave,
         "starting_path": strat.starting_path,
         "done_wave": done[0],
         "lobby": lobby,
@@ -126,14 +128,7 @@ def _lobby_stats(records: list[dict], starting_gold: float) -> dict:
     col = lambda w, name: [getattr(x["lobby"][w - 1], name) for x in records if reached(x, w)]
     med = lambda xs: median(xs) if xs else 0.0        # 没有局打到这一波时记 0
     rate = lambda xs: round(sum(1 for r in xs if r > 0) / len(xs), 3) if xs else 0.0
-    # 第 w 项 = 进第 w 波前那间大厅里的新增收入（= 上一波战斗的收入；第 1 项是开局，恒为 0）
-    income = []
-    for x in records:
-        run, prev = [], starting_gold
-        for row in x["lobby"]:
-            run.append(row.gold_in - prev)
-            prev = row.gold_out
-        income.append(run)
+    income = _incomes(records, starting_gold)
     full = [sum(run) for run, x in zip(income, records) if reached(x, 30)]
     replaces = [sum(row.replaces for row in x["lobby"]) for x in records]
     full_entries = [sum(1 for row in x["lobby"] if row.full_on_entry) for x in records]
@@ -156,6 +151,50 @@ def _lobby_stats(records: list[dict], starting_gold: float) -> dict:
             "mean_waves": round(mean(full_entries), 2),
             "runs_with_any": round(sum(1 for f in full_entries if f) / len(full_entries), 4),
             "median_first_wave": median(firsts) if firsts else None},
+    }
+
+
+def _incomes(records: list[dict], starting_gold: float) -> list[list[float]]:
+    """每局一条收入序列。第 w 项 = 进第 w 波前那间大厅里的新增收入（= 上一波战斗的收入；第 1 项是开局，恒为 0）。"""
+    out = []
+    for x in records:
+        run, prev = [], starting_gold
+        for row in x["lobby"]:
+            run.append(row.gold_in - prev)
+            prev = row.gold_out
+        out.append(run)
+    return out
+
+
+def _challenge_stats(records: list[dict], starting_gold: float) -> dict:
+    """金币挑战怪（有挑战的波可以手动开一次，全部击杀才算达成；GDD §14.10；只到第 20 波，GDD §14.14）：
+    逐波开启率 / 达成率 + 奖励占整局收入的比例。challenge_by_wave 每波记 1 达成 / 0 开了没成 / -1 没开
+    （过了波数上限的波恒为 -1，那三种率都是 0）。三种率都只算打到过那一波的局；
+    收入占比只算打满 30 波的局（整局收入才完整），奖励按标准额度计。"""
+    def at(w: int) -> list[int]:
+        return [x["challenge_by_wave"][w - 1] for x in records if len(x["challenge_by_wave"]) >= w]
+    def share(w: int, ok) -> float:
+        got = at(w)
+        return round(sum(1 for v in got if ok(v)) / len(got), 3) if got else 0.0
+    def win_when_tried(w: int) -> float:
+        tried = [v for v in at(w) if v >= 0]
+        return round(tried.count(1) / len(tried), 3) if tried else 0.0
+    incomes = _incomes(records, starting_gold)
+    gold, shares = [], []
+    for run, x in zip(incomes, records):
+        if len(x["challenge_by_wave"]) < 30:
+            continue
+        earned = sum(challenge_reward(w) for w, ok in enumerate(x["challenge_by_wave"], start=1) if ok == 1)
+        gold.append(earned)
+        shares.append(earned / sum(run) if sum(run) > 0 else 0.0)
+    return {
+        "wins_median": median(x["challenge_by_wave"].count(1) for x in records),
+        "tries_median": median(sum(1 for v in x["challenge_by_wave"] if v >= 0) for x in records),
+        "try_rate_per_wave": [share(w, lambda v: v >= 0) for w in range(1, 31)],
+        "win_rate_per_wave": [share(w, lambda v: v == 1) for w in range(1, 31)],
+        "win_rate_when_tried_per_wave": [win_when_tried(w) for w in range(1, 31)],
+        "gold_median": round(median(gold), 1) if gold else 0.0,
+        "gold_share_median": round(median(shares), 4) if shares else 0.0,
     }
 
 
@@ -182,6 +221,7 @@ def _aggregate(records: list[dict]) -> dict:
     trig = [x for x in records if x["synergies"]]
     notrig = [x for x in records if not x["synergies"]]
     gold = [x["final_gold"] for x in records if x["won"] or x["death_wave"] > 20]
+    start_gold = load_economy_params().starting_gold
     return {
         "n_runs": n,
         "wins": len(wins),
@@ -201,7 +241,8 @@ def _aggregate(records: list[dict]) -> dict:
         "synergy_trigger_rate": round(len(trig) / n, 3),
         "win_rate_with_synergy": round(sum(x["won"] for x in trig) / len(trig), 3) if trig else None,
         "win_rate_without_synergy": round(sum(x["won"] for x in notrig) / len(notrig), 3) if notrig else None,
-        "lobby": _lobby_stats(records, load_economy_params().starting_gold),
+        "lobby": _lobby_stats(records, start_gold),
+        "challenge": _challenge_stats(records, start_gold),
     }
 
 
@@ -265,7 +306,12 @@ def main() -> dict:
         first = entry["median_first_wave"]
         print(f"          池满抉择：{share_pct(rep['runs_with_any'])}% 的局替换过（每局中位 {rep['median']:g} 次）；"
               f"{share_pct(entry['runs_with_any'])}% 的局进大厅时池已满"
-              + (f"（首次中位 w{first:g}）" if first is not None else "") + "\n")
+              + (f"（首次中位 w{first:g}）" if first is not None else ""))
+        ch = a["challenge"]
+        picks = (1, 4, 7, 10, 13, 16, 19, 20)      # 只到波数上限为止（之后没有挑战，逐波恒 0）
+        print(f"          金币挑战（手动开启，只到第 {CHALLENGE_MAX_WAVE} 波）：每局中位开 {ch['tries_median']:g} 次、达成 {ch['wins_median']:g} 次；"
+              f"打满 30 波的局挑战奖励中位 {ch['gold_median']:g} 金（占整局收入 {share_pct(ch['gold_share_median'])}%）")
+        print("          逐波达成率：" + "  ".join(f"w{w} {share_pct(ch['win_rate_per_wave'][w - 1])}%" for w in picks) + "\n")
     print("  四起点（固定第一个种子）：")
     for path, cells in data["per_start"].items():
         print("   ", f"{path:13s}", "  ".join(f"{prof} {c['win_rate']*100:5.1f}%" for prof, c in cells.items()))

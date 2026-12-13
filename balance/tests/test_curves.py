@@ -42,7 +42,8 @@ def test_enemy_hp_curve():
     assert math.isclose(curves.enemy_hp(16, p), 478.5, rel_tol=0.01)
     assert math.isclose(curves.enemy_hp(20, p), 1.00131e4, rel_tol=0.001)
     assert math.isclose(curves.enemy_hp(26, p), 3.68938e5, rel_tol=0.001)
-    assert math.isclose(curves.enemy_hp(30, p), 1.55621e12, rel_tol=0.001)   # 后 10 波逐波表（2026-12-06 六）
+    assert math.isclose(curves.enemy_hp(30, p), 1.08935e12, rel_tol=0.001)   # 后 10 波逐波表（2026-12-06 六；
+    #                                                                            2026-12-13 终局三波整体 ×0.7）
 
 
 # ── 后段：逐波放大（2026-12-04）+ 逐波表（2026-12-06）──
@@ -74,16 +75,17 @@ def test_growth_table_drives_the_last_ten_waves():
         assert math.isclose(curves.hp_growth_factor(w, p), factor, rel_tol=1e-12)
     factors = [curves.hp_growth_factor(w, p) for w in range(21, 31)]
     # w21 与 w20 持平（×0.99）、w22 ×2.55、w23–27 逐波放大到 ×6.46（按升境改回「集齐全部」后慢构筑最弱的
-    # 10% 排）、w28 最后一步 ×4.0e5、w29–30 放缓（×1.25–1.3，终局三波不动）
+    # 10% 排）、w28 最后一步 ×2.8e5（2026-12-13 多重射改纯 AoE 后终局三波整体 ×0.7，只动这一行）、
+    # w29–30 放缓（×1.25–1.3，不变）
     assert 0.95 < factors[0] < 1.05                                                            # w21
     assert factors[2:7] == sorted(factors[2:7]) and all(1.2 < f < 7.0 for f in factors[2:7])   # w23–27
-    assert 3.9e5 < factors[7] < 4.1e5                                                          # w28 最后一步
+    assert 2.80e5 < factors[7] < 2.81e5                                                        # w28 最后一步
     assert all(1.2 < f < 1.4 for f in factors[8:])                                             # w29–30
     assert max(factors) == factors[7]
-    # 所需 DPS 逐波收紧到 Boss 波：w27 是 w30 的 1.5e-6、w28 是 60%（终局三波不动）
+    # 所需 DPS 逐波收紧到 Boss 波：w27 是 w30 的 2.1e-6、w28 是 60%（三波等比下调，比例不变）
     required = [curves.required_dps(w, p) for w in range(21, 31)]
     assert required == sorted(required)
-    assert math.isclose(required[6] / required[9], 1.467e-6, rel_tol=0.01)
+    assert math.isclose(required[6] / required[9], 2.096e-6, rel_tol=0.01)
     assert math.isclose(required[7] / required[9], 0.600, rel_tol=0.01)
     # w21–27 的所需 DPS：8.6e3 → 2.2e6（留约 2.5 倍余量的那条线）
     assert [float("%.2g" % r) for r in required[:7]] == [8.6e3, 2.2e4, 2.8e4, 5.2e4, 1.1e5, 3.4e5, 2.2e6]
@@ -151,10 +153,10 @@ def test_required_dps_anchor_values():
       wave 15: 431.0×30/40      = 323.3      （前 16 波纯指数）
       wave 20: 1.00e4×38/45     = 8.46e3     逐波放大段（到 w20 为止）
       wave 26: 3.69e5×47/51     = 3.40e5     逐波表（2026-12-06 六：升境改回集齐全部后 w21–27 重排）
-      wave 30: 1.56e12×53/55    = 1.50e12    逐波表，Boss 波（终局三波不动）
+      wave 30: 1.09e12×53/55    = 1.05e12    逐波表，Boss 波（2026-12-13 多重射改纯 AoE 后终局三波整体 ×0.7）
     """
     p = curves.WaveParams()
-    anchors = {1: 38.5, 5: 81.0, 10: 168.1, 15: 323.3, 20: 8455.54, 26: 3.40001e5, 30: 1.49962e12}
+    anchors = {1: 38.5, 5: 81.0, 10: 168.1, 15: 323.3, 20: 8455.54, 26: 3.40001e5, 30: 1.04973e12}
     for w, expected in anchors.items():
         actual = curves.required_dps(w, p)
         assert math.isclose(actual, expected, rel_tol=0.01), \

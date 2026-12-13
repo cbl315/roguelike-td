@@ -5,6 +5,7 @@
 ## 不再有 skill_owned / skill_tag 条件；九秘已改为羁绊（zt_jm_*）。
 extends SceneTree
 
+const NumFmt := preload("res://src/core/num_fmt.gd")
 
 const _ZHUTIAN_DEVOURED := [
 	"zt_lunhai_daojing", "zt_lunhai_kuhai", "zt_lunhai_mingquan", "zt_lunhai_shenqiao",
@@ -187,6 +188,98 @@ func _init():
 		print("  ❌ FAIL: %s" % [bad_refs])
 		failed += 1
 
+	# ── 测试 9：联动图鉴（2026-12-12 联动 v1）——全部联动的触发进度 ──
+	print("\n[测试9] progress()：全部联动 + 条件进度（角色面板用）")
+	var fresh9: Object = BuildStateScript.new()
+	fresh9.setup(pools, rng)
+	fresh9.path_realm = {"zhutian": 4}
+	var entries: Array = fresh9.synergy_engine.progress(fresh9, pools)
+	var ok9: bool = entries.size() == 11
+	for entry in entries:
+		var conds: Array = entry["conditions"]
+		ok9 = ok9 and not conds.is_empty() and not str(entry["conditions"][0]["text"]).is_empty()
+		# active 的判定与 active() 一致；active 的联动所有条件都 met
+		ok9 = ok9 and bool(entry["active"]) == _id_in(fresh9.synergy_engine.active(fresh9, pools), str(entry["id"]))
+		for c in conds:
+			if bool(entry["active"]):
+				ok9 = ok9 and bool(c["met"])
+	if ok9:
+		var fist: Dictionary = _entry(entries, "zhutian_emperor_fist")
+		print("  ✅ PASS: 11 条都有进度文字；例：%s — %s" % [fist["name"], fist["conditions"][0]["text"]])
+		passed += 1
+	else:
+		print("  ❌ FAIL: 图鉴条目数 %d / 字段不全" % entries.size())
+		failed += 1
+
+	# ── 测试 10：输出对照——叠联动 vs 不叠（HUD 演出卡 / 常驻条写「输出 A → B」）──
+	print("\n[测试10] synergy_output_report()：联动合计的输出提升")
+	var b10: Object = BuildStateScript.new()
+	b10.setup(pools, rng)
+	b10.path_realm = {"zhutian": 9}
+	b10.devoured_bonds = _ZHUTIAN_DEVOURED.duplicate()
+	var none10: Dictionary = b10.synergy_output_report()   # 还没 assemble_stats → active_synergies 为空
+	b10.assemble_stats()
+	var rep10: Dictionary = b10.synergy_output_report()
+	var with10: Object = b10.assemble_stats(true)
+	var without10: Object = b10.assemble_stats(false)
+	var ok10: bool = float(none10["bonus"]) == 0.0 and float(rep10["after"]) > float(rep10["before"]) \
+		and float(rep10["bonus"]) > 0.0 and _final_mult(without10) < _final_mult(with10)
+	if ok10:
+		print("  ✅ PASS: 没联动 = 0；天帝之拳 + 九秘合一 → 输出 %s → %s（+%.0f%%）" % [
+			NumFmt.short(float(rep10["before"])), NumFmt.short(float(rep10["after"])), float(rep10["bonus"]) * 100.0])
+		passed += 1
+	else:
+		print("  ❌ FAIL: report=%s" % str(rep10))
+		failed += 1
+
+	# ── 测试 11：大厅卡片预览——选这张会立刻触发哪些联动 ──
+	print("\n[测试11] synergy_preview()：卡片徽标「选此触发联动」")
+	var b11: Object = BuildStateScript.new()
+	b11.setup(pools, rng)
+	var last_realm: Array = pools.current_realm_bonds("zhutian", 8)
+	var earlier: Array = pools.all_bonds_in_path("zhutian").filter(func(b: String) -> bool: return not last_realm.has(b))
+	b11.path_realm = {"zhutian": 8}   # 只差最后一境
+	b11.devoured_bonds = earlier
+	b11.bond_pool = last_realm.slice(0, last_realm.size() - 1)   # 这一境只差最后一张
+	var final_bond: String = str(last_realm[last_realm.size() - 1])
+	var ids11: Array = _ids(b11.synergy_preview(final_bond))
+	var ok11a: bool = ids11.has("zhutian_emperor_fist") and ids11.has("zhutian_nine_secrets") and not ids11.has("emperor_thunder_judgment")
+	# 选了「联动增幅」之后：同一张卡连天帝雷罚一起预览出来
+	b11.take_milestone_affix({"id": "synergy_amp", "name": "联动增幅", "polarity": "positive",
+		"effect": {"synergy_effect_mult": 0.20}})
+	var ids11b: Array = _ids(b11.synergy_preview(final_bond))
+	var ok11b: bool = ids11b.has("emperor_thunder_judgment")
+	# 不在当前境界里的卡 / 还差两境时：不会触发
+	var ok11c: bool = b11.synergy_preview(str(earlier[0])).is_empty()
+	b11.path_realm = {"zhutian": 7}
+	var ok11d: bool = b11.synergy_preview(final_bond).is_empty()
+	if ok11a and ok11b and ok11c and ok11d:
+		print("  ✅ PASS: 最后一境差一张 → 预览出 %s；带「联动增幅」再加天帝雷罚；其余情况不预览" % str(ids11))
+		passed += 1
+	else:
+		print("  ❌ FAIL: 预览=%s / 带词条=%s / 已吞噬的卡=%s / 还差两境=%s" % [str(ids11), ok11b, ok11c, ok11d])
+		failed += 1
+
+	# ── 测试 12：重入守卫——synergy_triggered 的处理方里再调 assemble_stats 不会重复发信号 ──
+	print("\n[测试12] 首次生效信号每条只发一次（处理方里重入 assemble_stats 也不重复）")
+	var b12: Object = BuildStateScript.new()
+	b12.setup(pools, rng)
+	var fired: Array = []
+	b12.synergy_triggered.connect(func(syn: Dictionary) -> void:
+		fired.append(str(syn.get("id", "")))
+		b12.synergy_output_report())   # game_manager 的处理方就是这么干的
+	b12.path_realm = {"zhutian": 9}
+	b12.devoured_bonds = _ZHUTIAN_DEVOURED.duplicate()
+	b12.assemble_stats()
+	b12.assemble_stats()
+	# 顺序也要是数据里的自然顺序：处理方重入 assemble_stats 不能把后面的联动提前认领（演出卡按这个顺序列）
+	if fired == ["zhutian_emperor_fist", "zhutian_nine_secrets"]:
+		print("  ✅ PASS: 两条联动各发一次、按数据顺序（%s），再组装不重复" % str(fired))
+		passed += 1
+	else:
+		print("  ❌ FAIL: 发了 %s，期望 [zhutian_emperor_fist, zhutian_nine_secrets]" % str(fired))
+		failed += 1
+
 	# ── 总结 ──
 	print("\n========================================")
 	print("  结果: %d passed, %d failed" % [passed, failed])
@@ -196,6 +289,24 @@ func _init():
 		print("  ⚠️ 有 %d 个失败" % failed)
 	print("========================================")
 	quit(1 if failed > 0 else 0)
+
+
+func _ids(syns: Array) -> Array:
+	var out: Array = []
+	for syn in syns:
+		out.append(str(syn.get("id", "")))
+	return out
+
+
+func _id_in(syns: Array, sid: String) -> bool:
+	return _ids(syns).has(sid)
+
+
+func _entry(entries: Array, sid: String) -> Dictionary:
+	for entry in entries:
+		if str(entry["id"]) == sid:
+			return entry
+	return {}
 
 
 func _has_synergy(build: Object, sid: String) -> bool:

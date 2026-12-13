@@ -3,13 +3,14 @@
 公式：
     hit = ATK × atk_ratio × dmg_type_mult × skill_mult
               × final_mult × elemental_mult × crit_factor × defense_mult
-    DPS = Σ(每次命中) × attack_speed × projectile_count
+    DPS（满场）= Σ(每次命中) × attack_speed × (1 + (弹数 − 1) × 0.85)
+    DPS（单体）= Σ(每次命中) × attack_speed      # 多重射只管 AoE，单体伤害不随弹数增加
 
 叠加规则 (GDD §3.2):
     - 同源加法: dmg_type/skill/elemental 各自加法叠加
     - 跨源乘法: final_mult 每条独立乘法 Π(1+x)
     - 暴击: 率封顶 100%，率/伤分开
-    - 多重射: projectile_count 直接相乘（含散射递减）
+    - 多重射: 纯 AoE——每根额外弹打一个别的敌人（各 ×0.85），一只怪最多吃一根，没有别的敌人就不多发
     - 真伤: 跳过 defense_mult，按比例单独结算
 
 本模块纯逻辑、无副作用，便于单测与跨端复用（未来 Godot/服务端共享同一套定义）。
@@ -31,7 +32,7 @@ ARMOR_K: float = 100.0
 CRIT_RATE_CAP: float = 1.0
 DAMAGE_REDUCTION_CAP: float = 0.75  # GDD §4.2 减伤封顶 75%
 
-# 多重射散射递减（GDD §3.2；弹数来自符文吞噬奖励 projectile_delta）
+# 多重射：每根额外弹的伤害倍率（纯 AoE，额外弹只打别的敌人；GDD §3.2；弹数来自符文吞噬奖励 projectile_delta）
 MULTISHOT_PER_PROJECTILE_DMG_MULT: float = 0.85
 
 
@@ -156,14 +157,19 @@ def expected_hit_dmg(stats: CombatStats, enemy: EnemyStats) -> float:
 
 
 def expected_dps(stats: CombatStats, enemy: EnemyStats) -> float:
-    """期望 DPS = 单发期望 × 攻速 × 弹数（含散射递减）。
+    """期望 DPS（满场）= 单发期望 × 攻速 × (1 + (弹数 − 1) × 0.85)。
 
-    多重射递减（GDD §3.2；弹数来自 projectile_delta）：
-    每根额外弹的伤害 ×0.85，故总弹数 n 的有效倍率 = 1 + (n-1)×0.85。
+    满场 = 场上的敌人足够多、每根额外弹都有别的目标可打。多重射是纯 AoE（每根额外弹打一个别的敌人，
+    各 ×0.85；弹数来自 projectile_delta），所以单体伤害不随弹数增加，见 single_target_dps。
     """
     n = max(1, stats.projectile_count)
     effective_proj_mult = 1.0 + (n - 1) * MULTISHOT_PER_PROJECTILE_DMG_MULT
     return expected_hit_dmg(stats, enemy) * stats.attack_speed * effective_proj_mult
+
+
+def single_target_dps(stats: CombatStats, enemy: EnemyStats) -> float:
+    """单体 DPS = 单发期望 × 攻速（周围只有一个怪时只发主弹；客户端 CombatStats.single_target_dps 同式）。"""
+    return expected_hit_dmg(stats, enemy) * stats.attack_speed
 
 
 # ──────────────────────────────────────────────

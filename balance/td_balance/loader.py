@@ -88,8 +88,18 @@ def load_wave_config() -> WaveConfig:
 
 # ── economy ──
 
+_CHALLENGE_SCALARS = ("hp_share_base", "hp_share_per_level", "reward_base", "reward_per_level")
+
+
 def load_income() -> IncomeDef:
-    d = _load("economy")["income"]
+    """income 段 + challenge 段（金币挑战怪）并成一个 IncomeDef：challenge 段的键加 challenge_ 前缀。"""
+    raw = _load("economy")
+    d = dict(raw["income"])
+    ch = raw.get("challenge") or {}
+    d["challenge_count_tiers"] = tuple((int(t["from"]), int(t["count"])) for t in ch["count_tiers"])
+    d["challenge_max_wave"] = int(ch["max_wave"])     # 金币挑战只到第几波（过了没有挑战）
+    for k in _CHALLENGE_SCALARS:
+        d["challenge_" + k] = ch[k]
     return IncomeDef(**d)
 
 

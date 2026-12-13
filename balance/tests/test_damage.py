@@ -19,6 +19,7 @@ from td_balance.combat.damage import (
     expected_hit_dmg,
     final_mult,
     mitigation,
+    single_target_dps,
 )
 
 
@@ -76,12 +77,22 @@ def test_dmg_type_additive():
 
 
 def test_multishot_diminishing_returns():
-    """多重射：每额外弹 ×0.85。n=2 → 1+0.85=1.85 倍。"""
+    """多重射（满场 DPS）：每额外弹 ×0.85。n=2 → 1+0.85=1.85 倍。"""
     s1 = CombatStats(atk=100, crit_rate=0.0, crit_dmg=1.0, projectile_count=1)
     s2 = CombatStats(atk=100, crit_rate=0.0, crit_dmg=1.0, projectile_count=2)
     e = EnemyStats(armor=0)
     ratio = expected_dps(s2, e) / expected_dps(s1, e)
     assert math.isclose(ratio, 1.85)
+
+
+def test_multishot_does_not_raise_single_target_dps():
+    """多重射是纯 AoE（2026-12-13）：额外弹只打别的敌人，周围只有一个怪时不多发 → 单体 DPS 不随弹数变化。"""
+    e = EnemyStats(armor=20)
+    s1 = CombatStats(atk=100, crit_rate=0.0, crit_dmg=1.0, projectile_count=1)
+    s19 = CombatStats(atk=100, crit_rate=0.0, crit_dmg=1.0, projectile_count=19)
+    assert math.isclose(single_target_dps(s19, e), single_target_dps(s1, e))
+    assert math.isclose(single_target_dps(s1, e), expected_dps(s1, e))       # 弹数 1 时两者相等
+    assert math.isclose(expected_dps(s19, e) / single_target_dps(s19, e), 1.0 + 18 * 0.85)   # 满场 16.3 倍
 
 
 def test_true_damage_skips_armor():

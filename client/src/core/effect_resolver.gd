@@ -52,7 +52,7 @@ static func _apply(stats, key: String, val) -> void:
 			stats.lifesteal_pct += v
 		"pet_atk_pct_delta":
 			stats.pet_atk_pct += v   # 召唤系：宠物攻击%（本体不吃，宠物组装读取）
-		# 弹数：符文吞噬奖励 projectile_delta（唯一的弹数键；散射递减内置为 MULTISHOT_PER_PROJ_DMG_MULT）
+		# 弹数：符文吞噬奖励 projectile_delta（唯一的弹数键；多重射是纯 AoE，额外弹伤害倍率 MULTISHOT_PER_PROJ_DMG_MULT）
 		"projectile_delta":
 			stats.projectile_count = maxi(1, stats.projectile_count + int(v))
 		"per_hit_dmg_mult":

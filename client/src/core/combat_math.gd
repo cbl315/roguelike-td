@@ -38,8 +38,8 @@ static func hit_damage(
 	return raw * defense_mult(enemy_armor, armor_pen)
 
 
-## 期望 DPS = 单发 × 攻速 × 弹数（含散射递减）
-## M1 弹数=1；M2 多重射接入。
+## 期望 DPS（满场）= 单发 × 攻速 × (1 + (n−1)×0.85)：多重射的额外弹只打别的敌人（纯 AoE），
+## 单体伤害不随弹数增加。M1 弹数=1；M2 多重射接入。
 static func expected_dps(
 		atk: float, atk_ratio: float, attack_speed: float,
 		enemy_armor: float, projectile_count: int = 1,
@@ -47,6 +47,6 @@ static func expected_dps(
 		armor_pen: float = 0.0
 	) -> float:
 	var n := maxi(1, projectile_count)
-	var proj_mult := 1.0 + (n - 1) * 0.85   # 散射递减
+	var proj_mult := 1.0 + (n - 1) * 0.85   # 每根额外弹 ×0.85（CombatStats.MULTISHOT_PER_PROJ_DMG_MULT）
 	return hit_damage(atk, atk_ratio, enemy_armor, physical_dmg_pct, final_mults, armor_pen) \
 		* attack_speed * proj_mult

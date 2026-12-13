@@ -139,6 +139,7 @@ func _d(key: String, default: Variant = null) -> Variant:
 
 
 ## 属性类：叠加到 CombatStats（暴伤/暴率/穿甲/弹数/羁绊压制乘区/双抗）
+## modify_stats 每波开始调一次（game_manager._start_next_wave / 大厅确认后各一次），叠在 assemble_stats 的结果上。
 func modify_stats(stats: CombatStats) -> void:
 	if not is_active():
 		return
@@ -154,9 +155,15 @@ func modify_stats(stats: CombatStats) -> void:
 	var pj: int = _d("projectile_delta", 0)
 	if pj != 0:
 		stats.projectile_count = maxi(1, stats.projectile_count + pj)
+	# 单发之咒（2026-12-13 加强）：弹数乘以倍率，向下取整，至少保留 1 发。多重射是纯 AoE——只削清场，不碰单体伤害
+	var pm: float = _d("projectile_mult", 1.0)
+	if pm != 1.0:
+		stats.projectile_count = maxi(1, floori(stats.projectile_count * pm))
 	var be: float = _d("bond_effect_mult_delta", 0.0)
 	if be != 0.0:
-		stats.final_dmg_mults.append(1.0 + be)   # -0.3 → ×0.7 乘区
+		# 羁绊压制：造成的伤害 ×(1 + x)。final_dmg_mults 每一条是「+x」增量（CombatStats.final_mult 做 Π(1+x)），
+		# 所以原样塞 -0.3。回归（2026-12-13）：原先塞的是 1.0 + be（= 0.7），算出来是 ×1.7——Boss 波里反而 +70% 增伤。
+		stats.final_dmg_mults.append(be)
 	# 三伤害类型双抗：法术抗性削法术弹道，物理抗性削物理弹道（真伤不受影响）
 	if stats.damage_type == "magic":
 		var mr: float = _d("magic_dmg_taken_mult", 0.0)

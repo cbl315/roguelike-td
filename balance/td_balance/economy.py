@@ -2,8 +2,10 @@
 
 2026-12 对齐轮：模拟器以实际运行的客户端为准，不再自带一套规则。
   - 收入全部走"收入结算"（strategy.earn）：× 金币乘区 × (1 + 双倍金币概率) × econ_mult；花费不乘。
-  - 击杀奖励按怪物类型：普通 2 / 精英波整波精英 4 / Boss 8；分裂 mini、Boss 召唤物有额外击杀。
-  - 清波奖励 30 + 5×波次（计时器归零也发）；提前清完再加 ceil(剩余秒)×2。
+  - 击杀即得（2026-12-12）：击杀奖励按怪物类型 普通 5.70 / 精英 7.45 / Boss 11.45——原清波奖励摊进了击杀金币；
+    没有清波奖励和时间奖励。分裂 mini 各一半、Boss 召唤物另有击杀奖励。
+  - 金币挑战怪：每波都可以由玩家手动开启，全部击杀才有挑战奖励（开了但超时算失败）；
+    血量占比与奖励随挑战等级（= 波次）上涨。
   - 抽羁绊 30 + 10×本局已抽（整局累计），封顶 60；每波前 bond_wave_allowance 张按这个价，
     超出后每张 + bond_wave_overage（下一波重置；该额度从 bond_wave_allowance_growth_from 波起每波 +1）；
     装备升级 20 + 8×等级；吞噬免费；每次付费抽卡 reroll_cap_per_draw 次免费刷新。
@@ -12,7 +14,6 @@
 """
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 
 from . import curves
@@ -27,14 +28,18 @@ class EconomyParams:
     """经济参数（来自 economy.yaml，与客户端实际实现同口径）。"""
     # 收入
     base_passive: float                 # 金/秒（客户端无基础被动收入，=0）
-    per_kill: float                     # 普通怪击杀奖励
+    per_kill: float                     # 普通怪击杀奖励（含摊进来的原清波奖励）
     per_kill_elite: float               # 精英
     per_kill_boss: float                # Boss
-    per_wave_clear: float               # 清波奖励基数
-    clear_per_wave: float               # 清波奖励每波增量
-    time_bonus_per_sec: float           # 提前清完：剩余秒 × 此值
     econ_mult: float                    # 所有到账金币 ×此值（客户端 add_gold）
     starting_gold: float
+    # 金币挑战怪（economy.yaml challenge 段）
+    challenge_count_tiers: tuple[tuple[int, int], ...]   # ((from 波, 只数), …) 取满足波次的最后一档
+    challenge_hp_share_base: float      # 挑战怪总血量 = 本波曲线总血量 ×（base + per_level × 挑战等级）
+    challenge_hp_share_per_level: float
+    challenge_reward_base: float        # 全部击杀的奖励 = base + per_level × 挑战等级
+    challenge_reward_per_level: float
+    challenge_max_wave: int             # 金币挑战只到第几波；过了没有挑战（2026-12-13）
     # 支出
     draw_bond: float
     bond_draw_increment: float
@@ -109,36 +114,67 @@ def wave_kill_summary(wave: int, econ: EconomyParams | None = None, p: WaveParam
     return {"wave": wave, "kills": kills, "gold": gold}
 
 
-def wave_clear_bonus(wave: int, econ: EconomyParams | None = None, remaining_sec: float = 0.0) -> float:
-    """清波奖励额度：30 + 5×波次；提前清完再加 ceil(剩余秒)×2。
-    这是"全清"的额度。计时器归零没清完时，调用方按本波已击杀血量比例折算
-    （2026-12-06 起；此前超时也发全款，拖时间没有代价）。"""
+# ── 金币挑战怪（挑战等级 = 波次；客户端 WaveSpawner 同式）──
+# 只到第 challenge_max_wave 波为止（2026-12-13）：过了上限的波没有挑战——只数 0，下面几个函数随之归零。
+
+
+def challenge_count(wave: int, econ: EconomyParams | None = None) -> int:
+    """这一波的金币挑战怪只数：过了波数上限 = 0（没有挑战）；否则取 from ≤ 波次的最后一档。"""
     if econ is None:
         econ = load_economy_params()
-    bonus = econ.per_wave_clear + econ.clear_per_wave * wave
-    if remaining_sec > 0.0:
-        bonus += econ.time_bonus_per_sec * math.ceil(remaining_sec)
-    return bonus
+    if wave > econ.challenge_max_wave:
+        return 0
+    n = 0
+    for from_wave, count in econ.challenge_count_tiers:
+        if wave >= from_wave:
+            n = count
+    return n
+
+
+def challenge_hp_share(wave: int, econ: EconomyParams | None = None) -> float:
+    """挑战怪总血量占本波曲线总血量的比例（随挑战等级上涨）。"""
+    if econ is None:
+        econ = load_economy_params()
+    return econ.challenge_hp_share_base + econ.challenge_hp_share_per_level * wave
+
+
+def challenge_reward(wave: int, econ: EconomyParams | None = None) -> float:
+    """全部击杀的挑战奖励额度（随挑战等级上涨；未乘收入结算）。只是公式 8 + 3×波次——这一波有没有挑战看 challenge_count。"""
+    if econ is None:
+        econ = load_economy_params()
+    return econ.challenge_reward_base + econ.challenge_reward_per_level * wave
+
+
+def challenge_unit_hp(wave: int, econ: EconomyParams | None = None, p: WaveParams | None = None) -> float:
+    """单只挑战怪的血量 = 本波曲线总血量 × 占比 ÷ 只数（Boss 本体的额外血量不算在基数里）；没有挑战的波 = 0。"""
+    if econ is None:
+        econ = load_economy_params()
+    if p is None:
+        p = load_wave_params()
+    n = challenge_count(wave, econ)
+    return curves.wave_total_hp(wave, p) * challenge_hp_share(wave, econ) / n if n > 0 else 0.0
 
 
 def wave_income(wave: int, econ: EconomyParams | None = None, p: WaveParams | None = None) -> dict:
-    """某波的基础收入明细（刚好在计时器归零前清完的口径：全击杀 + 清波奖励，无时间奖励）。
-    供报告展示；逐局模拟走 run_sim（含提前清完的时间奖励与收入结算）。"""
+    """某波的收入明细（全击杀 + 金币挑战达成的口径，未乘收入结算）。供报告展示；
+    逐局模拟走 run_sim（漏杀的怪不给钱、挑战可能失败）。过了波数上限的波没有挑战（challenge = 0）。"""
     if econ is None:
         econ = load_economy_params()
     if p is None:
         p = load_wave_params()
     ks = wave_kill_summary(wave, econ, p)
-    clear = wave_clear_bonus(wave, econ)
+    n = challenge_count(wave, econ)
+    bounty = challenge_reward(wave, econ) if n > 0 else 0.0
     return {
         "wave": wave,
         "duration": curves.wave_duration(wave, p),
         "enemy_count": curves.enemy_count(wave, p),
         "is_boss": curves.is_boss_wave(wave, p),
         "is_elite": curves.is_elite_wave(wave, p),
-        "kills": round(ks["gold"], 1),
-        "clear": clear,
-        "total": round(ks["gold"] + clear, 1),
+        "kills": round(ks["gold"], 1),            # 击杀金币（键名沿用：报告页的列）
+        "challenge": bounty,
+        "challenge_count": n,
+        "total": round(ks["gold"] + bounty, 1),
     }
 
 

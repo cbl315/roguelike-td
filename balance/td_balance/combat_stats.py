@@ -144,7 +144,7 @@ class PlayerCombat:
         elif key == "pet_atk_pct_delta":
             # 召唤系符文：宠物攻击%（本体不吃，resolve_pets 读取）
             o._pet_atk_pct = getattr(o, "_pet_atk_pct", 0.0) + val
-        # 弹数：符文吞噬奖励 projectile_delta（唯一的弹数键；散射递减内置在 damage.MULTISHOT_PER_PROJECTILE_DMG_MULT）
+        # 弹数：符文吞噬奖励 projectile_delta（唯一的弹数键；多重射是纯 AoE，额外弹伤害倍率 damage.MULTISHOT_PER_PROJECTILE_DMG_MULT）
         elif key == "projectile_delta":
             o.projectile_count = max(1, o.projectile_count + int(val))
         elif key == "hp_regen_pct_per_5s":

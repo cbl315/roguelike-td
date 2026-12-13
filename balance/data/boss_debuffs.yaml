@@ -7,9 +7,14 @@
 #   crit_dmg_mult_delta    暴击伤害增减（-0.5 = -50%）
 #   armor_pen_mult_delta   护甲穿透增减（-1.0 = 完全失效）
 #   projectile_delta       投射物数量增减（不低于 1）
+#   projectile_mult        投射物数量乘以倍率，向下取整，不低于 1（单发之咒用；与 projectile_delta 同时给时先加减后乘）。
+#                          多重射是纯 AoE（2026-12-13）：每根额外弹打一个别的敌人，一只怪最多吃一根，周围没有别的怪就不多发——
+#                          所以弹数只影响清场，不增加单体伤害；削弹数也只削清场
 #   immune_cc              免疫控制
 #   gold_gain_mult_delta   金币获取增减
-#   bond_effect_mult_delta 羁绊效果增减
+#   bond_effect_mult_delta 造成的伤害乘区增减（-0.3 = ×0.7，大招也吃）。挂进 final_dmg_mults——那个列表每条是「+x」增量，
+#                          伤害 = 基础 × Π(1+x)，所以这一项原样塞进去（-0.3）。2026-12-13 修复：原先塞的是 1 + x（= 0.7），
+#                          算出来是 ×1.7——「羁绊压制」在实机上是 +70% 增伤（模拟器同样写法、测试把错值锁成了 ×0.7）
 #   draw_reroll_delta      下波大厅抽取/刷新次数增减
 #   magic_dmg_taken_mult   怪受法术伤害倍率（0.5 = 减免 50%）
 #   physical_dmg_taken_mult 怪受物理伤害倍率
@@ -47,8 +52,14 @@ bosses:
 
   - id: single_shot_curse
     name: 单发之咒
-    debuff: { projectile_delta: -2 }
-    desc: "弹数 -2（至少保留 1 发）"
+    # 2026-12-13 加强：弹数 -2 → 弹数减半。多重射改成纯 AoE 之后这条只削清场，-2 对满配 19 根只有 -10%。
+    # 实测（标准种子 400 局，强制挂在一个 Boss 波上，-2 / -4 / -6 / -8 / 减半 / 归 1 六档）：
+    #   w10 时还没人有多重射、w20 的输出余量是所需的 150 倍以上，砍到只剩 1 根清场时间也不变；
+    #   w30 本来就清不完（会玩的中位剩 25.5 只 + Boss），六档的通关率完全一样。
+    #   唯一能看出差别的是 w30 的残怪中位：25.5 → 28 → 32 → 41 → 49 → 69。
+    # 取减半：每个多重射构筑都丢掉约一半的额外弹，和「双抗 -50%」「羁绊压制 -30%」这些克制型 Debuff 同一档。
+    debuff: { projectile_mult: 0.5 }
+    desc: "弹数减半（至少保留 1 发）"
     counters: 多重射流
 
   - id: immovable
@@ -59,14 +70,18 @@ bosses:
 
   - id: greed_devour
     name: 贪婪之噬
-    debuff: { gold_gain_mult_delta: -0.5 }
-    desc: "击杀金币 -50%"
+    # 2026-12-12 击杀即得之后击杀金币是整波收入（原先还有不吃它的清波奖励），-50% 的绝对量翻了一倍多；
+    # 改 -20%，Boss 波少拿的钱与改前相当。金币挑战奖励同样吃它（模拟端 run_sim._wave_income 同口径）。
+    debuff: { gold_gain_mult_delta: -0.2 }
+    desc: "击杀金币 -20%（金币挑战奖励同减）"
     counters: 经济流
 
   - id: bond_suppress
     name: 羁绊压制
     debuff: { bond_effect_mult_delta: -0.3 }
-    desc: "造成的伤害 -30%"   # 实际挂法：塞一个 ×0.7 的最终伤害乘区（大招也吃），不是只削羁绊
+    desc: "造成的伤害 -30%"   # 实际挂法：塞一条 ×0.7 的最终伤害乘区（大招也吃），不是只削羁绊。
+    # 2026-12-13 修复：原先往 final_dmg_mults 里塞的是 1.0 + x = 0.7，而那个列表每条是「+x」增量（伤害 = 基础 × Π(1+x)），
+    # 实机算出来是 ×1.7——这条 Debuff 在 Boss 波里反而是 +70% 增伤。现在塞 −0.3，才是说明里写的 −30%。
     counters: 数值堆叠流
 
   - id: seal_hand

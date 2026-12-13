@@ -4,10 +4,17 @@
 ##      2026-12-06 删除遗留的 affixes.yaml 及 projectile_count_delta 别名，两端只认 projectile_delta；
 ##   2) 开火从不读 projectile_count，符文吞噬的弹数奖励实战不多发弹；
 ##   3) take_damage_from() 零调用，击退/僵直从未触发。
+## 2026-12-13：多重射改成纯 AoE——额外弹只打别的敌人，一只怪最多吃一根，周围没有别的怪就不多发
+##   （单体伤害不随弹数增加）；测试 5 / 6c 覆盖。
 ## 运行：godot --headless --path client -s tests/test_multishot.gd
 extends SceneTree
 
 const ProjectileScript := preload("res://src/scenes/entities/projectile.gd")
+
+
+## 额外弹选靶的替身目标（只带 is_challenge，普通 Node2D 没有这个属性）
+class StubTarget extends Node2D:
+	var is_challenge: bool = false
 
 
 func _init():
@@ -78,22 +85,23 @@ func _init():
 	else:
 		failed += 1
 
-	# ── 测试 5：DPS 模型 = 单发 × 攻速 × (1 + (n-1)×0.85)（齐射按同模型实现）──
-	print("\n[测试5] expected_dps 与齐射总伤害同模型")
+	# ── 测试 5：满场 DPS 模型 = 单发 × 攻速 × (1 + (n-1)×0.85)；单体 DPS 不含弹数──
+	print("\n[测试5] expected_dps（满场）/ single_target_dps（单体）")
 	var s5 := CombatStats.new()
 	s5.apply_atk_bonus()
 	s5.projectile_count = 3
 	var single: float = s5.expected_hit_dmg(0.0) * s5.attack_speed
 	var model: float = single * (1.0 + 2.0 * CombatStats.MULTISHOT_PER_PROJ_DMG_MULT)
-	if is_equal_approx(s5.expected_dps(0.0), model):
-		print("  ✅ PASS: n=3 → DPS 倍率 ×%.2f" % (s5.expected_dps(0.0) / single))
+	if is_equal_approx(s5.expected_dps(0.0), model) and is_equal_approx(s5.single_target_dps(0.0), single):
+		print("  ✅ PASS: n=3 → 满场 DPS 倍率 ×%.2f，单体 DPS 不随弹数变化" % (s5.expected_dps(0.0) / single))
 		passed += 1
 	else:
-		print("  ❌ FAIL: dps=%.1f vs model=%.1f" % [s5.expected_dps(0.0), model])
+		print("  ❌ FAIL: dps=%.1f vs model=%.1f，单体 %.1f vs 单发×攻速 %.1f" % [
+			s5.expected_dps(0.0), model, s5.single_target_dps(0.0), single])
 		failed += 1
 
-	# ── 测试 6：散射选靶——主目标附近的其它敌人、近者优先、半径外/本体/失效排除 ──
-	print("\n[测试6] pick_scatter_targets 散射选靶")
+	# ── 测试 6：额外弹选靶——主目标附近的其它敌人、近者优先、半径外/本体/失效排除 ──
+	print("\n[测试6] pick_scatter_targets 额外弹选靶")
 	var primary := Node2D.new()
 	var near_b := Node2D.new()
 	var far_a := Node2D.new()
@@ -118,6 +126,55 @@ func _init():
 	near_b.free()
 	far_a.free()
 	outside.free()
+
+	# ── 测试 6b：额外弹选靶同样「普通怪优先」——挑战怪离主目标最近也不抢额外弹；没有普通怪候选才落到它身上 ──
+	# 金币挑战怪是补刀目标（2026-12-12）：正常清波不受它影响，与模拟端 wave_sim 同口径。
+	print("\n[测试6b] 额外弹选靶：金币挑战怪是补刀目标")
+	var primary6b := Node2D.new()
+	var ch_near := StubTarget.new()
+	ch_near.is_challenge = true
+	ch_near.position = Vector2(10, 0)
+	var reg_far := StubTarget.new()
+	reg_far.position = Vector2(200, 0)
+	var ch_far := StubTarget.new()
+	ch_far.is_challenge = true
+	ch_far.position = Vector2(250, 0)
+	var p6b: Array = ProjectileScript.pick_scatter_targets(primary6b, [ch_near, ch_far, reg_far], 3, 320.0)
+	var only6b: Array = ProjectileScript.pick_scatter_targets(primary6b, [ch_near, ch_far], 3, 320.0)
+	if p6b == [reg_far] and only6b == [ch_near, ch_far]:
+		print("  ✅ PASS: 有普通怪候选 → 只选普通怪（%d 个）；只剩挑战怪 → 近者优先（%d 个）" % [p6b.size(), only6b.size()])
+		passed += 1
+	else:
+		print("  ❌ FAIL: 期望 [普通怪] / [近挑战怪, 远挑战怪]，实际 %d 个 / %d 个" % [p6b.size(), only6b.size()])
+		failed += 1
+	primary6b.free()
+	ch_near.free()
+	reg_far.free()
+	ch_far.free()
+
+	# ── 测试 6c：齐射计划——多重射是纯 AoE：一只怪最多吃一根，没有别的敌人就不多发 ──
+	# 回归（2026-12-13，定位「多重射 = AoE 清怪，对单体伤害没有影响」）：此前候选不足的部分叠回主目标，
+	# 满配 19 根弹全打在一只怪身上，单体伤害 ×16，涨得太快。
+	print("\n[测试6c] plan_volley：额外弹只打别的敌人，不叠主目标")
+	var p6c := Node2D.new()
+	var a6c := StubTarget.new()
+	var b6c := StubTarget.new()
+	a6c.position = Vector2(40, 0)
+	b6c.position = Vector2(300, 0)
+	var only_main: Array = ProjectileScript.plan_volley(p6c, [p6c], 19, 320.0)
+	var one_shot: Array = ProjectileScript.plan_volley(p6c, [a6c, b6c], 1, 320.0)
+	var two_shots: Array = ProjectileScript.plan_volley(p6c, [a6c, b6c], 2, 320.0)
+	var full: Array = ProjectileScript.plan_volley(p6c, [a6c, b6c], 19, 320.0)
+	if only_main == [p6c] and one_shot == [p6c] and two_shots == [p6c, a6c] and full == [p6c, a6c, b6c]:
+		print("  ✅ PASS: 只有一个怪 → 1 根；弹数 1 → 1 根；弹数 2 → 主弹 + 1 根；弹数 19、场上 3 只 → 3 根（不叠主目标）")
+		passed += 1
+	else:
+		print("  ❌ FAIL: 根数 %d / %d / %d / %d（期望 1 / 1 / 2 / 3）" % [
+			only_main.size(), one_shot.size(), two_shots.size(), full.size()])
+		failed += 1
+	p6c.free()
+	a6c.free()
+	b6c.free()
 
 	# ── 测试 7：受击硬直——击退方向/幅度、内置冷却、精英 ×0.7、Boss 免疫 ──
 	print("\n[测试7] Enemy.take_damage_from 击退 + 僵直")

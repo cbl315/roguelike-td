@@ -40,12 +40,13 @@ class WaveParams:
     late_from_wave: int = 16
     late_accel: float = 1.3     # 2026-12-06 五：1.44 → 1.3（抽卡每波节流后慢构筑的战力到位更晚，GDD §14.8）
     late_peak_wave: int = 20
-    # 第 21–30 波逐波系数（与 data/waves.yaml 对齐，2026-12-06 六：w21–27 按慢构筑排、w28 最后一步）
+    # 第 21–30 波逐波系数（与 data/waves.yaml 对齐，2026-12-06 六：w21–27 按慢构筑排、w28 最后一步；
+    # 2026-12-13 多重射改纯 AoE：终局三波整体 ×0.7（只动 28 行，形状不变），见 waves.yaml 第四版）
     late_growth_table: dict[int, float] = field(default_factory=lambda: dict(_LATE_GROWTH_TABLE))
 
 
 _LATE_GROWTH_TABLE = {21: 0.987703, 22: 2.55, 23: 1.26886, 24: 1.80966, 25: 2.06471, 26: 3.08565,
-                      27: 6.46002, 28: 400250.7, 29: 1.252, 30: 1.303}
+                      27: 6.46002, 28: 280175.49, 29: 1.252, 30: 1.303}
 
 
 # ── 单项曲线 ──

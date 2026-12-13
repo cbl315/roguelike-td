@@ -58,6 +58,31 @@ func _run() -> void:
 	else:
 		print("  ❌ FAIL: 缩写最长 %d 个字符" % longest)
 		failed += 1
+	# 飘字绘制宽度：draw_string 会把超出 width 的字符从末尾直接裁掉。原先文本框写死「两个字宽」，
+	# 「1.1万」的「万」被裁掉（玩家只看到「1.1」），四位数也丢掉最后一位。现在按字体实测宽度。
+	var width_failed := 0
+	var FloatingText: GDScript = load("res://src/scenes/entities/floating_text.gd")
+	var font: Font = load("res://src/assets/fonts/NotoSansSC-subset.otf")
+	if font == null or FloatingText == null:
+		print("  ❌ FAIL: 飘字宽度用例加载字体 / 脚本失败")
+		width_failed += 1
+	else:
+		for sample in ["9999", "1.1万", "1235万", "5.4万亿", "1.3万亿"]:
+			for fs in [24, 32, 40]:
+				var need: float = font.get_string_size(sample, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+				var old_box: float = fs * 2.0
+				var got: float = FloatingText.text_width(sample, fs)
+				if need <= old_box:
+					print("  ❌ FAIL: \"%s\"（%d 号）实测宽 %.1f 没有超过旧的两字宽 %.1f——这条用例失去意义" % [sample, fs, need, old_box])
+					width_failed += 1
+				elif got < need:
+					print("  ❌ FAIL: \"%s\"（%d 号）绘制宽 %.1f < 实测宽 %.1f，会被裁字" % [sample, fs, got, need])
+					width_failed += 1
+		if width_failed == 0:
+			print("  ✅ PASS: 四位数 / 带单位的飘字宽度都按实测给足（旧的两字宽框会裁掉末尾字符）")
+			passed += 1
+		else:
+			failed += width_failed
 
 	print("\n========================================")
 	print("  结果: %d passed, %d failed" % [passed, failed])

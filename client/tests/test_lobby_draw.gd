@@ -393,9 +393,33 @@ func _run() -> void:
 	var over_ok: bool = is_equal_approx(b3.bond_draw_cost(), 60.0)
 	b3.wave_bonds_drawn = 12          # 第 13 张
 	over_ok = over_ok and is_equal_approx(b3.bond_draw_cost(), 160.0)
+	b3.wave_bonds_drawn = 13          # 第 14 张
+	over_ok = over_ok and is_equal_approx(b3.bond_draw_cost(), 260.0)
 	_check(reset_ok and allowance_ok and over_ok,
 		"下一轮张数清零、回到原价 60；w24 额度 12：第 12 张仍 60，第 13 张 160",
 		"额度重置 / 增长不对（重置 %s，w24 额度 %d，额度内 %s）" % [reset_ok, b3.bond_wave_allowance(), over_ok])
+
+	# ── 测试 15b：抽卡额度提示（2026-12-13，试玩「为什么抽卡要 160 / 260」）──
+	# 大厅左栏写明本轮原价几张、再抽一张多少钱、超出的每张加多少；超出额度时变橙色。
+	print("\n[测试15b] 抽卡额度提示：大厅左栏写明原价额度与加价")
+	var hint: Label = lb._draw_hint_label
+	b3.begin_draw_cycle(3)     # 额度 6
+	b3.wave_bonds_drawn = 4    # 本轮已抽 4 张
+	lb._render()
+	var overdraw_ok: bool = b3.bond_wave_overdraw() == 0
+	b3.wave_bonds_drawn = 6           # 已抽满：下一张第 7 张，超出 1 张
+	overdraw_ok = overdraw_ok and b3.bond_wave_overdraw() == 1
+	b3.wave_bonds_drawn = 8           # 下一张第 9 张，超出 3 张
+	overdraw_ok = overdraw_ok and b3.bond_wave_overdraw() == 3
+	var hint_ok: bool = hint != null and hint.get_parent() == lb.get_node("SidePanel") \
+		and hint.text.contains("本轮原价 4/6") and hint.text.contains("再抽一张 60 金")
+	b3.wave_bonds_drawn = 6    # 第 7 张：超出额度
+	lb._render()
+	hint_ok = hint_ok and hint.text.contains("原价额度已用完") and hint.text.contains("再抽一张 160 金") \
+		and hint.text.contains("超出每张 +100")
+	_check(overdraw_ok and hint_ok, "额度内「本轮原价 4/6 张 · 再抽一张 60 金」；超出后「原价额度已用完 · 再抽一张 160 金（超出每张 +100）」",
+		"超出张数 %s / 提示「%s」" % [str(overdraw_ok), (hint.text if hint != null else "无")])
+	b3.begin_draw_cycle(24)   # 还原测试 15 的局面（w24 额度 12）
 
 	# ── 测试 16：没拿卡就关面板 = 退款，不占本轮额度；词条的增减 / 倍率照常叠在加价之后的总价上 ──
 	print("\n[测试16] 退款不占额度；词条照常叠加")

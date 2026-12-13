@@ -6,17 +6,22 @@
 #   2) client/tests/test_*.gd 逐个跑：退出码 + 输出里的 FAIL / SCRIPT ERROR 都算失败
 #      （脚本中途出错时可能退出码仍是 0，必须 grep）。
 #
-# 用法：tools/run_headless_tests.sh            # Godot 路径取 $GODOT_BIN，否则用下方的默认值
+# 用法：tools/run_headless_tests.sh            # Godot 路径取 $GODOT_BIN，否则按下方的默认顺序找
 #       GODOT_BIN=/path/to/Godot tools/run_headless_tests.sh
 set -u
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-GODOT_BIN="${GODOT_BIN:-$HOME/Downloads/Godot.app/Contents/MacOS/Godot}"
+# 默认二进制依次找：PATH 里的 godot（brew / 软链接）→ ~/Downloads（最早的位置）→ /Applications
+_default_bin="$(command -v godot || true)"
+[ -x "$_default_bin" ] || _default_bin="$HOME/Downloads/Godot.app/Contents/MacOS/Godot"
+[ -x "$_default_bin" ] || _default_bin="/Applications/Godot.app/Contents/MacOS/Godot"
+GODOT_BIN="${GODOT_BIN:-$_default_bin}"
 PER_TEST_TIMEOUT="${PER_TEST_TIMEOUT:-150}"   # 秒；卡死的测试（脚本错误后不退出）到点杀掉
 BOOT_TIMEOUT="${BOOT_TIMEOUT:-100}"
 
 if [ ! -x "$GODOT_BIN" ]; then
-  echo "找不到 Godot：$GODOT_BIN（用 GODOT_BIN=<路径> 指定）" >&2
+  # 变量名后面留一个半角空格：macOS 自带的 bash 3.2 会把紧跟的全角括号首字节并进变量名，报「unbound variable」
+  echo "找不到 Godot：${GODOT_BIN} （用 GODOT_BIN=<路径> 指定）" >&2
   exit 2
 fi
 

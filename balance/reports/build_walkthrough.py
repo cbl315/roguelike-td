@@ -15,7 +15,7 @@ import json
 from pathlib import Path
 
 from td_balance import curves
-from td_balance.combat.damage import CombatStats, EnemyStats, breakdown
+from td_balance.combat.damage import CombatStats, EnemyStats, breakdown, single_target_dps
 from td_balance.loader import load_wave_params
 
 OUT_DIR = Path(__file__).resolve().parent / "out"
@@ -71,7 +71,8 @@ def get_walkthrough_data() -> dict:
     return {
         "wave": TARGET_WAVE,
         "required_dps": round(need, 1),
-        "build_dps": round(b["dps"], 1),
+        "build_dps": round(b["dps"], 1),            # 满场 DPS（含多重射额外弹）
+        "single_dps": round(single_target_dps(stats, enemy), 1),   # 单体 DPS：多重射是纯 AoE，不乘弹数
         "ratio": round(b["dps"] / need, 3),
         "synergy_dps": round(synergy_dps, 1),
         "synergy_ratio": round(synergy_dps / need, 3),
@@ -115,9 +116,10 @@ def print_walkthrough() -> dict:
     print(f"  = 护甲前(无减伤)         = {b['pre_def']:.2f}")
     print(f"  × defense_mult(护甲)    = × {b['defense_mult']:.4f}")
     print(f"  = 护甲后(单发期望)       = {b['after_def']:.2f}")
-    print(f"  × projectile(弹数有效)  = × {b['proj_mult']:.2f}  (弹数={b['projectile_count']:.0f})")
+    print(f"  × projectile(弹数有效，满场) = × {b['proj_mult']:.2f}  (弹数={b['projectile_count']:.0f})")
     print(f"  × attack_speed          = × {b['attack_speed']:.2f}")
-    print(f"  = 实际 DPS               = {b['dps']:.1f}")
+    print(f"  = 满场 DPS               = {b['dps']:.1f}")
+    print(f"  （单体 DPS 不乘弹数        = {d['single_dps']:.1f}——多重射是纯 AoE，只多打别的敌人）")
     print()
     print("【对照】")
     print(f"  第 {d['wave']} 波所需 DPS = {d['required_dps']:,.0f}")

@@ -19,6 +19,22 @@ enum Kind { CHASER, RANGED, SPLITTER, HEALER }
 var kind: int = Kind.CHASER
 ## 分裂怪的小体（不再分裂、更小更快）
 var is_mini: bool = false
+## 金币挑战怪（2026-12-12「击杀即得 + 挑战」；数值见 balance/data/economy.yaml challenge 段，由 WaveSpawner 设置）。
+## 不掉金币的加成目标：英雄先打普通怪，射程内没有普通怪时才打它。玩家手动开启（E 键 / HUD 按钮）后才登场，
+## 登场后飘在英雄射程里朝英雄扔金币弹（直线、可躲）。计时结束前把本波的挑战怪全部击杀才有挑战奖励；
+## 超时没杀完的逃跑（begin_flee）。
+var is_challenge: bool = false
+var _fleeing: bool = false                 # 超时逃跑中：不再挨打，跑出房间后消失
+var _flee_dir: Vector2 = Vector2.RIGHT
+var _t_fleeing: float = 0.0                # 已逃跑时长（淡出用）
+var _challenge_hold_dist: float = 315.0    # 停在离英雄这个距离（英雄射程内）
+var _challenge_fire_cd: float = 1.2        # 下一发金币弹的倒计时（首发延迟）
+const CHALLENGE_FLEE_SPEED := 420.0
+const CHALLENGE_FLEE_TIME := 1.2
+const CHALLENGE_FIRE_CD := 2.6             # 金币弹间隔（秒）
+const CHALLENGE_FIRE_RANGE := 1.3          # 离英雄不超过停驻距离的这个倍数才开火
+const CHALLENGE_PROJ_SPEED := 420.0        # 金币弹：直线飞行、可躲（和远程怪的吐弹同款）
+const CHALLENGE_PROJ_DMG_MULT := 0.8       # 单发 = leak_damage（WaveSpawner 按精英同式给）× 这个
 ## 击杀奖励金币（数据驱动）
 @export var kill_reward: float = 2.0
 ## 接触英雄造成的伤害（数据驱动）
@@ -124,8 +140,9 @@ func setup(hp: float, boss: bool, elite: bool, hero: Node2D, room_rect: Rect2) -
 	radius = 30.0 if boss else (24.0 if elite else 18.0)
 	# 移动速度：boss 慢、精英中、普通快（像素/秒）
 	move_speed = 60.0 if boss else (90.0 if elite else 120.0)
-	# 击杀奖励/接触伤害随类型递增（普通怪 2.25 与 balance/data/economy.yaml per_kill 同步：2026-12-06 2 → 2.5 → 2.25）
-	kill_reward = 8.0 if boss else (4.0 if elite else 2.25)
+	# 击杀奖励/接触伤害随类型递增（与 balance/data/economy.yaml 同步：普通 5.70 / 精英 7.45 / Boss 11.45。
+	# 2026-12-12 击杀即得：原清波奖励摊进击杀金币，2.25 / 4 / 8 各 +3.45）
+	kill_reward = 11.45 if boss else (7.45 if elite else 5.70)
 	leak_damage = (60.0 + 10.0 * WaveCurves._current_wave) if boss else (40.0 + 5.0 * WaveCurves._current_wave) if elite else (30.0 + 5.0 * WaveCurves._current_wave)
 	contact_dist = 36.0 if boss else (32.0 if elite else 28.0)
 	_juice.play_spawn()   # 生成弹出动画
@@ -140,6 +157,10 @@ func _process(delta: float) -> void:
 		queue_redraw()
 		if _burst_timer > 0.2:
 			queue_free()
+		return
+	# 超时逃跑的挑战怪：背对英雄跑出房间，边跑边淡出（不依赖英雄是否还在）
+	if _fleeing:
+		_flee(delta)
 		return
 	if _hero == null or not is_instance_valid(_hero):
 		return
@@ -174,7 +195,9 @@ func _process(delta: float) -> void:
 		_slow_timer -= delta
 		if _slow_timer <= 0.0:
 			_slow_pct = 0.0
-	if is_boss:
+	if is_challenge:
+		_challenge_ai(delta, dir, dist)   # 金币挑战怪：飘在射程内扔金币弹
+	elif is_boss:
 		_boss_ai(delta, dir, dist)   # Boss 专属行为（含移动/阶段/召唤/弹幕）
 		_ultimo_boss_hp_notify()
 	else:
@@ -185,9 +208,9 @@ func _process(delta: float) -> void:
 				_move_healer(delta, dir, dist)
 			_:
 				_move_chaser(delta, dir, dist)
-	# 接触英雄：造成伤害 + 进冷却（HEALER 不近身输出，半径外游走）
+	# 接触英雄：造成伤害 + 进冷却（HEALER 不近身输出，半径外游走；挑战怪只扔弹、不接触伤害）
 	_contact_cd -= delta
-	if kind != Kind.HEALER and dist <= contact_dist and _contact_cd <= 0.0:
+	if kind != Kind.HEALER and not is_challenge and dist <= contact_dist and _contact_cd <= 0.0:
 		_contact_cd = contact_cooldown
 		reached_core.emit(self, leak_damage)
 	# 房间边界约束
@@ -207,7 +230,55 @@ func _clamp_to_room() -> void:
 	global_position.y = clampf(global_position.y, _room_rect.position.y, _room_rect.position.y + _room_rect.size.y)
 
 
+## ── 金币挑战怪 ──
+
+## 飘在英雄射程里（_challenge_hold_dist）：远了走近、太近了后退，同时按间隔朝英雄扔金币弹。
+## 方向向量先归一化再用：2026-12-12 的「瞬移」就是绕圈分支拿了没归一化的 dir（长度 ≈ 330），
+## 每帧位移 145px（实测），看着像在英雄周围闪现。这里每一支位移都是 move_speed × delta 的量级。
+func _challenge_ai(delta: float, dir: Vector2, dist: float) -> void:
+	var d: Vector2 = dir / dist if dist > 0.01 else Vector2.RIGHT
+	if dist > _challenge_hold_dist:
+		global_position += d * minf(move_speed * delta, dist - _challenge_hold_dist)
+	elif dist < _challenge_hold_dist * 0.75 and dist > 1.0:
+		global_position -= d * move_speed * 0.6 * delta
+	_challenge_fire_cd -= delta
+	if _challenge_fire_cd <= 0.0 and dist <= _challenge_hold_dist * CHALLENGE_FIRE_RANGE:
+		_challenge_fire_cd = CHALLENGE_FIRE_CD
+		_spit_coin()
+
+
+## 金币弹：复用敌方直线弹道（发射瞬间锁定方向，英雄走位可躲）；金色 tint 区分
+func _spit_coin() -> void:
+	if get_parent() == null or _hero == null or not is_instance_valid(_hero):
+		return
+	var proj := Projectile.new()
+	get_parent().add_child(proj)
+	proj.setup_enemy(global_position, _hero, leak_damage * CHALLENGE_PROJ_DMG_MULT, CHALLENGE_PROJ_SPEED)
+	proj.modulate = Color(1.0, 0.86, 0.35)
+
+
+## 超时：挑战失败，逃跑离场。刷怪器已把它移出活跃表（不算场上敌人）；逃跑中不再挨打。
+func begin_flee() -> void:
+	if _fleeing or _dead:
+		return
+	_fleeing = true
+	if _hero != null and is_instance_valid(_hero):
+		_flee_dir = (global_position - _hero.global_position).normalized()
+	if _flee_dir.length() < 0.5:
+		_flee_dir = Vector2.RIGHT
+
+
+func _flee(delta: float) -> void:
+	global_position += _flee_dir * CHALLENGE_FLEE_SPEED * delta
+	modulate.a = maxf(0.0, 1.0 - _t_fleeing / CHALLENGE_FLEE_TIME)
+	_t_fleeing += delta
+	if _t_fleeing >= CHALLENGE_FLEE_TIME:
+		queue_free()
+
+
 func take_damage(amount: float) -> void:
+	if _fleeing:
+		return   # 逃跑中的挑战怪不再挨打（在途弹道作废）
 	current_hp -= amount   # 走 setter，归零自动触发 died
 
 
@@ -215,9 +286,10 @@ func take_damage(amount: float) -> void:
 ## Boss 免疫硬直（受击反馈走闪白/骨骼抖动，不打乱 Boss 波节奏）；
 ## 其余敌人受 STAGGER_CD 内置冷却约束：多重射/多宠物的高频命中不会把敌人永久定身。
 ## 不动如山（Boss Debuff，Enemy.cc_immune）：波内全部敌人免疫——伤害照扣，不击退不僵直。
+## 金币挑战怪同理（它飘在射程边缘，被击退出射程就得再走回来）。
 func take_damage_from(amount: float, source_pos: Vector2, is_crit: bool = false) -> void:
 	take_damage(amount)
-	if _dead or is_boss or _stagger_cd > 0.0 or cc_immune:
+	if _dead or is_boss or is_challenge or _stagger_cd > 0.0 or cc_immune:
 		return
 	_stagger_cd = STAGGER_CD
 	# 击退：从攻击源方向推开（精英 ×0.7）
@@ -353,8 +425,8 @@ func _move_healer(delta: float, dir: Vector2, dist: float) -> void:
 		var healed := 0
 		for node in get_tree().get_nodes_in_group("enemies"):
 			var other := node as Enemy
-			if other == null or other == self or not is_instance_valid(other):
-				continue
+			if other == null or other == self or not is_instance_valid(other) or other.is_challenge:
+				continue   # 不给挑战怪奶：否则它成了打不动的目标
 			if other.global_position.distance_to(global_position) <= HEAL_RADIUS:
 				other.current_hp = minf(other.max_hp, other.current_hp + other.max_hp * HEAL_PCT)
 				healed += 1
@@ -412,7 +484,9 @@ func _draw() -> void:
 			Color(0.4, 1.0, 0.5, (1.0 - t) * 0.7), 3.0)
 	# 血条（贴图/色块通用，叠加在上方；颜色按行为区分）
 	var bar_col := Color(0.9, 0.2, 0.3)          # chaser 红
-	if kind == Kind.RANGED:
+	if is_challenge:
+		bar_col = Color(1.0, 0.82, 0.25)         # 金币挑战：金
+	elif kind == Kind.RANGED:
 		bar_col = Color(0.75, 0.4, 1.0)          # 远程紫
 	elif kind == Kind.SPLITTER:
 		bar_col = Color(0.3, 0.85, 0.9)          # 分裂青
@@ -426,3 +500,12 @@ func _draw() -> void:
 	draw_rect(bar, Color(0.13, 0.14, 0.20, 0.92), true)
 	draw_rect(Rect2(bar.position, Vector2(bar_w * hp_ratio, bar_h)), bar_col, true)
 	draw_rect(Rect2(bar.position, Vector2(bar_w * hp_ratio, 2.0)), Color(1, 1, 1, 0.3), true)
+	# 金币挑战怪：金色光环 + 头顶金币（一眼认出「打它有奖励」）
+	if is_challenge:
+		var pulse: float = 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.005)
+		draw_arc(Vector2.ZERO, radius + 9.0 + pulse * 3.0, 0.0, TAU, 40,
+			Color(1.0, 0.84, 0.3, 0.45 + 0.35 * pulse), 2.5)
+		var cy: float = bar.position.y - 14.0 - pulse * 3.0
+		draw_circle(Vector2(0.0, cy), 8.0, Color(1.0, 0.84, 0.25))
+		draw_arc(Vector2(0.0, cy), 8.0, 0.0, TAU, 20, Color(0.72, 0.48, 0.1), 2.0)
+		draw_rect(Rect2(-1.5, cy - 4.5, 3.0, 9.0), Color(0.72, 0.48, 0.1), true)

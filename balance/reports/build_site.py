@@ -20,6 +20,7 @@ import json
 import shutil
 from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal
+import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -28,6 +29,10 @@ REPORTS_OUT = HERE / "out"
 DATA_DIR = BALANCE / "data"
 SITE_DIR = BALANCE.parent / "site"
 
+if str(BALANCE) not in sys.path:   # 读挑战怪只数 / 血量 / 奖励：和模拟器、客户端同一个公式
+    sys.path.insert(0, str(BALANCE))
+from td_balance.economy import challenge_count, challenge_reward, challenge_unit_hp  # noqa: E402
+
 REPO = "https://github.com/cbl315/roguelike-td"
 PROFILE_LABEL = {"greedy": "贪心（会玩的）", "novice": "新手"}
 PROFILE_NOTE = {
@@ -35,6 +40,7 @@ PROFILE_NOTE = {
     "novice": "买得散、不追最优；会同时修几个体系",
 }
 KEY_WAVES = [1, 2, 4, 6, 8, 10, 13, 16, 19, 22, 25, 28, 30]
+CHALLENGE_MAX_WAVE = max(w for w in range(1, 31) if challenge_count(w))   # 金币挑战只到第几波（economy.yaml challenge.max_wave）
 
 DATA_TITLES = {
     "waves": "敌人曲线（waves.yaml）",
@@ -233,16 +239,22 @@ def render_index() -> str:
   <p>池满抉择（「先修哪个境界 / 哪张让位」）：至少替换过一次的局——新手 {replaced(n)}、贪心 {replaced(g)}
   （新手每局中位 {n['lobby']['pool_full_replace_per_run']['median']:g} 次）；进大厅时池子就已经满了的局——
   新手 {full(n)}、贪心 {full(g)}。两个数不一样：池子多半是在大厅里抽着抽着才满的。</p>
-  <p class="note">与 GDD §14.9 的校准表同一组种子；对不上说明改了数值没更新文档。细节见通关模拟页。</p>
+  <p>金币挑战（只到第 {CHALLENGE_MAX_WAVE} 波、玩家手动开启的金币挑战怪，计时结束前全部击杀才算达成）：每局开启 / 达成次数中位——贪心
+  {g['challenge']['tries_median']:g} / {g['challenge']['wins_median']:g} 次、
+  新手 {n['challenge']['tries_median']:g} / {n['challenge']['wins_median']:g} 次；打满 30 波的局里，挑战奖励占整局收入中位——
+  贪心 {_pct(g['challenge']['gold_share_median'], 0)}、新手 {_pct(n['challenge']['gold_share_median'], 0)}。</p>
+  <p class="note">按法是建模假设：贪心按「开了能打完才开」（打不完就不开、不挨金币弹），新手按「看到按钮就按」——每波都开，
+  整波都要躲金币弹。真人玩家的「开不开」判断在两者之间。</p>
+  <p class="note">与 GDD §14.9 / §14.10 / §14.11 的校准表同一组种子；对不上说明改了数值没更新文档。细节见通关模拟页。</p>
 </div>"""
 
     entries = "".join(
         f'<a class="entry" href="{href}"><b>{label}</b><br>{desc}</a>'
         for href, label, desc in [
-            ("rules.html", "现行规则", "开局、升境、抽卡价格、曲线结构——数值直接读 yaml"),
+            ("rules.html", "现行规则", "开局、升境、抽卡价格、收入与金币挑战、曲线结构——数值直接读 yaml"),
             ("curves.html", "波次曲线", "30 波血量 / 所需 DPS 表与图"),
             ("run.html", "通关模拟", "两个画像的通关率、死亡分布、购买节奏 + 四起点矩阵"),
-            ("economy.html", "大厅购买", "真实对局里每波收入、操作数、剩金"),
+            ("economy.html", "大厅购买", "真实对局里每波收入、操作数、剩金 + 金币挑战逐波达成率"),
             ("walkthrough.html", "公式走查", "第 15 波：示例 build 的乘区逐步展开"),
             ("data.html", "数据表", "8 张 YAML 的可读表 + 原文"),
         ])
@@ -279,6 +291,8 @@ def render_index() -> str:
 <h2>联动</h2>
 <div class="card">
   <p>共 {len(syn)} 条（{syn_counts}）。触发条件统一是「修满某体系」，部分 EX 再叠一个条件。</p>
+  <p class="note">客户端里的呈现：首次触发弹演出卡（哪几条、合计把输出从多少提到多少），左上常驻「联动 ×N（输出 +X%）」，
+  生效期间弹道转青；角色面板有联动图鉴和每条的条件进度，选卡时卡片上标「选此触发联动」。</p>
   {syn_effect or '<p class="note">通关模拟未生成，暂无触发率读数。</p>'}
   <p><a href="data.html">看联动清单 →</a></p>
 </div>
@@ -324,6 +338,9 @@ def render_rules() -> str:
     growth_table = "".join(f"<tr><td>{w}</td><td>×{f'{g:g}' if g < 1000 else _sci(g, 3)}</td></tr>"
                            for w, g in waves_late["growth_table"].items())
     seed_names = "、".join(_esc(s["name"]) for s in f["seeds"])
+    ch = f["econ"]["challenge"]
+    challenge_tiers = "、".join(f"w{t['from']} 起 {t['count']} 只" for t in ch["count_tiers"])
+    challenge_cap = ch["max_wave"]
     body = f"""
 <p class="subtitle">这一页的数值都是构建时从 yaml 读出来的；规则本身的设计与取舍见
 {_doc('GDD', 'docs/GAME_DESIGN.md')}（§3 经济与曲线、§4 技能与体系、§6 羁绊）。</p>
@@ -352,6 +369,22 @@ def render_rules() -> str:
   <div class="kv"><dt class="dt">退款</dt><dd>付费抽卡后没拿卡就关面板 = 退全款、不占本轮原价额度；候选保留到下一波开始。</dd></div>
   <div class="kv"><dt class="dt">刷新</dt><dd>每次付费抽卡送 {f['econ']['shop_reroll']['reroll_cap_per_draw']} 次免费刷新</dd></div>
 </dl></div>
+
+<h2>收入与金币挑战</h2>
+<div class="card"><dl>
+  <div class="kv"><dt class="dt">击杀即得</dt><dd>普通怪 {income['per_kill']:.2f} / 精英 {income['per_kill_elite']:.2f} / Boss {income['per_kill_boss']:.2f} 金。
+  没有清波奖励和时间奖励——漏掉的怪以后补杀照常给钱。</dd></div>
+  <div class="kv"><dt class="dt">金币挑战怪</dt><dd>前 {challenge_cap} 波每波都可以开，由玩家手动开启（E 键或 HUD 按钮；每波一次，剩余时间不足 3 秒不能开——冷却中按钮显示到下一波还有几秒）：{challenge_tiers}。
+  第 {challenge_cap} 波之后不再有金币挑战（2026-12-13：后期输出早就甩开挑战难度，它成了固定补贴；按钮收掉，进第 {challenge_cap + 1} 波时提示一次）。
+  按下后 0.7 秒在出生点亮金圈预告，挑战怪在金圈处登场。不掉金币、不被击退 / 眩晕、奶妈不奶它；停在英雄射程的七成距离处，
+  朝英雄扔金币弹（每 2.6 秒一发，伤害 = (40 + 5 × 波次) × 0.8，直线、可躲，没有接触伤害）；
+  场上有普通怪时英雄先打普通怪，只剩挑战怪才打它。</dd></div>
+  <div class="kv"><dt class="dt">血量</dt><dd>全部挑战怪的总血量 = 本波曲线总血量 ×（{ch['hp_share_base']:g} + {ch['hp_share_per_level']:g} × 挑战等级），挑战等级 = 波次</dd></div>
+  <div class="kv"><dt class="dt">奖励</dt><dd>计时结束前<b>全部</b>击杀 → {ch['reward_base']:g} + {ch['reward_per_level']:g} × 挑战等级 金（走收入结算，吃「贪婪之噬」）；
+  开了但超时没杀完 → 挑战失败，剩下的逃走，杀了几只都不给钱；整波都没开 = 这一波没有挑战，不算失败。</dd></div>
+</dl></div>
+<p class="note">逐波的只数 / 血量 / 奖励和两个画像的达成率见 <a href="economy.html">大厅购买</a>；为什么这么定见 GDD §14.10，
+  为什么只到第 {challenge_cap} 波见 GDD §14.14。</p>
 
 <h2>敌人曲线（{f['waves']['main_quest']['waves']} 波）</h2>
 <div class="card"><dl>
@@ -461,6 +494,7 @@ def render_economy() -> str:
     if not d:
         return _page("大厅购买", _missing("通关模拟（run.json，大厅逐波统计来自它）"), "econ")
     g, n = (d["profiles"][p]["lobby"] for p in ("greedy", "novice"))
+    cg, cn = (d["profiles"][p]["challenge"] for p in ("greedy", "novice"))
     table_rows = "".join(
         f"<tr><td>第 {w} 波</td><td>{_gold(g['income_median_per_wave'][w - 1])}</td>"
         + "".join(f"<td>{l['ops_median_per_wave'][w - 1]:g}</td><td>{l['draws_median_per_wave'][w - 1]:g}</td>"
@@ -468,6 +502,15 @@ def render_economy() -> str:
                   for l in (g, n))
         + "</tr>"
         for w in KEY_WAVES)
+    def ch_row(w: int) -> str:
+        if w > CHALLENGE_MAX_WAVE:        # 过了波数上限：这一波没有挑战
+            return (f"<tr><td>第 {w} 波</td><td>—</td><td>—</td><td>—</td>"
+                    f"<td colspan=4 style='text-align:center'>没有挑战（只到第 {CHALLENGE_MAX_WAVE} 波）</td></tr>")
+        return (f"<tr><td>第 {w} 波</td><td>{challenge_count(w)}</td><td>{_num(challenge_unit_hp(w))}</td>"
+                f"<td>{challenge_reward(w):g}</td><td>{_pct(cg['try_rate_per_wave'][w - 1], 0)}</td>"
+                f"<td>{_pct(cg['win_rate_per_wave'][w - 1], 0)}</td><td>{_pct(cn['try_rate_per_wave'][w - 1], 0)}</td>"
+                f"<td>{_pct(cn['win_rate_per_wave'][w - 1], 0)}</td></tr>")
+    challenge_rows = "".join(ch_row(w) for w in sorted(set(KEY_WAVES) | {CHALLENGE_MAX_WAVE}))
     def pf(l):
         rep, entry = l["pool_full_replace_per_run"], l["pool_full_at_lobby_entry"]
         first = entry["median_first_wave"]
@@ -492,6 +535,26 @@ def render_economy() -> str:
 <th colspan=4>贪心</th><th colspan=4>新手</th></tr>
 <tr><th>操作</th><th>抽卡</th><th>刷新使用率</th><th>花完剩金</th><th>操作</th><th>抽卡</th><th>刷新使用率</th><th>花完剩金</th></tr></thead>
 <tbody>{table_rows}</tbody></table>
+<img src="assets/challenge_win.png" alt="金币挑战逐波达成率">
+<h2>金币挑战</h2>
+<div class="card">
+  <div class="grid">
+    <div class="stat"><div class="num">{cg['wins_median']:g}</div><div class="lbl">贪心 每局达成次数（中位）</div></div>
+    <div class="stat"><div class="num">{cn['wins_median']:g}</div><div class="lbl">新手 每局达成次数（中位）</div></div>
+    <div class="stat"><div class="num">{_pct(cg['gold_share_median'])}</div><div class="lbl">贪心 挑战奖励占整局收入（中位）</div></div>
+    <div class="stat"><div class="num">{_pct(cn['gold_share_median'])}</div><div class="lbl">新手 挑战奖励占整局收入（中位）</div></div>
+  </div>
+  <p>只到第 {CHALLENGE_MAX_WAVE} 波的金币挑战怪：只数、单只血量、全部击杀的奖励，以及打到过这一波的局里开启 / 达成（计时结束前全部击杀）的占比。
+  第 {CHALLENGE_MAX_WAVE} 波之后没有挑战（表里记「—」）。「占整局收入」只算打满 30 波的局，奖励按标准额度计。</p>
+  <table><thead><tr><th>波次</th><th>只数</th><th>单只血量</th><th>奖励</th><th>贪心开启率</th><th>贪心达成率</th>
+  <th>新手开启率</th><th>新手达成率</th></tr></thead>
+  <tbody>{challenge_rows}</tbody></table>
+  <p class="note">挑战是手动开的，两个画像的按法是建模假设：贪心按「开了能打完才开」（模拟里先试跑一遍，打不完就不开——判断零失误的上界，
+  所以开启率 = 达成率），新手按「看到按钮就按」，有挑战的波都开、整波挨金币弹。挑战怪吃的是清完普通怪之后多余的输出：贪心 w10 起波波达成，
+  新手 w16 起也接近 100%——后期它不再是挑战，所以 2026-12-13 起只到第 {CHALLENGE_MAX_WAVE} 波；
+  新手前期达成率反而更高——新手开局先抽卡拿输出，贪心开局先把金币花在升装备上。
+  规则见 <a href="rules.html">现行规则</a>，校准见 GDD §14.10 / §14.11，波数上限见 GDD §14.14。</p>
+</div>
 <h2>池满替换</h2>
 <div class="card">
   <p>升境要集齐整个境界，几个体系一起修时羁绊池会满：再拿卡得先丢一张（「先修哪个境界 / 哪张让位」）。</p>
@@ -519,10 +582,12 @@ def render_walkthrough() -> str:
         ("= 护甲前 (无减伤)", f"= {b['pre_def']:.2f}"),
         ("× defense_mult (护甲)", f"× {b['defense_mult']:.4f}"),
         ("= 护甲后 (单发期望)", f"= {b['after_def']:.2f}"),
-        ("× 弹数有效 (散射递减)", f"× {b['proj_mult']:.2f} (弹{b['projectile_count']:.0f})"),
+        ("× 弹数有效（满场；多重射是纯 AoE，只多打别的敌人）", f"× {b['proj_mult']:.2f} (弹{b['projectile_count']:.0f})"),
         ("× 攻速", f"× {b['attack_speed']:.2f}"),
-        ("= 实际 DPS", f"= {b['dps']:.1f}"),
+        ("= 满场 DPS", f"= {b['dps']:.1f}"),
     ]
+    if d.get("single_dps"):     # 单体 DPS：周围只有一个怪时只发主弹，不乘弹数
+        steps.append(("（单体 DPS：不乘弹数）", f"{d['single_dps']:.1f}"))
     steps_html = "".join(f'<div class="step" style="display:flex;justify-content:space-between;padding:4px 0;'
                          f'border-bottom:1px dashed var(--border)"><span>{lab}</span>'
                          f'<span style="color:var(--accent);font-family:monospace">{val}</span></div>'

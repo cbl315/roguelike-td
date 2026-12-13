@@ -56,7 +56,8 @@ func _ready() -> void:
 	EventBus.run_won.connect(func(): play("breakthrough", -3.0))
 
 
-## 播放一个音效。volume_db 衰减（负值更轻）；pitch_jitter 音高随机幅度（防疲劳）。
+## 播放一个音效。volume_db 衰减（负值更轻）；pitch_jitter 音高随机幅度（防疲劳）；
+## pitch 基准音高（把现有效果音升调当另一种音效用，不新增音频资源）。
 ## 节流：同一 id 在 THROTTLE_MS 内只响一次（连锁弹射/高攻速不会叠成噪音）。
 ## ── BGM 控制 ──
 
@@ -94,7 +95,7 @@ func set_bgm_volume(db: float) -> void:
 		_bgm_player.volume_db = db
 
 
-func play(sound_id: String, volume_db: float = 0.0, pitch_jitter: float = 0.06) -> void:
+func play(sound_id: String, volume_db: float = 0.0, pitch_jitter: float = 0.06, pitch: float = 1.0) -> void:
 	if muted:
 		return
 	var variants: Array = _SOUND_TABLE.get(sound_id, [])
@@ -116,8 +117,20 @@ func play(sound_id: String, volume_db: float = 0.0, pitch_jitter: float = 0.06) 
 	_next_player = (_next_player + 1) % _players.size()
 	p.stream = stream
 	p.volume_db = volume_db
-	p.pitch_scale = 1.0 + randf_range(-pitch_jitter, pitch_jitter)
+	p.pitch_scale = pitch * (1.0 + randf_range(-pitch_jitter, pitch_jitter))
 	p.play()
+
+
+## 联动触发：上行双音（低 → 高，「成了！」的感觉）。第二声隔 90ms，避开同 id 节流。
+func play_synergy(volume_db: float = -4.0) -> void:
+	play("card_pick", volume_db, 0.02, 1.2)
+	get_tree().create_timer(0.09).timeout.connect(func() -> void: play("card_pick", volume_db, 0.02, 1.6))
+
+
+## 金币入账：两声短促的高音「叮叮」（金币挑战达成）。第二声隔 70ms，避开同 id 节流。
+func play_coin(volume_db: float = -4.0) -> void:
+	play("ui_click", volume_db, 0.03, 1.7)
+	get_tree().create_timer(0.07).timeout.connect(func() -> void: play("ui_click", volume_db - 2.0, 0.03, 2.1))
 
 
 func _get_stream(fname: String) -> AudioStream:

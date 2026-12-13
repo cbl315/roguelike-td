@@ -31,6 +31,22 @@ def test_rules_page_is_rendered_from_yaml():
     assert "None" not in page and "nan" not in page
 
 
+def test_rules_page_income_section_matches_economy_yaml():
+    """现行规则页的「收入与金币挑战」读 economy.yaml：击杀金币、只数分档、血量占比、奖励公式。
+    清波 / 时间奖励 2026-12-12 取消——数据里不该再有这两个键。"""
+    page = build_site.render_rules()
+    income = build_site._yaml("economy")["income"]
+    ch = build_site._yaml("economy")["challenge"]
+    assert "收入与金币挑战" in page and "没有清波奖励和时间奖励" in page
+    for key in ("per_kill", "per_kill_elite", "per_kill_boss"):
+        assert f"{income[key]:.2f}" in page
+    assert "per_wave_clear" not in income and "time_bonus_per_sec" not in income
+    for tier in ch["count_tiers"]:
+        assert f"w{tier['from']} 起 {tier['count']} 只" in page
+    assert f"×（{ch['hp_share_base']:g} + {ch['hp_share_per_level']:g} × 挑战等级）" in page
+    assert f"{ch['reward_base']:g} + {ch['reward_per_level']:g} × 挑战等级" in page
+
+
 def _write_basic_reports(tmp_path) -> None:
     """曲线 / 走查 / 测试三份 JSON（validate.py --site 的路径下只有这三份）。"""
     curves = build_walkthrough.get_walkthrough_data()
@@ -92,8 +108,18 @@ def test_band_status_and_one_recorded_run():
         assert gold_in >= gold_out
         assert isinstance(full_on_entry, bool)
     assert rec["done_wave"] == run_report.NEVER or 1 <= rec["done_wave"] <= 30
+    assert len(rec["challenge_by_wave"]) == len(rec["lobby"])          # 每打到一波记一次：1 达成 / 0 开了没成 / -1 没开
+    assert all(ok in (-1, 0, 1) for ok in rec["challenge_by_wave"])
     stats = run_report._lobby_stats([rec], 180.0)
     assert len(stats["income_median_per_wave"]) == 30 and min(stats["income_median_per_wave"]) >= 0
+    ch = run_report._challenge_stats([rec], 180.0)
+    assert len(ch["win_rate_per_wave"]) == 30 and all(0.0 <= r <= 1.0 for r in ch["win_rate_per_wave"])
+    assert ch["wins_median"] == rec["challenge_by_wave"].count(1)
+    assert ch["tries_median"] == sum(1 for v in rec["challenge_by_wave"] if v >= 0)
+    # 打到过的波里逐波达成率只有 0 / 1（只有一局；没开 = 0），没打到的波记 0
+    reached = len(rec["challenge_by_wave"])
+    assert ch["win_rate_per_wave"][:reached] == [1.0 if x == 1 else 0.0 for x in rec["challenge_by_wave"]]
+    assert len(ch["try_rate_per_wave"]) == 30 and len(ch["win_rate_when_tried_per_wave"]) == 30
     full_waves = [row[0] for row in rec["lobby"] if row[7]]
     entry = stats["pool_full_at_lobby_entry"]
     assert entry["runs_with_any"] == (1.0 if full_waves else 0.0)
@@ -125,7 +151,15 @@ def test_run_pages_render_from_recorded_runs(tmp_path, monkeypatch):
     for page in (index, run, econ):
         assert "未生成" not in page and "None" not in page and "nan" not in page
     assert "进大厅时池子就已经满了的局" in index
+    assert "金币挑战（只到第 %d 波、玩家手动开启的金币挑战怪" % build_site.CHALLENGE_MAX_WAVE in index
     assert "至少替换过一次" in econ and "进大厅时池子已满" in econ
+    assert "金币挑战" in econ and "贪心开启率" in econ and "贪心达成率" in econ and "新手达成率" in econ
+    assert 'assets/challenge_win.png' in econ
+    # 波数上限（2026-12-13）：过了上限的那些波在表里记「—」，不再显示只数 / 血量 / 奖励
+    cap = build_site.CHALLENGE_MAX_WAVE
+    assert cap == 20 and "只到第 %d 波的金币挑战怪" % cap in econ
+    assert econ.count("没有挑战（只到第 %d 波）" % cap) == sum(1 for w in set(build_site.KEY_WAVES) | {cap} if w > cap)
+    assert "<td>第 %d 波</td><td>—</td>" % (cap + 1) not in econ or (cap + 1) in build_site.KEY_WAVES
 
 
 def test_lobby_record_columns_match_what_they_claim():

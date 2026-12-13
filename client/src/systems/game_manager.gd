@@ -61,6 +61,9 @@ const KILL_STREAK_WINDOW := 2.0
 var _stats_boss_kills: int = 0
 var _stats_breakthroughs: int = 0
 var _stats_gold_earned: float = 0.0
+var _stats_challenge_wins: int = 0   # 金币挑战达成次数（每波最多 1 次）
+var _challenge_just_failed: bool = false   # 本波挑战刚因超时失败（和「时间到」合成一条提示）
+var _synergy_active: bool = false     # 当前有联动生效（弹道着色）
 
 
 func _ready() -> void:
@@ -88,6 +91,10 @@ func _ready() -> void:
 	_hero.refresh_stats()
 	# 信号
 	_spawner.wave_finished.connect(_on_wave_finished)
+	_spawner.challenge_progress.connect(_on_challenge_progress)
+	_spawner.challenge_completed.connect(_on_challenge_completed)
+	_spawner.challenge_failed.connect(_on_challenge_failed)
+	_spawner.challenge_started.connect(_on_challenge_started)
 	# Boss 演出桥接（spawner/enemy 不引 EventBus autoload，headless 可测）
 	_spawner.boss_spawned.connect(func(bname: String, bmax: float, benemy: Node):
 		EventBus.boss_spawned.emit(bname, bmax)
@@ -124,6 +131,7 @@ func _ready() -> void:
 	_hud.equipment_picker_requested.connect(open_equipment_picker)
 	_hud.restart_requested.connect(_on_restart_requested)
 	_hud.ult_requested.connect(_try_release_ult)
+	_hud.challenge_requested.connect(_on_challenge_requested)   # HUD「金币挑战」按钮（E 键等价）
 	_hud.boss_debuff_reroll_requested.connect(_on_reroll_debuff)
 	_hud.boss_debuff_remove_requested.connect(_on_remove_debuff)
 	EventBus.bond_devoured.connect(func(_p, _r, _n): _stats_breakthroughs += 1)   # 局内统计
@@ -236,6 +244,8 @@ func _process(delta: float) -> void:
 			_wave_timer -= delta
 			_wave_elapsed += delta
 			_hud.update_timer(_wave_timer)
+			if _hud:
+				_update_challenge_hint(_wave_timer + wave_break)
 			# M3: gold_per_sec 每秒结算（收入：吃金币乘区 + 双倍金币）
 			_gold_tick += delta
 			if _gold_tick >= 1.0:
@@ -253,6 +263,8 @@ func _process(delta: float) -> void:
 				if _spawner: _spawner.stop_spawning()
 				_on_wave_finished(false)   # 计时器归零：场上还有怪就不算清场
 		State.WAVE_CLEARED:
+			if _hud:
+				_update_challenge_hint(_break_timer)
 			_break_timer -= delta
 			if _break_timer <= 0.0:
 				_start_next_wave()
@@ -269,6 +281,8 @@ func _start_next_wave() -> void:
 	state = State.WAVE_IN_PROGRESS
 	EventBus.wave_started.emit(current_wave)
 	if _hud: _hud.update_wave(current_wave)
+	_refresh_synergy_ui()
+	if _hud: _hud.show_synergy_wave_hint()   # 新触发了联动 → 开波提醒一次（Boss Debuff 横幅在后面，优先级更高）
 	# Boss Debuff：激活本波 debuff（若有）+ 横幅预告
 	var deb: Dictionary = _boss_debuffs.on_wave_started(current_wave)
 	if not deb.is_empty():
@@ -282,7 +296,7 @@ func _start_next_wave() -> void:
 	_lobby.set_build_ref(_build, _pools)
 	_lobby.on_wave_started()   # 上一波没拿卡的抽卡候选到此作废（见 lobby._locked_offers）
 	_hud.update_gold(_build.gold)
-	_hud.update_bond_cost(_build.bond_draw_cost())
+	_refresh_bond_button()
 	_hud.update_equip_state(_build.equip_level, _pools.equip_upgrade_cost(_build.equip_level))
 	_hero.refresh_stats()   # debuff 属性类效果在此生效
 	# BGM：普通波=normal / Boss 波=boss（VFX 批次八）
@@ -302,12 +316,16 @@ func _start_next_wave() -> void:
 	_boss_debuffs.modify_stats(_hero.get_stats())
 	_refresh_summon_stats()
 	if _spawner: _spawner.start_wave(current_wave)
+	# 左上的金币挑战提示（每帧由 _update_challenge_hint 维护）
+	if _hud:
+		_update_challenge_hint(_wave_timer + wave_break)
+	_announce_challenge_end()
 
 
 ## 波结束：全清（wave_finished 信号，无参）或计时器归零（game_manager 传 false）。
-## 清波奖励：清场发全款（提前清完另有时间奖励）；超时没清完按本波已击杀血量比例折算
-## （2026-12-06 起；此前超时也发全款，拖时间白拿）。一只不杀拿 0，漏 1–2 只拿九成多——
-## 完全不发不可行：单弹构筑从第 5 波起每波都漏 1–2 只，会整波断粮（模拟 1000 局新手胜率 0.6%）。
+## 2026-12-12 起没有清波奖励 / 时间奖励——击杀即得：那份钱摊进了击杀金币，漏掉的怪以后补杀照常给钱；
+## 额外收入改由金币挑战怪给（_on_challenge_completed）。起因：出生点在房间边缘、末只怪在计时结束前
+## 2 秒才出生，按击杀比例折算的清波奖励永远差一点拿不满。
 func _on_wave_finished(cleared: bool = true) -> void:
 	if state != State.WAVE_IN_PROGRESS:
 		return   # 防重复（超时 + 全清可能同时触发）
@@ -329,39 +347,45 @@ func _on_wave_finished(cleared: bool = true) -> void:
 	_lobby_reroll_delta = _boss_debuffs.reroll_cap_delta() if was_debuff_wave else 0
 	_boss_debuffs.on_wave_finished()
 	_hero.refresh_stats()   # 恢复无 debuff 属性
-	# 清完怪提前结束 → 剩余时间奖励金币（每秒 2 金）
-	var time_bonus: float = 0.0
-	if cleared and _wave_timer > 0.0:
-		time_bonus = ceilf(_wave_timer) * 2.0
 	_wave_timer = 0.0
 	if _hud: _hud.update_timer(-1.0)   # 隐藏倒计时
-	# 超时没清完：清波奖励 × 本波已击杀血量比例（守关者已撤走，不计入场上剩余）
-	var share: float = 1.0
-	if not cleared and _spawner != null and is_instance_valid(_spawner):
-		share = _spawner.wave_killed_ratio()
-	var bonus: float = (30.0 + 5.0 * current_wave) * share + time_bonus
-	_stats_gold_earned += bonus
-	_build.earn(bonus)   # 清波奖励是收入：吃金币乘区 + 双倍金币
 	# 进大厅 = 开新一轮抽卡额度：接下来买的卡属于下一波，本波的原价张数重新计（见 BuildState.begin_draw_cycle）
 	_build.begin_draw_cycle(current_wave + 1)
 	if not cleared and _hud:
-		_hud.show_toast("⏰ 时间到 · 场上还有 %d 只 · 清波奖励 ×%.0f%%" % [leftovers, share * 100.0],
-			Color(1.0, 0.6, 0.35), 3.5)
+		# 挑战失败一定发生在计时归零这一瞬（stop_spawning → _fail_challenge），合成一条提示，免得互相顶掉
+		var msg: String = "⏰ 时间到"
+		if leftovers > 0:
+			msg += " · 场上还有 %d 只" % leftovers
+		if _challenge_just_failed:
+			msg += "\n金币挑战失败 · 挑战怪逃走了"
+		if leftovers > 0 or _challenge_just_failed:
+			_hud.show_toast(msg, Color(1.0, 0.6, 0.35), 3.5)
+	_challenge_just_failed = false
+	# 没开的挑战到这儿算放弃；按钮不收——波间每一帧刷成「冷却 Ns」，下一波开波重新亮（_update_challenge_hint）
 	_refresh_boss_forecast()   # 波间：更新下一个 Boss 预告（换/删道具入口）
 	EventBus.gold_changed.emit(_build.gold)
 	if _hud: _hud.update_gold(_build.gold)
-	if _hud: _hud.update_bond_cost(_build.bond_draw_cost())   # 新一轮的原价额度：按钮价格回到原价
+	_refresh_bond_button()   # 新一轮的原价额度：按钮价格回到原价，额度提示归零
 	_break_timer = wave_break
 
 
 func _on_lobby_confirmed() -> void:
 	_lobby_reroll_delta = 0   # 封印之手只作用于 Boss 波后的一次大厅会话
 	_hud.update_gold(_build.gold)
-	_hud.update_bond_cost(_build.bond_draw_cost())
+	_refresh_bond_button()   # 大厅里抽过卡：价格和本轮原价额度都要更新
 	_hud.update_equip_state(_build.equip_level, _pools.equip_upgrade_cost(_build.equip_level))
 	_hero.refresh_stats()
 	_boss_debuffs.modify_stats(_hero.get_stats())   # Boss 波内开大厅重选羁绊后仍保持 debuff
 	_refresh_summon_stats()
+
+
+## 左上「羁绊」按钮：下一次抽卡的价格 + 下面的小字（本轮原价额度 / 超出加价，GDD §14.8）
+func _refresh_bond_button() -> void:
+	if _hud == null:
+		return
+	_hud.update_bond_cost(_build.bond_draw_cost())
+	_hud.update_bond_quota(_build.wave_bonds_drawn, _build.bond_wave_allowance(),
+		_build.bond_wave_overdraw(), _build.BOND_WAVE_OVERAGE)
 
 
 func open_bond_picker() -> void:
@@ -411,6 +435,7 @@ func _stats_snapshot() -> Dictionary:
 	return {
 		"damage": _stats_damage, "kills": _stats_kills, "boss_kills": _stats_boss_kills,
 		"breakthroughs": _stats_breakthroughs, "gold": _stats_gold_earned, "bonds": bonds,
+		"challenges": _stats_challenge_wins,
 		"diagnosis": _build_death_diagnosis(),
 	}
 
@@ -432,7 +457,7 @@ func _build_death_diagnosis() -> Dictionary:
 	# 乘区短板：各项贡献 vs 健康基准（同波次应达水平），取最弱 2 项
 	var advice: Array = []
 	if st.projectile_count <= 1:
-		advice.append("弹数只有 1——符文吞噬弹数奖励（初级 +1 / 中级 +2 / 高级 +3）收益最大")
+		advice.append("多重射只有 1——符文吞噬奖励（初级 +1 / 中级 +2 / 高级 +3）让每次开火多打几个目标，清场更快")
 	if st.attack_speed < 1.2:
 		advice.append("攻速仅 ×%.2f——迅捷/攻速类符文或体系攻速卡" % st.attack_speed)
 	if st.crit_rate < 0.15:
@@ -522,24 +547,46 @@ func _apply_hp_tick() -> void:
 		_hero.apply_raw_damage(_hero.max_hp * st.core_hp_loss_per_5s)
 
 
-## 联动触发反馈（BuildState 首次发现某条联动生效时发信号；HUD 出横幅）。
-## 同时发 EventBus.synergy_triggered——总线上的这条信号此前只声明、从没人发（图鉴等后续系统从总线订阅）。
+## 联动触发反馈（BuildState 首次发现某条联动生效时发信号）。
+## v1（2026-12-12）：独立演出卡 + 输出前后对比 + 常驻联动条。联动全是属性乘区，此前只有一条排在
+## 升境后面的青色大字，玩家「看不到联动的效果」。信号是在 assemble_stats 调用栈里发的，
+## 这里再调 assemble_stats 是重入：_announced_synergies 已记下这条，不会再发一次。
+## 同时发 EventBus.synergy_triggered（图鉴等后续系统从总线订阅）。
 func _on_synergy_triggered(syn: Dictionary) -> void:
 	EventBus.synergy_triggered.emit(str(syn.get("id", "")))
 	if _hud:
-		_hud.show_synergy_banner(syn, _pools._effect_to_text(syn.get("effect", {})) if _pools else "")
+		var rep: Dictionary = _build.synergy_output_report()
+		_hud.show_synergy_trigger(syn, _pools._effect_to_text(syn.get("effect", {})) if _pools else "",
+			float(rep["bonus"]), NumFmt.short(float(rep["before"])), NumFmt.short(float(rep["after"])))
+		_hud.update_synergy_bar(_build.active_synergies, float(rep["bonus"]))
+	_synergy_active = true
+	_hero.synergy_count = _build.active_synergies.size()
 
 
-## 击杀奖励：金额由 enemy.kill_reward 数据驱动 + 装备经济加成（M3）
+## 常驻联动条 + 英雄光环按当前联动的数量 / 输出提升刷新（开波、进大厅时调用）
+func _refresh_synergy_ui() -> void:
+	_synergy_active = not _build.active_synergies.is_empty()
+	if is_instance_valid(_hero):
+		_hero.synergy_count = _build.active_synergies.size()
+	if _hud:
+		var rep: Dictionary = _build.synergy_output_report()
+		_hud.update_synergy_bar(_build.active_synergies, float(rep["bonus"]))
+
+
+## 击杀奖励：金额由 enemy.kill_reward 数据驱动 + 装备经济加成（M3）。
+## 金币挑战怪自己不掉金币、不吃每击杀词条（奖励在全部击杀时一次发，见 _on_challenge_completed）；
+## 击杀特效 / 回血 / 连杀 / 大招充能照常。
 func _on_enemy_killed(enemy: Node) -> void:
 	var e: Enemy = enemy as Enemy
-	var reward: float = e.kill_reward if e != null else 2.25   # 兜底值与 enemy.gd 普通怪 kill_reward 一致
-	# 装备经济词条：击杀金币加成 → Boss Debuff 金币修正 → 收入结算（金币乘区 + 双倍金币）
-	reward += _build.per_kill_bonus()           # per_kill_gold_delta
-	reward = _boss_debuffs.modify_gold(reward)  # Boss Debuff：贪婪之噬（Boss 波内金币减半）
-	_build.earn(reward)
-	EventBus.gold_changed.emit(_build.gold)
-	_hud.update_gold(_build.gold)
+	if e == null or not e.is_challenge:
+		var reward: float = e.kill_reward if e != null else 5.70   # 兜底值与 enemy.gd 普通怪 kill_reward 一致
+		# 装备经济词条：击杀金币加成 → Boss Debuff 金币修正 → 收入结算（金币乘区 + 双倍金币）
+		reward += _build.per_kill_bonus()           # per_kill_gold_delta
+		reward = _boss_debuffs.modify_gold(reward)  # Boss Debuff：贪婪之噬
+		_build.earn(reward)
+		EventBus.gold_changed.emit(_build.gold)
+		_hud.update_gold(_build.gold)
+		_stats_gold_earned += reward
 	# 词条「圣泉」：击杀回血（占最大血量比例）
 	var st: CombatStats = _hero.get_stats() if is_instance_valid(_hero) else null
 	if st != null and st.heal_on_kill_pct > 0.0:
@@ -560,8 +607,89 @@ func _on_enemy_killed(enemy: Node) -> void:
 	_kill_streak_timer = KILL_STREAK_WINDOW
 	if _kill_streak >= 3 and _hud:
 		_hud.update_kill_streak(_kill_streak)
-	_stats_gold_earned += reward
 	_gain_ult(0.015)   # 击杀加速充能 +1.5%
+
+
+# ── 金币挑战（WaveSpawner 发信号；规则见 wave_spawner.gd）──
+
+## 开启本波的金币挑战（E 键 / HUD 按钮）：玩家自己挑时机——怪登场后会朝英雄扔金币弹。
+## 波内、不在大厅里、剩余时间够（预告 + 至少打一会儿）才能开；每波一次；过了上限的波没有挑战（按钮已收掉，按 E 不开）。
+const CHALLENGE_MIN_TIME_LEFT := 3.0
+
+
+## 金币挑战到头的提示（只出一次）：进了上限之后的第一波，左上的按钮不再出现——说一声是为什么
+func _announce_challenge_end() -> void:
+	if _hud == null or _spawner == null or not is_instance_valid(_spawner):
+		return
+	if current_wave == _spawner.CHALLENGE_MAX_WAVE + 1:
+		_hud.show_toast("¥ 金币挑战到此结束：本局只到第 %d 波" % _spawner.CHALLENGE_MAX_WAVE, Color(1.0, 0.84, 0.35), 3.5)
+
+
+func _on_challenge_requested() -> void:
+	if state != State.WAVE_IN_PROGRESS:
+		return
+	if (_lobby != null and _lobby.visible) or (_hud != null and _hud.is_char_panel_open()):
+		return   # 暂停里的面板不算（按钮在暂停的大厅遮罩下面，E 键别误触）
+	if _wave_timer <= CHALLENGE_MIN_TIME_LEFT:
+		SoundManager.play("error")
+		return
+	if _spawner == null or not is_instance_valid(_spawner) or not _spawner.start_challenge():
+		SoundManager.play("error")
+		return
+	if _hud: _hud.hide_challenge_offer()   # 预告的这 0.7s 里按钮已经按不动了，先收掉
+	SoundManager.play("wave_start", -6.0, 0.02, 1.3)
+
+
+## 每帧刷新左上的金币挑战提示（波内 + 波间），三选一：
+##   能开 → 亮按钮；开着（预告中 / 挑战怪在场）→ 进度行的倒计时；
+##   冷却 → 按钮置灰写「冷却 Ns」：这一波开过了、剩余时间不够开、或已经在波间。
+## 本局的挑战到头了（过了上限那一波，见 WaveSpawner.challenge_ended）→ 按钮和进度行都收掉，不再数冷却。
+## cooldown_left = 到下一波开波还有几秒（波内 = 剩余时间 + 波间间歇；波间 = 间歇计时）
+func _update_challenge_hint(cooldown_left: float) -> void:
+	if _hud == null or _spawner == null or not is_instance_valid(_spawner):
+		return
+	if _spawner.challenge_ended(current_wave, state != State.WAVE_IN_PROGRESS):
+		_hud.hide_challenge_offer()
+	elif state != State.WAVE_IN_PROGRESS:
+		_hud.show_challenge_cooldown(ceili(cooldown_left))
+	elif _spawner.challenge_active():
+		_hud.update_challenge_clock(_wave_timer)
+	elif _spawner.challenge_available() and _wave_timer > CHALLENGE_MIN_TIME_LEFT:
+		_hud.show_challenge_offer(_spawner.challenge_count(current_wave), _spawner.challenge_bounty(current_wave))
+	else:
+		_hud.show_challenge_cooldown(ceili(cooldown_left))
+
+
+## 挑战怪登场（预告结束）：提示这一波的只数和奖励
+func _on_challenge_started(total: int, bounty: float) -> void:
+	if _hud:
+		_hud.hide_challenge_offer()
+		_hud.show_toast("¥ 金币挑战开始 · %d 只 · 全部击杀 +%d 金币" % [total, int(bounty)], Color(1.0, 0.84, 0.35), 2.5)
+
+
+func _on_challenge_progress(killed: int, total: int, bounty: float) -> void:
+	if _hud:
+		_hud.update_challenge(killed, total, bounty)
+
+
+## 金币挑战达成：本波挑战怪全部击杀 → 挑战奖励。走收入结算（金币乘区 + 双倍金币），
+## Boss Debuff 贪婪之噬同样削它（Boss 波里靠击杀拿的钱一起减；模拟端 run_sim._wave_income 同口径）。
+func _on_challenge_completed(_wave: int, bounty: float) -> void:
+	var reward: float = _boss_debuffs.modify_gold(bounty)
+	_build.earn(reward)
+	_stats_gold_earned += reward
+	_stats_challenge_wins += 1
+	EventBus.gold_changed.emit(_build.gold)
+	_hud.update_gold(_build.gold)
+	if _hud:
+		_hud.show_challenge_result(true, reward)
+
+
+## 金币挑战失败：计时结束还没杀完，剩下的挑战怪逃跑。提示并进紧接着的「时间到」（见 _on_wave_finished）
+func _on_challenge_failed(_wave: int) -> void:
+	_challenge_just_failed = true
+	if _hud:
+		_hud.show_challenge_result(false, 0.0)
 
 
 # ── 大招系统（GDD §11）──
@@ -666,31 +794,28 @@ func _on_hero_fired(target: Node, dmg: float, is_crit: bool) -> void:
 
 
 # ── 多重射齐射 ──
-const SCATTER_RADIUS := 320.0    # 散射弹：主目标此半径内的其它敌人可选为目标
+const SCATTER_RADIUS := 320.0    # 额外弹：主目标此半径内的其它敌人可选为目标
 const VOLLEY_GAP := 14.0         # 齐射发射点左右交替间距
-const SPREAD_SPEED := 300.0      # 散射弹外扩初速（每圈；Projectile.SPREAD_DECAY 线性衰减）
+const SPREAD_SPEED := 300.0      # 额外弹外扩初速（每圈；Projectile.SPREAD_DECAY 线性衰减）
 
 
-## 多重射齐射：1 发主弹（全额）+ (n-1) 发散射弹（各 ×MULTISHOT_PER_PROJ_DMG_MULT）。
-## 每次开火总伤害 = 单发 × (1 + (n-1)×0.85)，与 CombatStats.expected_dps /
-## Python damage.expected_dps 同模型。散射弹优先飞向主目标附近的其它敌人
-## （Projectile.pick_scatter_targets；不足则全部打主目标）；
+## 多重射齐射 = 纯 AoE：1 发主弹打主目标（全额）+ 每根额外弹打一个**别的**敌人（各 ×MULTISHOT_PER_PROJ_DMG_MULT，
+## 一只怪最多吃一根）。周围没有别的敌人就不多发——单体伤害不随弹数增加（2026-12-13 改；此前不足的部分
+## 叠回主目标，满配 19 根弹全打在一只怪身上，单体伤害 ×16）。目标列表见 Projectile.plan_volley；
 ## 发射点左右交替错开 + 外扩初速 → 扇形齐射观感。
 func _spawn_volley(from: Vector2, target: Node2D, dmg: float, is_crit: bool, count: int, ptex: Texture2D) -> void:
 	if target == null or not is_instance_valid(target):
 		return
-	var scatter: Array = Projectile.pick_scatter_targets(target, _live_enemies(), count - 1, SCATTER_RADIUS)
+	var plan: Array = Projectile.plan_volley(target, _live_enemies(), count, SCATTER_RADIUS)
 	var aim: Vector2 = target.global_position - from
 	var perp: Vector2 = Vector2(-aim.y, aim.x).normalized() if aim.length() > 0.01 else Vector2.UP
-	for i in range(maxi(1, count)):
-		var t: Node2D = target
+	for i in range(plan.size()):
+		var t: Node2D = plan[i]
 		var launch: Vector2 = from
 		var spread: Vector2 = Vector2.ZERO
 		var d: float = dmg
 		if i > 0:
-			if i - 1 < scatter.size():
-				t = scatter[i - 1] as Node2D
-			d = dmg * CombatStats.MULTISHOT_PER_PROJ_DMG_MULT   # 每根额外弹 ×0.85（散射递减）
+			d = dmg * CombatStats.MULTISHOT_PER_PROJ_DMG_MULT   # 每根额外弹 ×0.85
 			var side: float = 1.0 if i % 2 == 1 else -1.0   # 左右交替外扩
 			var ring: float = ceilf(i / 2.0)                 # i=1,2 → 第 1 圈；3,4 → 第 2 圈 …
 			var reach: float = sqrt(ring)                    # 外扩幅度按圈数开方（横向摆幅 ≈ 20/41/61px）
@@ -702,6 +827,8 @@ func _spawn_volley(from: Vector2, target: Node2D, dmg: float, is_crit: bool, cou
 		proj.setup(launch, t, d, is_crit, spread)
 		if ptex:
 			proj.set_sprite(ptex)
+		if _synergy_active:
+			proj.energy = true   # 联动生效中：弹道转青（战斗里的视觉签名）
 		proj.hit_target.connect(_on_projectile_hit)
 
 
@@ -1021,20 +1148,23 @@ func _input(event: InputEvent) -> void:
 	if event.button_index != MOUSE_BUTTON_LEFT:
 		return
 	var pos: Vector2 = event.position
-	# 左下角固定按钮（SideButtons: offset_top=820, 每个 280×60）
-	# 顺序：羁绊(820) / 装备(880) / 角色面板(940)
-	if Rect2(40, 820, 280, 60).has_point(pos):
-		open_bond_picker()
-		get_viewport().set_input_as_handled()
-		return
-	if Rect2(40, 880, 280, 60).has_point(pos):
-		open_equipment_picker()
-		get_viewport().set_input_as_handled()
-		return
-	if Rect2(40, 940, 280, 60).has_point(pos):
-		toggle_char_panel()
-		get_viewport().set_input_as_handled()
-		return
+	# 左下角固定按钮：落在哪个按钮上问 HUD（按钮的真实布局）。
+	# 别在这里写死坐标：2026-12-13「羁绊」下面加了一行额度小字，下面的按钮整体下移 40 像素，
+	# 写死的判定区没跟着动——点「装备」的中间和下半截开的是角色面板（tests/test_side_buttons.gd 盯着）。
+	if _hud != null and is_instance_valid(_hud):
+		match _hud.side_button_at(pos):
+			HUD.SideButton.BOND:
+				open_bond_picker()
+				get_viewport().set_input_as_handled()
+				return
+			HUD.SideButton.EQUIP:
+				open_equipment_picker()
+				get_viewport().set_input_as_handled()
+				return
+			HUD.SideButton.CHAR:
+				toggle_char_panel()
+				get_viewport().set_input_as_handled()
+				return
 	# lobby 卡片"选择"按钮（CanvasLayer GUI 不工作，手动检测卡片区域）
 	if _lobby and _lobby.visible:
 		for card in _lobby.card_click_rects:
@@ -1044,11 +1174,14 @@ func _input(event: InputEvent) -> void:
 				return
 
 
-## Tab/C 键 → 角色面板；Q → 大招
+## Tab/C 键 → 角色面板；Q → 大招；E → 开启金币挑战
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed:
 		if event.keycode == KEY_Q:
 			_try_release_ult()
+			get_viewport().set_input_as_handled()
+		elif event.keycode == KEY_E:
+			_on_challenge_requested()
 			get_viewport().set_input_as_handled()
 		elif event.keycode == KEY_TAB or event.keycode == KEY_C:
 			if _lobby and not _lobby.visible:

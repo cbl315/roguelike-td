@@ -14,6 +14,8 @@ signal destroyed()
 @export var move_speed: float = 320.0
 ## 攻击范围（像素半径）
 @export var attack_range: float = 450.0
+## 当前生效的联动条数（game_manager 刷新）：> 0 时脚下出青金色旋转光环——战斗里看得出联动在生效
+var synergy_count: int = 0
 
 var current_hp: float = 1000.0
 var target_priority: int = 0   # TargetPriority.Mode
@@ -240,10 +242,10 @@ func _do_chain_bounce(initial_target: Node2D, base_dmg: float) -> void:
 	var current_pos: Vector2 = initial_target.global_position
 	var current_dmg: float = base_dmg * 0.7   # 第一弹射 0.7×
 	for _i in bounces:
-		# 找最近的未命中敌人
+		# 找最近的未命中敌人（普通怪优先；没有普通怪可弹时才弹到金币挑战怪上）
 		var nearest: Enemy = null
 		var nearest_dist: float = 400.0   # 弹射最大距离
-		for e in _all_enemies:
+		for e in TargetPriority.regulars_first(_all_enemies):
 			if is_instance_valid(e) and not hit.has(e):
 				var d: float = current_pos.distance_to(e.global_position)
 				if d < nearest_dist:
@@ -318,6 +320,15 @@ func _draw() -> void:
 	draw_set_transform(Vector2.ZERO, 0, Vector2.ONE)
 	# HP 环（始终叠加在贴图/色块上方）
 	draw_arc(Vector2.ZERO, radius + 14, -TAU / 2, -TAU / 2 + TAU * hp_ratio, 48, Color(0.4, 1.0, 0.5), 4.0)
+	# 联动光环（有联动生效时）：青金色旋转双弧 + 呼吸脉冲
+	if synergy_count > 0:
+		var t: float = Time.get_ticks_msec() * 0.001
+		var pulse: float = 0.5 + 0.5 * sin(t * 4.0)
+		var r: float = radius + 22.0 + pulse * 3.0
+		for k in 2:
+			var a0: float = t * 1.6 + k * PI
+			draw_arc(Vector2.ZERO, r, a0, a0 + PI * 0.7, 24, Color(0.55, 0.95, 1.0, 0.55 + 0.3 * pulse), 3.0)
+		draw_arc(Vector2.ZERO, r + 4.0, 0.0, TAU, 48, Color(1.0, 0.9, 0.4, 0.18 + 0.12 * pulse), 1.5)
 
 
 ## 加载精灵贴图（有贴图时替换色块）

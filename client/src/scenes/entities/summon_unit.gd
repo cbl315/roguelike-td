@@ -79,6 +79,7 @@ func _process(delta: float) -> void:
 			in_range.append(e)
 	if in_range.is_empty():
 		return
+	in_range = TargetPriority.regulars_first(in_range)   # 金币挑战怪是补刀目标：先打普通怪
 	# 选最近敌人
 	var nearest: Node2D = null
 	var nearest_dist: float = 999999.0

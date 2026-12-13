@@ -51,6 +51,7 @@ var _discard_mode: bool = false                # 断舍离超额：池上限被�
 @onready var _cards_container: HBoxContainer = $CardsContainer
 @onready var _actions: VBoxContainer = $Actions
 @onready var _realm_label: Label = $SidePanel/RealmLabel
+var _draw_hint_label: Label = null  # 左栏：抽卡额度提示（本轮原价几张 / 再抽一张多少钱）
 
 
 func setup(p_build: BuildState, p_pools: RoguePools) -> void:
@@ -64,6 +65,12 @@ func _ready() -> void:
 	# 卡框的托角 / 外发光画在卡片矩形外约 18px，卡片之间要留出这个间距
 	_cards_container.add_theme_constant_override("separation", 28)
 	visibility_changed.connect(_sync_hud_labels)
+	# 抽卡额度提示：每波前几张原价、超出每张加价、下一波重置（GDD §14.8）——面板里再抽一张之前看得见
+	_draw_hint_label = Label.new()
+	_draw_hint_label.add_theme_font_size_override("font_size", 16)
+	_draw_hint_label.add_theme_color_override("font_color", Color(0.8, 0.76, 0.64))
+	_draw_hint_label.add_theme_constant_override("line_spacing", 4)
+	_realm_label.get_parent().add_child(_draw_hint_label)
 
 
 ## 大厅打开时藏掉 HUD 左上角那组战况标签：它们透过半透明遮罩和大厅顶栏的「金币」叠在一起。
@@ -174,8 +181,11 @@ func _render() -> void:
 		_gold_label.text = "金币: %d" % int(build.gold)
 		_build_label.text = build.summary()
 		var stats := build.assemble_stats()
-		_dps_label.text = "DPS: %s" % NumFmt.short(stats.expected_dps(20.0))
+		# 多重射是纯 AoE：满场 DPS 含额外弹，单体 DPS 只算主弹——两个都给，Boss 波看后者
+		_dps_label.text = "DPS: %s · 单体 %s" % [
+			NumFmt.short(stats.expected_dps(20.0)), NumFmt.short(stats.single_target_dps(20.0))]
 		_realm_label.text = _realm_text()
+		_update_draw_hint()
 	# 断舍离超额：丢够之前只渲染丢弃界面；刚丢够（overflow 归 0）则退出丢弃模式回到普通界面
 	if _discard_mode:
 		if build.pool_overflow() > 0:
@@ -546,6 +556,7 @@ func _make_card(offer: Dictionary, idx: int, compact: bool = false) -> Control:
 	# #2: 高亮——三层：当前境界需求（金）> 同体系（青）> 无关
 	var highlight_level := 0   # 0=普通, 1=同体系, 2=当前境界
 	var will_trigger_devour := false
+	var synergy_names: Array = []   # 选了这张会立刻触发的联动（卡片徽标「⚡ 选此触发联动」）
 	if _current_tab == "bond":
 		var prog: Dictionary = pools.cultivation_progress(build.bond_pool, build.path_realm)
 		if not prog.is_empty():
@@ -561,6 +572,9 @@ func _make_card(offer: Dictionary, idx: int, compact: bool = false) -> Control:
 				will_trigger_devour = dev != null
 			elif pools.bond_in_path(bid, pid):
 				highlight_level = 1
+		if build.synergy_engine != null:
+			for syn in build.synergy_preview(str(offer.get("id", ""))):
+				synergy_names.append(str(syn.get("name", "")))
 	# 边框：稀有度色 + 外侧托角（金 = 当前境界 / 青 = 同体系）；贴图没生成时退回色块
 	panel.add_theme_stylebox_override("panel", GameTheme.card_frame_style(rarity, highlight_level))
 	var desc: String = offer.get("desc", "")
@@ -570,7 +584,7 @@ func _make_card(offer: Dictionary, idx: int, compact: bool = false) -> Control:
 	if compact:
 		_fill_compact_card(panel, offer, idx, highlight_level, will_trigger_devour, desc)
 	else:
-		_fill_wide_card(panel, offer, idx, rarity, color, highlight_level, will_trigger_devour, desc)
+		_fill_wide_card(panel, offer, idx, rarity, color, highlight_level, will_trigger_devour, desc, synergy_names)
 	return panel
 
 
@@ -589,12 +603,19 @@ func _tag_label(text: String, col: Color, font_size: int) -> Label:
 	return l
 
 
-## 高亮说明行：当前境界（金）/ 同体系（青）
-func _highlight_tags(vbox: VBoxContainer, highlight_level: int, will_trigger_devour: bool) -> void:
+## 高亮说明行：当前境界（金）/ 同体系（青）/ 选此触发联动（亮青，2026-12-12 联动 v1）
+func _highlight_tags(vbox: VBoxContainer, highlight_level: int, will_trigger_devour: bool, synergy_names: Array = []) -> void:
 	if highlight_level == 2:
 		vbox.add_child(_tag_label("⚡ 选此触发吞噬升境！" if will_trigger_devour else "⚡ 当前境界", Color(1.0, 0.85, 0.2), 18))
 	elif highlight_level == 1:
 		vbox.add_child(_tag_label("◆ 同体系羁绊", Color(0.3, 0.8, 1.0), 18))
+	if not synergy_names.is_empty():
+		# 固定两行（卡片高度固定，多一行都会把「选择」按钮顶出去）：标题 + 首个名字；全名拼成一行会被卡片宽度截断
+		vbox.add_child(_tag_label("⚡ 选此触发联动" if synergy_names.size() == 1 else "⚡ 选此触发联动 ×%d" % synergy_names.size(),
+			Color(0.55, 0.95, 1.0), 18))
+		var first: String = str(synergy_names[0])
+		vbox.add_child(_tag_label("    · %s" % (first if synergy_names.size() == 1 else "%s 等" % first),
+			Color(0.55, 0.95, 1.0), 17))
 
 
 ## 词条图标（首个 effect key 检索）
@@ -625,7 +646,7 @@ func _card_button(offer: Dictionary, idx: int) -> Button:
 
 ## 窄卡（替换 / 丢弃模式）：不放卡面，纯文字。
 func _fill_compact_card(panel: Panel, offer: Dictionary, idx: int, highlight_level: int,
-		will_trigger_devour: bool, desc: String) -> void:
+		will_trigger_devour: bool, desc: String, synergy_names: Array = []) -> void:
 	var vbox := VBoxContainer.new()
 	vbox.offset_left = 4; vbox.offset_right = 104
 	vbox.offset_top = 8; vbox.offset_bottom = 348
@@ -634,7 +655,7 @@ func _fill_compact_card(panel: Panel, offer: Dictionary, idx: int, highlight_lev
 	var playstyle: String = offer.get("playstyle", "")
 	if playstyle != "":
 		vbox.add_child(_tag_label("【%s】" % playstyle, Color(0.45, 0.95, 0.6), 19))
-	_highlight_tags(vbox, highlight_level, will_trigger_devour)
+	_highlight_tags(vbox, highlight_level, will_trigger_devour, synergy_names)
 	var name_label := Label.new()
 	name_label.text = offer.get("name", "")
 	name_label.add_theme_font_size_override("font_size", 14)
@@ -657,7 +678,7 @@ func _fill_compact_card(panel: Panel, offer: Dictionary, idx: int, highlight_lev
 ## 宽卡：卡面图全出血垫底，名字压在图上方，下半部（压暗层）放 说明 + 按钮。
 ## 卡面 336×432 → 270×350：比卡框内沿小 5px，不盖边框。下半部靠 ui/card_shade.png 压暗保证可读。
 func _fill_wide_card(panel: Panel, offer: Dictionary, idx: int, rarity: String, color: Color,
-		highlight_level: int, will_trigger_devour: bool, desc: String) -> void:
+		highlight_level: int, will_trigger_devour: bool, desc: String, synergy_names: Array = []) -> void:
 	var picked: Array = GameTheme.card_art(str(offer.get("id", "")), _art_used)
 	if picked[0] != null:
 		_art_used.append(picked[1])
@@ -701,7 +722,7 @@ func _fill_wide_card(panel: Panel, offer: Dictionary, idx: int, rarity: String, 
 		_outline(kind_label, 5)
 		meta.add_child(kind_label)
 	vbox.add_child(meta)
-	_highlight_tags(vbox, highlight_level, will_trigger_devour)
+	_highlight_tags(vbox, highlight_level, will_trigger_devour, synergy_names)
 	var playstyle: String = offer.get("playstyle", "")
 	if playstyle != "":
 		vbox.add_child(_tag_label("【%s】" % playstyle, Color(0.45, 0.95, 0.6), 19))
@@ -751,6 +772,22 @@ func _add_action(text: String, method: String, enabled: bool) -> void:
 	btn.disabled = not enabled
 	btn.pressed.connect(Callable(self, method))
 	_actions.add_child(btn)
+
+
+## 左栏的抽卡额度提示：本轮已抽几张 / 原价额度几张，再抽一张多少钱；超出的那几张写明加价。
+## 面板开着时 wave_bonds_drawn 已经算了这一张（没拿卡就关面板会退），所以「再抽一张」是第 used + 1 张。
+func _update_draw_hint() -> void:
+	if _draw_hint_label == null or build == null:
+		return
+	var over: int = build.bond_wave_overdraw()
+	if over > 0:
+		_draw_hint_label.text = "抽卡：本轮原价额度已用完\n再抽一张 %d 金（超出每张 +%d）" % [
+			int(build.bond_draw_cost()), int(BuildState.BOND_WAVE_OVERAGE * over)]
+		_draw_hint_label.add_theme_color_override("font_color", Color(1.0, 0.72, 0.4))
+	else:
+		_draw_hint_label.text = "抽卡：本轮原价 %d/%d 张\n再抽一张 %d 金（超出每张 +%d）" % [
+			build.wave_bonds_drawn, build.bond_wave_allowance(), int(build.bond_draw_cost()), int(BuildState.BOND_WAVE_OVERAGE)]
+		_draw_hint_label.add_theme_color_override("font_color", Color(0.8, 0.76, 0.64))
 
 
 func _realm_text() -> String:

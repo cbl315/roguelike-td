@@ -40,6 +40,7 @@ var path_realm: Dictionary = {}        # {path_id: 已完成境界数}
 var rng: RandomNumberGenerator
 var pools: RoguePools = null
 var synergy_engine: SynergyEngine = null  # 联动引擎
+const SYNERGY_PREVIEW_ARMOR := 20.0   # 联动输出对照按敌人护甲算（enemy.gd 护甲恒定 20）
 var active_synergies: Array = []       # 当前已触发的联动（缓存，供 UI 显示）
 var equip_level: int = 0               # 装备等级 0-9
 var equip_affixes: Array = []          # 里程碑抽到的词条 [{id, name, polarity, effect}]
@@ -77,8 +78,13 @@ func bond_wave_allowance() -> int:
 ## 下一次抽羁绊的成本：30 + 10×已抽次数，上限 60，再加本轮超出原价额度的部分每张 +100
 ## （这是本轮第 wave_bonds_drawn + 1 张：前 6 张原价 = 第 7 张起加价）；
 ## 再叠加词条（固定增减 → 倍率），下限 1（与 Python strategy 的抽卡成本同式）
+## 这一张超出本轮原价额度几张（0 = 按原价）：本轮第 wave_bonds_drawn + 1 张 − 额度。HUD / 大厅的额度提示用它。
+func bond_wave_overdraw() -> int:
+	return maxi(0, wave_bonds_drawn + 1 - bond_wave_allowance())
+
+
 func bond_draw_cost() -> float:
-	var over: int = maxi(0, wave_bonds_drawn + 1 - bond_wave_allowance())
+	var over: int = bond_wave_overdraw()
 	var cost: float = minf(BOND_DRAW_CAP, BOND_DRAW_BASE + BOND_DRAW_INC * bonds_drawn) + BOND_WAVE_OVERAGE * over
 	cost += _sum_effect("bond_draw_cost_delta")
 	cost *= 1.0 + _sum_effect("draw_cost_mult")
@@ -260,7 +266,10 @@ func baiyanmeng_devoured() -> bool:
 ## 组装当前 CombatStats（完整管线 + 联动重算）——本体区。
 ## 宠魅三区卡不进本体：莫邪恒为独立实体；白魇魔在 realm 2-5 独立，
 ## 魂朽境（realm 6）吞噬后并入本体（半魔）。
-func assemble_stats() -> CombatStats:
+## include_synergy = false：不叠联动、也不重算 / 不提示（给「联动合计带来多少输出」当对照）。
+## announce = false：重算联动但不发「首次生效」信号——synergy_triggered 的处理方里要重入这里算输出对照，
+## 不然会把外层循环还没走到的联动提前认领，演出卡的顺序倒过来。
+func assemble_stats(include_synergy: bool = true, announce: bool = true) -> CombatStats:
 	var stats := CombatStats.new()
 	# 累加所有 effect（技能词条 + 境界 reward + 装备词条）
 	EffectResolver.accumulate_all(stats, accumulated_effects)
@@ -297,13 +306,13 @@ func assemble_stats() -> CombatStats:
 		stats.final_dmg_mults.append(stats.final_dmg_per_devour * devoured)
 	# 联动重算：检查当前状态触发了哪些联动，追加其 effect
 	# （词条「联动增幅」：联动效果 ×(1+synergy_effect_mult)）
-	if synergy_engine != null and pools != null:
+	if include_synergy and synergy_engine != null and pools != null:
 		var active: Array = synergy_engine.active(self, pools)
 		active_synergies = active
 		for syn in active:
 			# 本局首次生效的联动发信号（HUD 出横幅）。每条只发一次；条件是单调的，不会反复触发
 			var sid: String = str(syn.get("id", ""))
-			if sid != "" and not _announced_synergies.has(sid):
+			if announce and sid != "" and not _announced_synergies.has(sid):
 				_announced_synergies.append(sid)
 				synergy_triggered.emit(syn)
 			var eff: Dictionary = syn.get("effect", {})
@@ -312,6 +321,42 @@ func assemble_stats() -> CombatStats:
 	# 应用 ATK 百分比加成
 	stats.apply_atk_bonus()
 	return stats
+
+
+## 联动合计带来的输出变化（面板 DPS 口径，敌人护甲 20）：{before 不叠联动, after 叠了联动, bonus 提升比例}。
+## 联动全是属性乘区，光看数字玩家没感觉——触发时拿它写「输出 A → B（+X%）」（HUD 联动演出卡 / 常驻条）。
+func synergy_output_report() -> Dictionary:
+	if active_synergies.is_empty():
+		return {"before": 0.0, "after": 0.0, "bonus": 0.0}
+	var with: CombatStats = assemble_stats(true, false)
+	var without: CombatStats = assemble_stats(false)
+	var before: float = without.expected_dps(SYNERGY_PREVIEW_ARMOR)
+	var after: float = with.expected_dps(SYNERGY_PREVIEW_ARMOR)
+	return {"before": before, "after": after, "bonus": after / before - 1.0 if before > 0.0 else 0.0}
+
+
+## 大厅卡片预览：选了这张羁绊会「立刻新触发」哪些联动（Array[Dictionary]；空 = 不会）。
+## 只看选它之后凑齐当前境界 → 吞噬升境 → 体系进度变化让联动条件成立的那一步。
+## 联动条件是单调的，所以这里的新联动 = 玩家选卡时真实会触发的那些。
+func synergy_preview(bond_id: String) -> Array:
+	if synergy_engine == null or pools == null:
+		return []
+	var sim_pool: Array = bond_pool.duplicate()
+	sim_pool.append(bond_id)
+	var dev: Variant = pools.find_devourable(sim_pool, path_realm)
+	if dev == null:
+		return []
+	var sim_realm: Dictionary = path_realm.duplicate()
+	var pid: String = str(dev.get("path_id", ""))
+	sim_realm[pid] = int(sim_realm.get(pid, 0)) + 1
+	var now: Array = []
+	for syn in synergy_engine.active(self, pools):
+		now.append(str(syn.get("id", "")))
+	var out: Array = []
+	for syn in synergy_engine.active(self, pools, sim_realm):
+		if not now.has(str(syn.get("id", ""))):
+			out.append(syn)
+	return out
 
 
 ## 组装宠物区 CombatStats（宠魅三区独立数值）。
@@ -365,9 +410,11 @@ func equip_upgrade() -> Dictionary:
 	# 通知 game_manager 生成突破守关者（不扣费；打赢后 clear_equip_guard 升级）
 	var next_level: int = equip_level + 1
 	if pools.is_milestone_level(next_level) and equip_guard_cleared < next_level:
-		if equip_guard_milestone != next_level:
-			equip_guard_milestone = next_level
-			equip_guard_required.emit(next_level)
+		# 每次被拦都发：守关者已经在场上时由控制器去重（不重复召唤）；它活到波末撤退之后，
+		# 玩家再点这个按钮就重新召唤。2026-12-13 回归：原先只在「第一次被看守」时发一次，
+		# 挑战失败后再点按钮什么都不发生，这一档词条就永远卡住。
+		equip_guard_milestone = next_level
+		equip_guard_required.emit(next_level)
 		return {"blocked": true, "milestone": next_level}
 	# 算成本（含 equip_upgrade_cost_delta 折扣）
 	var cost: float = pools.equip_upgrade_cost(equip_level)

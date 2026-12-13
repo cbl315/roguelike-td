@@ -4,8 +4,8 @@
 波内战斗按客户端机制逐拍模拟（wave_sim：刷怪时刻表、齐射与集火、大招只打在场怪、Boss 召唤、
 分裂 mini、超时残怪留到下一波）。只剩"英雄掉多少血"是玩家操作水平的宏观抽象（清场余量 → 承压）。
 
-每波（客户端顺序：大厅购买 → 波内战斗获金 → 波末清波奖励）：
-  1. 大厅花金（strategy：客户端大厅流程 + 玩家画像）。开局 0 金，第 1 波白手起家。
+每波（客户端顺序：大厅购买 → 波内战斗获金 → 波末结算）：
+  1. 大厅花金（strategy：客户端大厅流程 + 玩家画像）。开局 180 金（economy.yaml starting_gold）。
   2. 解算 PlayerCombat（羁绊池 + 已吞噬羁绊 + 境界奖励 + 装备 + 联动）。
   3. 波内战斗（wave_sim）→ 清场时刻 / 逐只击杀与奖励 / 大招次数 / 超时残怪。
   4. 承压抽象：
@@ -14,7 +14,7 @@
        打到残血（5-15%）——主要死因
      - 回血（吸血 / 生机核心 / 圣泉）可以补回之前波次掉的血；客户端没有波间回血
      - 镜面之甲（弹道命中按最大生命 % 流失，每秒封顶）计入承压，与吸血对冲（客户端每次命中先吸血再扣）
-  5. 本波收入走"收入结算"到账（逐只击杀奖励、清波奖励、装备被动金币）。超时没清完时清波奖励按已击杀比例发。
+  5. 本波收入走"收入结算"到账（逐只击杀奖励、金币挑战奖励、装备被动金币）。2026-12-12 起没有清波奖励 / 时间奖励。
   6. 记录死亡波次 / 死时血量 / DPS
 
 可种子化、可复现。蒙特卡洛由 run_report 跑 N 局聚合。
@@ -32,7 +32,7 @@ from . import curves
 from . import run_sim_flags
 from .combat.damage import EnemyStats, expected_dps, expected_hit_dmg
 from .combat_stats import PlayerCombat, resolve_player, resolve_pets
-from .economy import EconomyParams, load_economy_params, wave_clear_bonus
+from .economy import EconomyParams, challenge_count, challenge_reward, challenge_unit_hp, load_economy_params
 from .loader import load_wave_params
 from .player import PlayerState
 from .rogue_pools import RoguePools
@@ -72,6 +72,11 @@ STAGGER_COOLDOWN: float = 0.4
 # 大招受击充能的抽象：风筝走位下约每 4 秒吃一次接触伤害，再乘受压程度
 ULT_HIT_RATE: float = 0.25
 
+# 金币挑战怪会朝英雄扔金币弹（enemy.gd：每 2.6s 一发，伤害 = (40 + 5×波次) × 0.8，直线、可躲）。
+# 宏观近似：挑战怪在射程里每「只·秒」扣这么多个点的最大生命——和远程怪的压力同一个量级
+# （整波的远程怪也只让核心压力上浮 3%）：风筝走位下大部分金币弹落空。开着的时间越长、只数越多，挨得越多。
+CHALLENGE_PRESSURE_RATE: float = 0.0004
+
 # 三伤害类型：主体系 → 弹道类型（星辰变/斗破=法术，遮天/宠魅=物理）
 _PATH_DAMAGE_TYPE = {"zhutian": "physical", "chongmei": "physical",
                      "xingchenbian": "magic", "doupo": "magic"}
@@ -101,6 +106,9 @@ class RunResult:
     hp_removed_by_wave: list[float] = field(default_factory=list)
     fight_time: float = 0.0
     fight_time_no_ult: float = 0.0
+    challenge_wins: int = 0               # 金币挑战达成次数（最多 = 开过的波数）
+    challenge_tries: int = 0              # 开启挑战的波数（手动开启：没开的波不算失败）
+    challenge_by_wave: list[int] = field(default_factory=list)   # 逐波：1 达成 / 0 开了没成 / -1 没开
 
 
 def _enemy_armor(wave: int) -> float:
@@ -143,9 +151,15 @@ def _apply_debuff_to_combat(pc: PlayerCombat, deb: dict) -> None:
         o.armor_pen = max(0.0, o.armor_pen + float(d["armor_pen_mult_delta"]))
     if "projectile_delta" in d:
         o.projectile_count = max(1, o.projectile_count + int(d["projectile_delta"]))
+    # 单发之咒（2026-12-13 加强）：弹数乘以倍率，向下取整，至少保留 1 发（客户端 modify_stats 同式；先加减后乘）
+    pm = float(d.get("projectile_mult", 1.0) or 1.0)
+    if pm != 1.0:
+        o.projectile_count = max(1, int(o.projectile_count * pm))
     be = float(d.get("bond_effect_mult_delta", 0.0) or 0.0)
     if be:
-        o.final_dmg_mults.append(1.0 + be)     # 羁绊压制：塞进最终乘区 → 平A 与大招一起 ×0.7
+        # 羁绊压制：造成的伤害 ×(1 + be)。final_dmg_mults 每条是「+x」增量（damage.final_mult 做 Π(1+x)），原样塞进去 → 平A 与大招一起 ×0.7。
+        # 回归（2026-12-13）：原先塞的是 1.0 + be（= 0.7），算出来是 ×1.7——Boss 波里反而增伤（客户端同样写法，两端一起修）。
+        o.final_dmg_mults.append(be)
 
 
 # ── 大招满槽时间（game_manager._ult_full_time）：30s → 80s 随波次；机制本身见 wave_sim ──
@@ -196,11 +210,11 @@ def _battle_outcome(pc: PlayerCombat, wave: int, p, core_hp_current: float,
                     deb: dict | None = None, use_ult: bool = False,
                     ult_carry: float = 0.0, pet_pcs: dict | None = None,
                     econ: EconomyParams | None = None, carry: Sequence = (),
-                    ult_reference: dict | None = None) -> dict:
+                    ult_reference: dict | None = None, challenge_mode: str = "immediate") -> dict:
     """单波战斗判定 = 机制层 simulate_wave（逐拍镜像客户端）+ 承压抽象。
 
     返回 {cleared, core_damage, dps, clear_time, killed_ratio, ult_carry, kills, kill_gold,
-    leftover, casts, boss_killed, ult_damage, hp_removed}。core_damage 是净值，可为负
+    leftover, casts, boss_killed, challenge_started, challenge_killed, challenge_success, base_cleared, ult_damage, hp_removed}。core_damage 是净值，可为负
     （吸血/回血超过承压 → 跨波回血，上限由主循环夹到最大血量）。carry：上一波超时残留的怪。
     ult_reference：开了 DIAG_ULT_REFERENCE 时把"不放招对照"（time / cleared）写进这个 dict。
     """
@@ -256,12 +270,15 @@ def _battle_outcome(pc: PlayerCombat, wave: int, p, core_hp_current: float,
         boss_regen_pct_per_5s=boss_regen, energy=ult_carry, ult_full_time=_ult_full_time(wave),
         hero_hit_rate=ULT_HIT_RATE * (1.0 - margin0), use_ult=use_ult, carry=carry,
         mirror_per_hit=mirror_per_hit, mirror_cap_per_sec=mirror_cap, ult_energy_mult=ult_mult)
+    # 金币挑战：玩家手动开启。challenge_mode = 什么时候按（strategy.challenge_mode；取值见 wave_sim 顶部常量）
+    challenge = dict(challenge_count=challenge_count(wave, econ), challenge_hp=challenge_unit_hp(wave, econ, p),
+                     challenge_mode=challenge_mode)
     outcome = simulate_wave(count, unit_hp, econ.per_kill_elite if is_elite else econ.per_kill,
-                            duration, **wave_kwargs)
+                            duration, **wave_kwargs, **challenge)
     if run_sim_flags.DIAG_ULT_REFERENCE and use_ult:
         # 诊断：同一构筑、同一开局能量，这一波不放招要打多久（超时 = 整波时长）
         ref = simulate_wave(count, unit_hp, econ.per_kill_elite if is_elite else econ.per_kill,
-                            duration, **{**wave_kwargs, "use_ult": False})
+                            duration, **{**wave_kwargs, "use_ult": False, **challenge})
         if ult_reference is not None:
             ult_reference["time"] = ref.clear_time if ref.cleared else duration
             ult_reference["cleared"] = ref.cleared
@@ -280,6 +297,8 @@ def _battle_outcome(pc: PlayerCombat, wave: int, p, core_hp_current: float,
         outcome.hp_removed += br.hp_removed
 
     # ── 承压抽象：英雄掉多少血 ──
+    # 清场只看定额的怪：挑战怪没杀完到超时会逃跑，不算残怪；它在场的时间里扔的金币弹单独记一笔
+    base_cleared = outcome.base_cleared
     sv = pc.survival
     max_hp = sv.effective_max_hp
     fight_time = min(outcome.clear_time, duration)
@@ -287,7 +306,7 @@ def _battle_outcome(pc: PlayerCombat, wave: int, p, core_hp_current: float,
     speed_mult = float(d.get("enemy_speed_mult", 0.0) or 0.0)
     if speed_mult > 1.0:
         pressure_mult *= speed_mult        # 急行之令：怪更快贴身（计时器不变）
-    margin = margin0 if outcome.cleared else 0.0
+    margin = margin0 if base_cleared else 0.0
     base_pct = max(0.0, CORE_PRESSURE_BASE - CORE_PRESSURE_MARGIN_RELIEF * margin)
     base_pct *= pressure_mult * (1.0 - _stagger_relief(pc, wave, p, deb))   # 受击硬直：被压着的怪推进更慢
     raw = base_pct * max_hp * (1.0 - sv.damage_reduction) * (1.0 + sv.dmg_taken_mult)
@@ -297,6 +316,8 @@ def _battle_outcome(pc: PlayerCombat, wave: int, p, core_hp_current: float,
     # 客户端每次命中是"先吸血、再扣镜面"，单发伤害远大于单次扣除，有吸血的构筑每一下都回满。
     # 曾把它放在吸血结算之后单独扣，结果满血进场的英雄在 Boss 波被扣掉九成血量（与数值大小无关地致命）。
     raw += max_hp * outcome.mirror_drain_pct
+    # 金币挑战怪的金币弹：按「在射程里的只·秒」计（见 CHALLENGE_PRESSURE_RATE）
+    raw += max_hp * CHALLENGE_PRESSURE_RATE * outcome.challenge_unit_time
     # 回血：吸血（按弹道命中伤害，大招不算）/ 生机核心 / 圣泉（按击杀）——客户端 heal 上限 = 最大血量
     heal = outcome.projectile_damage * sv.lifesteal_pct
     heal += max_hp * sv.regen_per_5s * (fight_time / 5.0)
@@ -304,7 +325,7 @@ def _battle_outcome(pc: PlayerCombat, wave: int, p, core_hp_current: float,
     # 禁疗之印：客户端所有走 Hero.heal 的回血都乘（弹道吸血 / 生机核心节拍 / 圣泉击杀回血）
     heal *= float(d.get("healing_mult", 1.0) or 1.0)
     net = raw - heal
-    if outcome.cleared:
+    if base_cleared:
         # 保护：清完波不会把核心打到 25% 以下（留余地，让未清完波来终结）
         hp_after = core_hp_current - net
         floor_hp = 0.25 * max_hp
@@ -327,30 +348,34 @@ def _battle_outcome(pc: PlayerCombat, wave: int, p, core_hp_current: float,
             "clear_time": outcome.clear_time, "killed_ratio": outcome.killed_ratio,
             "ult_carry": outcome.ult_carry, "kills": outcome.kills, "kill_gold": outcome.kill_gold,
             "leftover": outcome.leftover, "casts": outcome.casts, "boss_killed": outcome.boss_killed,
+            "challenge_started": outcome.challenge_started, "challenge_unit_time": outcome.challenge_unit_time,
+            "challenge_killed": outcome.challenge_killed, "challenge_success": outcome.challenge_success,
+            "base_cleared": base_cleared, "base_clear_time": outcome.base_clear_time,
             "mirror_drain": outcome.mirror_drain_pct * max_hp,   # 毛扣除（诊断用），已计入 core_damage
             "ult_damage": outcome.ult_damage, "hp_removed": outcome.hp_removed}
 
 
 def _wave_income(state: PlayerState, wave: int, outcome: dict, p, econ: EconomyParams,
                  deb: dict | None) -> float:
-    """本波战斗收入（客户端口径，全部走收入结算）：
-    击杀奖励（逐只结算：普通/精英/Boss/分裂 mini/Boss 召唤物 + 每击杀词条；贪婪之噬只削这一项）
-    + 装备被动金币 × 实际战斗时长 + 清波奖励：30 + 5×波次，提前清完加剩余时间奖励；
-    计时器归零没清完按本波已击杀血量比例折算（2026-12-06 起，此前超时也发全款——拖时间白拿）。
-    比例按超时那一瞬算：波间 1.5s 里补刀的击杀照常给钱，但不计入这份奖励。"""
-    cleared = outcome["cleared"]
+    """本波战斗收入（客户端口径，全部走收入结算）——击杀即得：
+    击杀奖励（逐只结算：普通/精英/Boss/分裂 mini/Boss 召唤物 + 每击杀词条；贪婪之噬削这一项）
+    + 装备被动金币 × 实际战斗时长 + 金币挑战怪全部击杀时的挑战奖励（吃贪婪之噬：Boss 波里靠击杀拿的金币一起减）。
+    2026-12-12 起没有清波奖励 / 时间奖励（原清波奖励摊进了击杀金币，见 economy.yaml）；
+    漏掉的怪带进下一波补杀照常给钱。"""
     duration = curves.wave_duration(wave, p)
     fight_time = min(outcome["clear_time"], duration)
-    kill_gold = outcome["kill_gold"] + per_kill_bonus_of(state) * outcome["kills"]
+    # 每击杀词条只算本波定额的怪：挑战怪自己不掉金币，也不触发每击杀金币
+    kill_gold = outcome["kill_gold"] + per_kill_bonus_of(state) * (outcome["kills"] - outcome["challenge_killed"])
     gold_delta = float(((deb or {}).get("debuff") or {}).get("gold_gain_mult_delta", 0.0) or 0.0)
     if gold_delta:
         kill_gold *= 1.0 + gold_delta
     earn(state, kill_gold, econ)
     earn(state, gold_per_sec_of(state) * fight_time, econ)
-    share = 1.0 if cleared else float(outcome["killed_ratio"])
-    if share > 0.0:
-        remaining = duration - outcome["clear_time"] if cleared else 0.0
-        earn(state, wave_clear_bonus(wave, econ, remaining_sec=remaining) * share, econ)
+    if outcome["challenge_success"]:
+        bounty = challenge_reward(wave, econ)
+        if gold_delta:
+            bounty *= 1.0 + gold_delta
+        earn(state, bounty, econ)
     return state.gold
 
 
@@ -385,6 +410,10 @@ def simulate_run(seed: int, strategy=None, n_waves: int | None = None,
     hp_removed_by_wave: list[float] = []
     fight_time = 0.0
     fight_time_no_ult = 0.0
+    challenge_wins = 0
+    challenge_tries = 0
+    challenge_by_wave: list[int] = []
+    challenge_mode = getattr(strategy, "challenge_mode", "immediate")   # 画像：什么时候按开启挑战
     ult_reference: dict = {}
     lobby_reroll_delta = 0             # 封印之手：Boss 波后那次大厅的刷新次数增减
     leftover: list = []                # 上一波计时器归零时没清掉的怪（客户端不清场，留到下一波）
@@ -420,7 +449,7 @@ def simulate_run(seed: int, strategy=None, n_waves: int | None = None,
         outcome = _battle_outcome(pc, wave, wave_params, core_hp_current=state.survival_hp,
                                   deb=deb, use_ult=run_sim_flags.ENABLE_ULT,
                                   ult_carry=ult_carry, pet_pcs=pet_pcs, econ=econ, carry=leftover,
-                                  ult_reference=ult_reference)
+                                  ult_reference=ult_reference, challenge_mode=challenge_mode)
         ult_carry = float(outcome["ult_carry"])
         # 大招诊断账本
         ult_damage_total += outcome["ult_damage"]
@@ -436,11 +465,15 @@ def simulate_run(seed: int, strategy=None, n_waves: int | None = None,
         if deb is not None:
             per_hit = float((deb.get("debuff") or {}).get("core_hp_loss_per_hit", 0.0))
             if per_hit > 0.0:
-                hits = min(10.0, outcome["clear_time"])
+                hits = min(10.0, outcome["base_clear_time"])     # 定额清完后只剩挑战怪（只扔弹、不接触），不再挨接触
                 state.survival_hp -= pc.survival.effective_max_hp * per_hit * hits
         state.survival_hp = min(death_max_hp, state.survival_hp - outcome["core_damage"])
 
-        # 4) 本波收入到账（客户端：击杀金波内逐步到账、清波奖励波末发；模拟按波末一次结算）
+        tried = int(outcome["challenge_started"])
+        challenge_tries += tried
+        challenge_wins += int(outcome["challenge_success"])
+        challenge_by_wave.append(1 if outcome["challenge_success"] else (0 if tried else -1))
+        # 4) 本波收入到账（客户端：击杀金波内逐步到账、挑战奖励达成即发；模拟按波末一次结算）
         _wave_income(state, wave, outcome, wave_params, econ, deb)
 
         # 超时不清场：残怪留到下一波，run 继续；只有英雄血量归零才算失败
@@ -480,4 +513,7 @@ def simulate_run(seed: int, strategy=None, n_waves: int | None = None,
         hp_removed_by_wave=hp_removed_by_wave,
         fight_time=round(fight_time, 1),
         fight_time_no_ult=round(fight_time_no_ult, 1),
+        challenge_wins=challenge_wins,
+        challenge_tries=challenge_tries,
+        challenge_by_wave=challenge_by_wave,
     )

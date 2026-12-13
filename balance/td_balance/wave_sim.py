@@ -12,8 +12,9 @@
   game_manager.gd   大招：充能 dt/满槽时间 + 击杀 +1.5% + 受击 +3%（满槽即停、不溢出）；
                     释放打"当时在场"的所有敌人，每怪 clamp(期望单发 × 8, 血×18%, 血×45%)，
                     Boss 上限 15%；镜面之甲：每次弹道命中扣最大生命 %，滑动 1 秒窗口内合计封顶
-  hero.gd           齐射：每 1/攻速 秒一轮，1 发主弹（全额）+ (弹数 − 1) 发散射（各 ×0.85，
-                    其它敌人不足时全部打主目标）；没有目标时不攒计时
+  hero.gd           齐射：每 1/攻速 秒一轮，1 发主弹（全额）+ 每根额外弹打一个**别的**敌人（各 ×0.85，
+                    一只怪最多吃一根；其它敌人不足时不补主目标——多重射是纯 AoE，单体伤害不随弹数增加）；
+                    没有目标时不攒计时
 
 抽象（客户端里取决于玩家走位，模拟器取名义值）：
   ENGAGE_DELAY  出生 → 进入英雄射程的延迟（出生点离英雄 ≥300px，射程 450px）
@@ -34,6 +35,13 @@ FIRST_SPAWN_DELAY: float = 1.0
 LAST_SPAWN_MARGIN: float = 2.0
 MIN_SPAWN_INTERVAL: float = 0.3
 ENGAGE_DELAY: float = 1.5
+
+# ── 金币挑战怪（wave_spawner.gd）：玩家手动开启，不是每波自动登场 ──
+# simulate_wave 的 challenge_mode 是「玩家什么时候按」：
+#   immediate  开波就能按的那一拍就按（新手：看到按钮就按）
+#   smart      会玩的：开了能打完才开（怎么判断见 simulate_wave）
+#   其它值     这一波不按（隔离别的机制时用 "none"）
+CHALLENGE_TELEGRAPH: float = 0.7       # 按下到登场的预告（客户端 CHALLENGE_TELEGRAPH）
 
 # ── 行为配比 KIND_MIX：按声明顺序依次判定 ──
 #   RANGED w5 起 15%；SPLITTER w8 起 12%（远程没抽中才轮到 → 实际 0.85×12%）；
@@ -117,8 +125,9 @@ def splitter_hp_lift(share: float) -> float:
 
 
 def wave_killed_ratio(killed_hp: float, leftover: Sequence[Unit]) -> float:
-    """本波已击杀血量占"已击杀 + 计时器归零时场上剩余血量"的比例（客户端 WaveSpawner.wave_killed_ratio 同式）。
-    超时未清场时清波奖励按它折算（2026-12-06：一只不杀拿 0——拖时间不再白拿；漏 1–2 只拿九成多）。"""
+    """本波已击杀血量占「已击杀 + 计时器归零时场上剩余血量」的比例，清场 = 1。
+    只给差距诊断用（run_sim 的 near-miss：差一点清完和差很远分开说）。2026-12-12 起没有清波奖励，
+    不再按它发钱（客户端 WaveSpawner.wave_killed_ratio 已随清波奖励一起删掉）。"""
     remaining = sum(u.hp for u in leftover)
     total = killed_hp + remaining
     if total <= 0.0:
@@ -136,10 +145,11 @@ def _clampf(value: float, lo: float, hi: float) -> float:
 class Unit:
     """场上的一只敌人。"""
 
-    __slots__ = ("hp", "max_hp", "reward", "ready_at", "is_boss", "splitter", "base_hp")
+    __slots__ = ("hp", "max_hp", "reward", "ready_at", "is_boss", "splitter", "base_hp", "challenge")
 
     def __init__(self, hp: float, reward: float, ready_at: float = 0.0,
-                 is_boss: bool = False, splitter: bool = False, base_hp: float = 0.0):
+                 is_boss: bool = False, splitter: bool = False, base_hp: float = 0.0,
+                 challenge: bool = False):
         self.hp = hp
         self.max_hp = hp
         self.reward = reward
@@ -147,6 +157,7 @@ class Unit:
         self.is_boss = is_boss
         self.splitter = splitter
         self.base_hp = base_hp
+        self.challenge = challenge      # 金币挑战怪：不掉金币；超时没杀完会逃跑
 
 
 @dataclass
@@ -165,10 +176,40 @@ class WaveOutcome:
     leftover: list[Unit]           # 超时没清掉的怪（跨波残留，下一波开局就在场上）
     mirror_drain_pct: float = 0.0  # 镜面之甲：本波弹道命中累计扣掉的最大生命比例
     ult_damage: float = 0.0        # 大招实际打掉的血量（截掉溢出；GDD §11「贡献占比」的分子）
-    hp_removed: float = 0.0        # 本波全部实际打掉的血量（弹道 + 大招，截掉溢出；分母）
+    hp_removed: float = 0.0        # 定额的怪实际打掉的血量（弹道 + 大招，截掉溢出；大招占比的分母；挑战怪不算）
+    challenge_total: int = 0       # 本波金币挑战怪只数（0 = 没有挑战：波间间歇 / 不传参的旧调用；有挑战没开 = 只数照记）
+    challenge_started: bool = False     # 玩家开了挑战（False = 这一波没开：既不达成也不失败）
+    challenge_killed: int = 0      # 击杀的挑战怪
+    challenge_success: bool = False     # 计时结束前全部击杀 = 挑战达成
+    challenge_unit_time: float = 0.0    # 挑战怪在射程里的「只·秒」合计（会朝英雄扔金币弹 → 承压抽象的输入）
+    base_cleared: bool = True      # 本波定额的怪清完（挑战怪不算；没杀完的到超时会逃跑，不算残怪）
+    base_clear_time: float = 0.0   # 定额清完的时刻（没清完 = 整波时长）
 
 
-def simulate_wave(count: int, unit_hp: float, reward: float, duration: float, *,
+def simulate_wave(count: int, unit_hp: float, reward: float, duration: float, **kw) -> WaveOutcome:
+    """一波的机制结果，参数见 _simulate_wave。challenge_mode="smart" 在这里分流：
+
+    会玩的 = 开了能打完才开。挑战怪排在所有定额怪后面挨打，开不开不影响定额怪的节奏，
+    所以「开波就开」试跑一遍的结果就是真开的结果：打完了 = 这波开了（直接用试跑结果）；
+    打不完 = 这波不开，不白挨金币弹，按没有挑战重跑。等价于对「这波来不来得及」判断零失误，
+    是会玩的画像的上界（真人会看走眼，实际落在它和「开波就按」之间）。
+    """
+    if kw.get("challenge_mode") == "smart" and kw.get("challenge_count"):
+        def fresh() -> list[Unit]:
+            # 逐拍模拟会直接扣 Unit.hp：每次调用都用上一波残怪的副本，调用方手里的原件不动
+            return [Unit(u.hp, u.reward, u.ready_at, u.is_boss, u.splitter, u.base_hp, u.challenge) for u in kw.get("carry", ())]
+
+        peek = _simulate_wave(count, unit_hp, reward, duration, **{**kw, "carry": fresh(), "challenge_mode": "immediate"})
+        if peek.challenge_success:
+            return peek
+        out = _simulate_wave(count, unit_hp, reward, duration,
+                             **{**kw, "carry": fresh(), "challenge_count": 0, "challenge_hp": 0.0, "challenge_mode": "none"})
+        out.challenge_total = kw["challenge_count"]       # 这一波有挑战，只是没开
+        return out
+    return _simulate_wave(count, unit_hp, reward, duration, **kw)
+
+
+def _simulate_wave(count: int, unit_hp: float, reward: float, duration: float, *,
                   dps: float, hit: float, attack_speed: float, projectiles: int,
                   boss_hp: float = 0.0, boss_reward: float = 8.0, splitter_share: float = 0.0,
                   boss_regen_pct_per_5s: float = 0.0,
@@ -176,14 +217,24 @@ def simulate_wave(count: int, unit_hp: float, reward: float, duration: float, *,
                   use_ult: bool = True, charge: bool = True,
                   mirror_per_hit: float = 0.0, mirror_cap_per_sec: float = 0.0,
                   ult_energy_mult: float = 1.0,
-                  carry: Sequence[Unit] = (), dt: float = WAVE_DT) -> WaveOutcome:
+                  carry: Sequence[Unit] = (), dt: float = WAVE_DT,
+                  challenge_count: int = 0, challenge_hp: float = 0.0,
+                  challenge_mode: str = "immediate") -> WaveOutcome:
     """按时间步进跑完一波（count=0 且不充能不放招 = 波间 1.5s 间歇：英雄继续打残怪）。
 
     dps/hit/attack_speed/projectiles：英雄齐射。hit = expected_hit_dmg（大招基数、每发伤害的基准）；
-    dps 是含宠物与各种乘区的名义总输出，按比例缩放每发。齐射总伤害按"主弹全额 + 散射 ×0.85"分摊。
+    dps 是含宠物与各种乘区的名义总输出（满场：每根额外弹都有别的目标可打），按比例缩放每发。
+    齐射总伤害按"主弹全额 + 额外弹 ×0.85"分摊；敌人比弹数少时只发得出那么几根，实际输出低于 dps。
     mirror_per_hit / mirror_cap_per_sec：镜面之甲——每次弹道命中扣最大生命 per_hit，滑动
     MIRROR_WINDOW 秒内合计不超过 cap（cap ≤ 0 = 不设上限）；大招不算命中。
     ult_energy_mult：大招能量获取倍率（被动 / 受击 / 击杀充能一并乘）。
+    challenge_count / challenge_hp / challenge_mode：金币挑战怪（客户端 wave_spawner / enemy.gd 同口径，2026-12-12）——
+    玩家手动开启后才登场（CHALLENGE_TELEGRAPH 秒预告 + 进射程），自己不掉金币，会朝英雄扔金币弹；
+    计时结束前全部击杀 = 挑战达成，超时没杀完的逃跑（不留在场上、不带进下一波）。它是「补刀型」：
+    普通怪优先，只有射程内没有普通怪时才挨打，所以正常清波的结果和不加挑战怪时一样。
+    challenge_mode 是「玩家什么时候按」（见文件顶部常量；"smart" 由 simulate_wave 分流，这里只会收到
+    immediate / 不按）：没开 = 挑战怪不在场上，普通怪清完波次照常结束（既不达成也不失败）。
+    base_cleared：定额的怪清完（挑战怪可能还在）——承压抽象据此给清场保护。
     """
     n_proj = max(1, int(projectiles))
     volley_mult = 1.0 + (n_proj - 1) * MULTISHOT_PER_PROJECTILE_DMG_MULT
@@ -191,7 +242,7 @@ def simulate_wave(count: int, unit_hp: float, reward: float, duration: float, *,
     frames_per_step = max(1, round(dt / FRAME))
     nominal = hit * max(attack_speed, 0.1) * volley_mult
     per_proj = hit * (dps / nominal) if nominal > 0.0 else 0.0
-    scatter_dmg = per_proj * MULTISHOT_PER_PROJECTILE_DMG_MULT
+    extra_dmg = per_proj * MULTISHOT_PER_PROJECTILE_DMG_MULT   # 每根额外弹（满场总伤害 = 主弹 + 额外弹）
     ult_hit = hit * ULT_DMG_MULT
 
     interval = spawn_interval(duration, count)
@@ -213,9 +264,12 @@ def simulate_wave(count: int, unit_hp: float, reward: float, duration: float, *,
     kills = 0
     kill_gold = 0.0
     projectile_damage = 0.0
+    challenge_killed = 0
+    challenge_started = False   # 玩家按下之前，这一波的挑战怪不在场上
+    challenge_unit_time = 0.0
     casts = 0
     boss_killed = False
-    killed_hp = 0.0             # 本波打掉的血量（超时清波奖励按它占"已打掉 + 还剩"的比例发）
+    killed_hp = 0.0             # 定额的怪打掉的血量（承压抽象的击杀比例 = 已打掉 /（已打掉 + 还剩））
     peak = len(alive) + (1 if boss else 0)
     summon_cd = BOSS_SUMMON_FIRST
     regen_acc = 0.0
@@ -239,10 +293,13 @@ def simulate_wave(count: int, unit_hp: float, reward: float, duration: float, *,
             mirror_total += applied
 
     def kill(u: Unit) -> None:
-        nonlocal kills, kill_gold, killed_hp, energy, boss, boss_killed
+        nonlocal kills, kill_gold, killed_hp, energy, boss, boss_killed, challenge_killed
         kills += 1
         kill_gold += u.reward
-        killed_hp += u.max_hp
+        if u.challenge:
+            challenge_killed += 1        # 挑战怪不计入击杀血量比例
+        else:
+            killed_hp += u.max_hp
         energy = min(1.0, energy + ULT_KILL_CHARGE * ult_energy_mult)   # 大招标杀也充能（先清槽再结算）
         if u in alive:
             alive.remove(u)
@@ -262,9 +319,10 @@ def simulate_wave(count: int, unit_hp: float, reward: float, duration: float, *,
         if u.hp <= 0.0:
             return                     # 目标已死：已经出手的弹道作废（客户端弹道自毁）
         removed = min(u.hp, dmg)       # 实际打掉的血（溢出不算贡献）
-        hp_removed += removed
-        if not from_projectile:        # 非弹道命中 = 大招
-            ult_damage += removed
+        if not u.challenge:            # 大招占比的诊断账本只记定额的怪：挑战怪是奖励目标，不算进分母
+            hp_removed += removed
+            if not from_projectile:    # 非弹道命中 = 大招
+                ult_damage += removed
         u.hp -= dmg
         if from_projectile:
             projectile_damage += dmg
@@ -274,10 +332,15 @@ def simulate_wave(count: int, unit_hp: float, reward: float, duration: float, *,
 
     def volley() -> None:
         main = alive[0]
-        others = alive[1:n_proj]
+        # 多重射是纯 AoE（2026-12-13）：主弹打主目标，每根额外弹打一个**别的**普通怪，一只怪最多吃一根；
+        # 没有别的敌人就不多发——单体伤害不随弹数增加（此前邻居不够时叠回主目标，满配 19 根弹全打一只怪）。
+        # 客户端 Projectile.plan_volley：主目标 320px 内的其它普通怪、离主目标近者优先；这里没有空间模型，
+        # 按入射程顺序取排在主目标后面的怪当邻居，是空间关系的近似。
+        # 挑战怪只在射程内没有普通怪时才当主目标挨打（见 simulate_wave 注释）。
+        others = [u for u in alive[1:] if not u.challenge][:n_proj - 1]
         strike(main, per_proj, True)
-        for k in range(n_proj - 1):
-            strike(others[k] if k < len(others) else main, scatter_dmg, True)
+        for u in others:
+            strike(u, extra_dmg, True)
 
     def cast_ult() -> None:
         nonlocal casts, energy
@@ -297,9 +360,17 @@ def simulate_wave(count: int, unit_hp: float, reward: float, duration: float, *,
     fire_frames = 0
     cleared = False
     clear_time = duration
+    base_clear_time = 0.0          # 定额清完的时刻；之后场上只剩挑战怪
+
+    def challenge_go() -> bool:
+        """玩家什么时候按下「开启挑战」（见 simulate_wave 的 challenge_mode）。"""
+        return challenge_mode == "immediate" and t + _EPS >= FIRST_SPAWN_DELAY
 
     def field_empty() -> bool:
         return spawn_idx >= count and not pending and not alive and boss is None
+
+    def base_empty() -> bool:
+        return spawn_idx >= count and boss is None and all(u.challenge for u in alive + pending)
 
     while True:
         # 到点刷怪（计时器逐次重启 → 落在首个 ≥ 出生时刻的步首）
@@ -318,8 +389,16 @@ def simulate_wave(count: int, unit_hp: float, reward: float, duration: float, *,
         due = [u for u in pending if u.ready_at <= t + _EPS]
         if due:
             pending = [u for u in pending if u.ready_at > t + _EPS]
-            alive.extend(sorted(due, key=lambda u: (u.is_boss, u.ready_at)))
+            alive.extend(sorted(due, key=lambda u: (u.challenge, u.is_boss, u.ready_at)))
+            if challenge_count:
+                alive.sort(key=lambda u: u.challenge)     # 稳定排序：后到的普通怪照样排在挑战怪前面
         peak = max(peak, len(alive) + len(pending) + (1 if boss else 0))
+
+        # 玩家按下挑战：预告之后挑战怪入场，排在所有普通怪后面挨打
+        if challenge_count and not challenge_started and challenge_go():
+            challenge_started = True
+            for _ in range(challenge_count):
+                pending.append(Unit(challenge_hp, 0.0, t + CHALLENGE_TELEGRAPH + ENGAGE_DELAY, challenge=True))
 
         if field_empty():
             cleared, clear_time = True, t
@@ -333,9 +412,12 @@ def simulate_wave(count: int, unit_hp: float, reward: float, duration: float, *,
             energy = min(1.0, energy + ult_energy_mult
                          * (dt / ult_full_time + dt * hero_hit_rate * ULT_HIT_CHARGE))
         if use_ult and energy >= 1.0 - _EPS:
-            n_field = len(alive) + len(pending)
-            if (boss is not None or n_field >= ULT_CAST_MIN_UNITS
-                    or (n_field > 0 and duration - t <= ULT_ENDGAME)):
+            # 场上普通怪够数才放：定额清完后只剩挑战怪时先攒着留给下一波，
+            # 到最后 ULT_ENDGAME 秒才砸到挑战怪上（保奖励）。没有挑战怪时与原先的规则完全一样。
+            n_regular = sum(1 for u in alive + pending if not u.challenge)
+            n_any = len(alive) + len(pending)
+            if (boss is not None or n_regular >= ULT_CAST_MIN_UNITS
+                    or (n_any > 0 and duration - t <= ULT_ENDGAME)):
                 cast_ult()
         # 平A：有目标才攒计时；发完归零（帧网格）
         if alive:
@@ -361,9 +443,17 @@ def simulate_wave(count: int, unit_hp: float, reward: float, duration: float, *,
         if field_empty():
             cleared, clear_time = True, step_end
             break
+        if challenge_count and base_clear_time == 0.0 and base_empty():
+            base_clear_time = step_end
+        challenge_unit_time += (step_end - t) * sum(1 for u in alive if u.challenge)
         t = step_end
 
-    leftover = [] if cleared else alive + pending + ([boss] if boss else [])
+    remaining = alive + pending + ([boss] if boss else [])
+    # 超时没杀完的挑战怪逃跑：不留在场上、不带进下一波、不计入残怪
+    leftover = [] if cleared else [u for u in remaining if not u.challenge]
+    base_cleared = cleared or (spawn_idx >= count and boss is None and all(u.challenge for u in remaining))
+    if cleared or not base_cleared:
+        base_clear_time = clear_time
     return WaveOutcome(
         cleared=cleared,
         clear_time=clear_time,
@@ -379,4 +469,11 @@ def simulate_wave(count: int, unit_hp: float, reward: float, duration: float, *,
         mirror_drain_pct=mirror_total,
         ult_damage=ult_damage,
         hp_removed=hp_removed,
+        challenge_total=challenge_count,
+        challenge_started=challenge_started,
+        challenge_killed=challenge_killed,
+        challenge_success=challenge_started and challenge_killed == challenge_count,
+        challenge_unit_time=challenge_unit_time,
+        base_cleared=base_cleared,
+        base_clear_time=base_clear_time,
     )

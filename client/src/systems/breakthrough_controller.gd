@@ -14,6 +14,7 @@ const MILESTONE_HP_STEP := 0.2   # 每档里程碑(5/10/15/20) +20% 守卫血
 
 var _gm = null   # GameManager 弱引用（避免循环依赖，不标注类型）
 var _guard: Enemy = null
+var _minions: Array = []   # 当前这尊守关者召唤的小怪（登记在刷怪器里；撤退时一起撤）
 
 
 func setup(gm) -> void:
@@ -52,14 +53,20 @@ func challenge() -> void:
 	guard_enemy.kill_reward = KILL_REWARD
 	guard_enemy.is_boss = true   # 大血条/演出按 Boss 待遇
 	guard_enemy.died.connect(_on_guard_down)
+	guard_enemy.minion_spawned.connect(_on_guard_minion)   # 登记由刷怪器负责（register_enemy），这里只记下来撤退时用
 	_gm._spawner.register_enemy(guard_enemy)
 	_guard = guard_enemy
 	if _gm._hud:
 		_gm._hud.show_toast("⚔ 突破守关者降临！击杀它完成突破")
 
 
+func _on_guard_minion(mini: Enemy) -> void:
+	_minions.append(mini)
+
+
 func _on_guard_down(enemy: Node = null) -> void:
 	_guard = null
+	_minions.clear()   # 击杀守关者：它召出来的小怪留场，按普通怪打（和 Boss 波一样）
 	# 击杀结算走刷怪器的普通流程：移出活跃表（全场清空则触发清场）+ 击杀信号（60 金 / 反馈 / 大招充能）。
 	# 回归（2026-12 MCP 实测）：此前死后没人移出活跃表 → 已释放的实例永久占位，之后每一波都只能等
 	# 计时器归零（秒杀全场也不判清场），kill_reward 也从未发放。
@@ -75,14 +82,20 @@ func _on_guard_down(enemy: Node = null) -> void:
 
 ## 波结束守关者还活着 → 撤退（pending 保留，波间可再挑战）。
 ## Enemy 无 deactivate（那是 SummonUnit 的 API）——撤退 = 断信号 + 移出活跃表 + 直接销毁。
+## 召唤物跟着撤：考核没过就不该再留一堆怪给下一波（击杀守关者时它们才留场）。
 func withdraw() -> void:
 	if is_guard_alive():
 		_guard.died.disconnect(_on_guard_down)
 		_gm._spawner.unregister_enemy(_guard)
 		_guard.queue_free()
 		_guard = null
+		for m in _minions:
+			if m != null and is_instance_valid(m) and not m._dead:
+				_gm._spawner.unregister_enemy(m)
+				m.queue_free()
 		if _gm._hud:
 			_gm._hud.show_toast("突破失败…守关者撤退，波间可再次挑战")
+	_minions.clear()
 
 
 ## 测试钩子（gmcp regression 用）：立即击杀守关者（走真实死亡→解锁里程碑流程）

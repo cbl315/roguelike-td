@@ -25,6 +25,17 @@ static func spawn(parent: Node, world_pos: Vector2, txt: String, is_crit: bool =
 	parent.add_child(ft)
 
 
+## 飘字文本的绘制宽度：按字体实测，再留 2px 余量。
+## 不能写死成固定宽度：draw_string 会把超出 width 的字符从末尾直接裁掉（没有省略号）。
+## 原先是「两个字宽」——「1.1万」约 2.5 个字宽，「万」被裁掉，玩家只看到「1.1」；四位数也会丢掉最后一位。
+static func text_width(txt: String, font_size: int) -> float:
+	if _font == null:
+		_font = load(FONT_PATH)
+	if _font == null:
+		return float(font_size * txt.length())
+	return _font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x + 2.0
+
+
 func _ready() -> void:
 	if _font == null:
 		_font = load(FONT_PATH)
@@ -57,7 +68,7 @@ func _draw() -> void:
 		size = 32
 		col = Color(1.0, 0.85, 0.3, alpha)       # 金色
 	size = int(size * pop)
-	var w: float = size * 2.0   # 文本框宽（CENTER 对齐锚点在框左缘 → 左移 w/2 实现原点居中）
+	var w: float = text_width(text, size)   # CENTER 对齐锚点在框左缘 → 左移 w/2 实现原点居中
 	# 阴影（深色 +1,+1 提高任何背景上的可读性）
 	_font.draw_string(get_canvas_item(), Vector2(1 - w * 0.5, 1), text,
 		HORIZONTAL_ALIGNMENT_CENTER, w, size, Color(0, 0, 0, alpha * 0.8))

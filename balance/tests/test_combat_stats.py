@@ -81,7 +81,7 @@ def test_projectile_delta_adds_projectile():
 
 
 def test_per_projectile_dmg_mult_diminishing_is_builtin():
-    """散射递减只来自内置常量（expected_dps 里 1 + (n-1)×0.85），单发伤害不随弹数变化。
+    """额外弹的 ×0.85 只来自内置常量（expected_dps 的满场口径里 1 + (n-1)×0.85），单发伤害不随弹数变化。
     """
     from td_balance.combat import damage as dmg
 
@@ -94,7 +94,7 @@ def test_per_projectile_dmg_mult_diminishing_is_builtin():
 
 
 def test_multishot_dps_matches_volley_model():
-    """多重射 DPS 倍率 = 1 + (n-1)×0.85（客户端齐射按同模型实现）。"""
+    """多重射满场 DPS 倍率 = 1 + (n-1)×0.85（客户端齐射按同模型实现）；单体 DPS 不随弹数变化（纯 AoE）。"""
     from td_balance.combat import damage as dmg
 
     one = dmg.CombatStats(atk=100, crit_rate=0.0, crit_dmg=1.0, projectile_count=1)
@@ -102,3 +102,4 @@ def test_multishot_dps_matches_volley_model():
     enemy = dmg.EnemyStats(armor=0.0)
     ratio = dmg.expected_dps(four, enemy) / dmg.expected_dps(one, enemy)
     assert abs(ratio - (1.0 + 3 * dmg.MULTISHOT_PER_PROJECTILE_DMG_MULT)) < 1e-9
+    assert abs(dmg.single_target_dps(four, enemy) - dmg.single_target_dps(one, enemy)) < 1e-9

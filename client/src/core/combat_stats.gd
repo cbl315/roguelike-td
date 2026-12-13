@@ -11,7 +11,7 @@ const BASE_CRIT_DMG := 1.5
 const BASE_ATTACK_SPEED := 1.0
 const ARMOR_K := 100.0
 const CRIT_RATE_CAP := 1.0
-const MULTISHOT_PER_PROJ_DMG_MULT := 0.85
+const MULTISHOT_PER_PROJ_DMG_MULT := 0.85   # 每根额外弹的伤害倍率（额外弹只打别的敌人，见 expected_dps）
 
 # 进攻属性
 var atk: float = BASE_ATK
@@ -141,7 +141,13 @@ func roll_hit_dmg(enemy_armor: float, rng: RandomNumberGenerator) -> Dictionary:
 
 
 func expected_dps(enemy_armor: float) -> float:
-	"""期望 DPS = 单发×攻速×弹数（含散射递减）。"""
+	"""期望 DPS（满场）= 单发×攻速×(1 + (n−1)×0.85)：场上的敌人足够多、每根额外弹都有别的目标可打时。
+	多重射是纯 AoE（额外弹只打别的敌人，一只怪最多吃一根），单体伤害不随弹数增加，见 single_target_dps。"""
 	var n := maxi(1, projectile_count)
 	var proj_mult := 1.0 + (n - 1) * MULTISHOT_PER_PROJ_DMG_MULT
 	return expected_hit_dmg(enemy_armor) * attack_speed * proj_mult
+
+
+func single_target_dps(enemy_armor: float) -> float:
+	"""单体 DPS = 单发×攻速（周围只有一个怪时只发主弹）。"""
+	return expected_hit_dmg(enemy_armor) * attack_speed

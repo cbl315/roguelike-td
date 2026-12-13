@@ -19,11 +19,22 @@ static func next_mode(m: Mode) -> Mode:
 	return Mode.values()[(m + 1) % Mode.values().size()]
 
 
+## 金币挑战怪是「补刀目标」：候选里只要有普通怪，就只在普通怪里挑；只剩挑战怪才打挑战怪。
+## 正常清波因此不受挑战怪影响（挑战吃的是多余的输出），与模拟端 wave_sim 同口径。
+static func regulars_first(enemies: Array) -> Array:
+	var regulars: Array = []
+	for e in enemies:
+		if is_instance_valid(e) and e.get("is_challenge") != true:
+			regulars.append(e)
+	return regulars if not regulars.is_empty() else enemies
+
+
 ## 从候选敌人中按策略选一个。enemies: Array[Enemy]（已过滤到范围内）。
 ## hero_pos: 英雄全局坐标（用于 NEAREST）。
 static func pick(enemies: Array, mode: Mode, hero_pos: Vector2) -> Node2D:
 	if enemies.is_empty():
 		return null
+	enemies = regulars_first(enemies)
 	match mode:
 		Mode.NEAREST:
 			var best: Node2D = enemies[0]

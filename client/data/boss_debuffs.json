@@ -31,9 +31,9 @@
       "id": "single_shot_curse",
       "name": "单发之咒",
       "debuff": {
-        "projectile_delta": -2
+        "projectile_mult": 0.5
       },
-      "desc": "弹数 -2（至少保留 1 发）",
+      "desc": "弹数减半（至少保留 1 发）",
       "counters": "多重射流"
     },
     {
@@ -49,9 +49,9 @@
       "id": "greed_devour",
       "name": "贪婪之噬",
       "debuff": {
-        "gold_gain_mult_delta": -0.5
+        "gold_gain_mult_delta": -0.2
       },
-      "desc": "击杀金币 -50%",
+      "desc": "击杀金币 -20%（金币挑战奖励同减）",
       "counters": "经济流"
     },
     {
