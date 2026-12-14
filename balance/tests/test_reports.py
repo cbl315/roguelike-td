@@ -174,9 +174,9 @@ def test_run_pages_render_from_recorded_runs(tmp_path, monkeypatch):
     for page in (index, run, econ):
         assert "未生成" not in page and "None" not in page and "nan" not in page
     assert "进大厅时池子就已经满了的局" in index
-    # 目标带写成「40–55%」（原来百分号挂在前半个数上，显示成「40%–55」）
-    assert "（目标带 40–55%）" in index and "（目标带 30–40%）" in index
-    assert "目标带 40–55%" in run and "目标带 30–40%" in run
+    # 目标带写成「50–65%」（原来百分号挂在前半个数上，显示成「40%–55」）
+    assert "（目标带 50–65%）" in index and "（目标带 30–40%）" in index
+    assert "目标带 50–65%" in run and "目标带 30–40%" in run
     assert "金币挑战（只到第 %d 波、玩家手动开启的金币挑战怪" % build_site.CHALLENGE_MAX_WAVE in index
     assert "至少替换过一次" in econ and "进大厅时池子已满" in econ
     assert "金币挑战" in econ and "贪心开启率" in econ and "贪心达成率" in econ and "新手达成率" in econ

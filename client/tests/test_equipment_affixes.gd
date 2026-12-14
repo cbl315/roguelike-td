@@ -278,10 +278,11 @@ func _check(id: String, b: BuildState) -> bool:
 			return false   # 未登记的新词条
 
 
-## 联动增幅端到端：只把每条联动的效果 ×1.2，不再点亮任何联动
-## （2026-12-13：天帝雷罚改成「遮天修满 + 符文·战魂 ≥2 境」的固定搭配，不再要这条词条）
+## 联动增幅端到端：只把每条联动的效果 ×1.1，不再点亮任何联动
+## （2026-12-13：天帝雷罚改成「遮天修满 + 符文·战魂 ≥2 境」的固定搭配，不再要这条词条；
+##   2026-12-14：+20% → +10%，和其余输出词条同档）
 func _check_synergy_amp(b: BuildState) -> bool:
-	if not is_equal_approx(b.effect_sum("synergy_effect_mult"), 0.20):
+	if not is_equal_approx(b.effect_sum("synergy_effect_mult"), 0.10):
 		return false
 	var baseline := BuildState.new()
 	baseline.setup(b.pools, RandomNumberGenerator.new())
@@ -294,11 +295,11 @@ func _check_synergy_amp(b: BuildState) -> bool:
 	for syn in b.active_synergies:
 		if str(syn.get("id", "")) == "emperor_thunder_judgment":
 			thunder = true
-	# 战魂 2 境 → 天帝雷罚亮；有没有词条点亮的条数一样；原有每条联动效果都 ×1.2
+	# 战魂 2 境 → 天帝雷罚亮；有没有词条点亮的条数一样；原有每条联动效果都 ×1.1
 	if not thunder or baseline.active_synergies.size() != b.active_synergies.size():
 		return false
 	for v in s0.final_dmg_mults:
-		if not _has_approx(s1.final_dmg_mults, float(v) * 1.2):
+		if not _has_approx(s1.final_dmg_mults, float(v) * 1.1):
 			return false
 	return true
 

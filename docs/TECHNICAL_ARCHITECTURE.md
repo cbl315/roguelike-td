@@ -477,7 +477,7 @@ class_name SynergyEngine
 
 ### 9.1 测试基建
 
-- **Python**：241 用例（`cd balance && uv run pytest`；曲线锚点 / 经济 / 联动 / 策略 / 波内模拟 / 胜率复现 / 效果键守卫 / 报告与站点生成器）
+- **Python**：242 用例（`cd balance && uv run pytest`；曲线锚点 / 经济 / 联动 / 策略 / 波内模拟 / 胜率复现 / 效果键守卫 / 报告与站点生成器）
 - **Godot headless**：21 套 `-s` 脚本测试，`tools/run_headless_tests.sh` 一键跑（合计 22 项：第 1 项是整工程 headless 启动 20 帧抓解析错误）
   —— `BuildState` 已解耦 `EventBus` autoload（改自有 signal `realm_devoured`，game_manager 桥接），headless 可测。
   二进制依次找 `$GODOT_BIN` → PATH 里的 `godot` → `~/Downloads` → `/Applications`（2026-12-13：Godot 搬家后旧默认路径失效）。
@@ -628,7 +628,7 @@ autoload：`EventBus`、`SoundManager`、`SpriteAtlas`、`SparkleLitePresets`、
 | `validate.py` / `run_report.py` / `diag_paths.py` / `scan_params.py` | 入口脚本：校验与曲线表、蒙特卡洛、分体系诊断、扫参 |
 | `reports/` | 标准种子报告 + 静态站点生成器（`build_all.py` → `site/`），GitHub Actions 在 push 到 main 时重建并发布 |
 | `export_json.py` | yaml → `client/data/*.json` |
-| `tests/` | 241 用例：曲线锚点 / 经济 / 联动 / 策略 / 波内模拟 / 胜率复现 / 效果键守卫 / 报告生成器 |
+| `tests/` | 242 用例：曲线锚点 / 经济 / 联动 / 策略 / 波内模拟 / 胜率复现 / 效果键守卫 / 报告生成器 |
 
 **工具 `tools/`**：`run_headless_tests.sh`（客户端回归）、`gmcp/`（MCP 实测）、AI 素材脚本（`gen_art.py` / `gen_icons.py` /
 `gen_proc_art.py` + `art_prompts.yaml`）、`build_ui_font_subset.py`（界面字体子集）。
@@ -657,7 +657,7 @@ lobby / EventBus 的信号接到自己的处理函数上，`call_deferred("_star
 ```
 balance/data/*.yaml ─┬─ export_json.py ──▶ client/data/*.json ──▶ 客户端（事实源）
                      ├─ td_balance（loader / schemas）──▶ run_sim / wave_sim ──▶ reports/build_all.py ──▶ site/（GitHub Pages）
-                     └─ tests（pytest 241）：两端同式、效果键守卫、胜率复现、报告生成器
+                     └─ tests（pytest 242）：两端同式、效果键守卫、胜率复现、报告生成器
 ```
 
 改一个数值的完整回路：改 yaml → `uv run pytest` → `export_json.py` → `tools/run_headless_tests.sh` →
@@ -676,7 +676,9 @@ balance/data/*.yaml ─┬─ export_json.py ──▶ client/data/*.json ──
 - **两个超大脚本**：`game_manager.gd`（约 1200 行）同时管状态机、输入、大招、挑战、齐射、特效生成、召唤、演出；
   `hud.gd` 同理。没有拆分的硬需求前不动，新增功能时优先往新文件放（`bond_pool_bar.gd` / `target_priority.gd` 是先例）。
 - **界面没有端到端的自动化**：headless 只能喂 `_input()` 和调入口，叠字、遮挡、真实鼠标命中要靠探针起真实窗口 + 人眼看截图。
-- **模拟器与实机的已知差**：终局集火模型（实机最近优先 + 320px 散射，模拟器按入射程顺序）、金币弹承压系数是假设、
-  新手策略会「卡池」、承伤几乎不决定生死（所以贪心选词条时只看输出，承伤和金币的代价不进估值——真人会不会为了生存
-  放弃输出没验证，GDD §14.16）——都在 `TODO.md` 各自的小节里。
+- **模拟器与实机的已知差**：**承压 / 致死性**（最大的一条：英雄的伤害全走 0.3 秒全局无敌帧，加上减伤和吸血，带吸血的构筑后半程在实机上
+  死不了——满配打 w28–30 波末各剩约 20 只、血量不低于 97%，所需 13% 的弱构筑被 154 只围着照样通关；模拟器「漏到 12 只就残血、
+  再漏一次就死」让它自己的终局死亡只存在于模拟器里，GDD §14.17 七）、终局集火模型（实机最近优先 + 320px 散射，模拟器按入射程顺序）、
+  金币弹承压系数是假设、新手策略会「卡池」、承伤几乎不决定生死（所以贪心选词条时只看输出——真人会不会为了生存放弃输出没验证，
+  GDD §14.16）——都在 `TODO.md` 各自的小节里。
 - **发布前要清的**：`addons/godot_mcp` + autoload `MCPGameBridge`；`game_manager` 里两处 `../UILayer/...` 相对路径。

@@ -81,20 +81,22 @@ func _init():
 	build.path_realm = {"zhutian": 9, "generic_phys": 1}
 	build.assemble_stats()
 	var ok3a: bool = not _has_synergy(build, "emperor_thunder_judgment")   # 战魂才 1 境：不触发
-	# 真的选上「联动增幅」（走里程碑选词条的正式入口）：它不再点亮任何联动
-	build.take_milestone_affix({"id": "synergy_amp", "name": "联动增幅", "polarity": "positive",
-		"effect": {"synergy_effect_mult": 0.20}})
+	# 真的选上「联动增幅」（走里程碑选词条的正式入口，数据里的那一条）：它不再点亮任何联动
+	var amp3: Dictionary = _data_affix(pools, "synergy_amp")
+	if not amp3.is_empty():
+		build.take_milestone_affix(amp3)
 	build.path_realm = {"zhutian": 9}
 	build.assemble_stats()
 	var ok3b: bool = not _has_synergy(build, "emperor_thunder_judgment")   # 只有词条、没有战魂：不触发
 	build.path_realm = {"zhutian": 9, "generic_phys": 2}
 	var stats3: Object = build.assemble_stats()
-	if ok3a and ok3b and _has_synergy(build, "emperor_thunder_judgment"):
+	if ok3a and ok3b and not amp3.is_empty() and _has_synergy(build, "emperor_thunder_judgment"):
 		print("  ✅ PASS: 战魂 1 境不触发 / 只有词条不触发 / 战魂 2 境触发, final_mult=%.2f" % _final_mult(stats3))
 		passed += 1
 	else:
 		_print_active(build)
-		print("  ❌ FAIL: 天帝雷罚触发不对（1 境不触发 %s / 只有词条不触发 %s）" % [ok3a, ok3b])
+		print("  ❌ FAIL: 天帝雷罚触发不对（1 境不触发 %s / 只有词条不触发 %s / 数据里有联动增幅 %s）" % [
+			ok3a, ok3b, not amp3.is_empty()])
 		failed += 1
 
 	# ── 测试 4：Bug回归 — 吞噬后联动仍触发（不丢失）──
@@ -288,7 +290,7 @@ func _init():
 	# ── 测试 13：四条 EX 挂在「体系 + 符文」上，不需要词条；联动增幅只放大联动效果（2026-12-13）──
 	# 此前这四条要持有「联动增幅」才触发（满配上 ×85，而那条词条只是随机三选一里的一条）。
 	# 模拟端同一份数据的读数见 balance/tests/test_synergy_engine.py、test_equipment_affixes.py。
-	print("\n[测试13] 满配（四体系 + 三条符文修满）→ 11 条联动全亮；联动增幅只把联动效果 ×1.2")
+	print("\n[测试13] 满配（四体系 + 三条符文修满）→ 11 条联动全亮；联动增幅只放大联动效果")
 	var b13: Object = BuildStateScript.new()
 	b13.setup(pools, rng)
 	var all_bonds13: Array = []
@@ -307,20 +309,23 @@ func _init():
 	var want13: Array = ["chongmei_evolution", "chongmei_half_demon", "chongmei_zidi", "doupo_yandi",
 		"doupo_yaolao_legacy", "emperor_thunder_judgment", "xingchenbian_blackhole", "xingchenbian_star",
 		"xingchenbian_universe", "zhutian_emperor_fist", "zhutian_nine_secrets"]
-	# 带上联动增幅：联动的条数不变；每条联动自己的最终伤害那一项 ×1.2，最终乘区按这个算
+	# 带上联动增幅（数据里的那一条；2026-12-14 起 +10%）：联动的条数不变；
+	# 每条联动自己的最终伤害那一项 ×(1 + 增幅)，最终乘区按这个算
+	var amp13: Dictionary = _data_affix(pools, "synergy_amp")
+	var amp_mult13: float = 1.0 + float((amp13.get("effect", {}) as Dictionary).get("synergy_effect_mult", 0.0))
 	var expected13 := 1.0
 	for syn in b13.active_synergies:
 		var eff: Dictionary = syn.get("effect", {})
 		if eff.has("final_dmg_mult"):
 			var x: float = float(eff["final_dmg_mult"])
-			expected13 *= (1.0 + 1.2 * x) / (1.0 + x)
-	b13.take_milestone_affix({"id": "synergy_amp", "name": "联动增幅", "polarity": "positive",
-		"effect": {"synergy_effect_mult": 0.20}})
+			expected13 *= (1.0 + amp_mult13 * x) / (1.0 + x)
+	b13.take_milestone_affix(amp13)
 	var with13: Object = b13.assemble_stats(true, false)
 	var ratio13: float = _final_mult(with13) / _final_mult(without13)
-	if ids13 == want13 and b13.active_synergies.size() == ids13.size() and absf(ratio13 - expected13) < 1e-6:
-		print("  ✅ PASS: %d 条联动全亮；带联动增幅还是 %d 条，最终乘区 ×%.2f（= 各条联动的最终伤害项 ×1.2）" % [
-			ids13.size(), b13.active_synergies.size(), ratio13])
+	if not amp13.is_empty() and ids13 == want13 and b13.active_synergies.size() == ids13.size() \
+			and absf(ratio13 - expected13) < 1e-6:
+		print("  ✅ PASS: %d 条联动全亮；带联动增幅（+%.0f%%）还是 %d 条，最终乘区 ×%.2f（= 各条联动的最终伤害项 ×%.1f）" % [
+			ids13.size(), (amp_mult13 - 1.0) * 100.0, b13.active_synergies.size(), ratio13, amp_mult13])
 		passed += 1
 	else:
 		_print_active(b13)
@@ -348,6 +353,14 @@ func _ids(syns: Array) -> Array:
 
 func _id_in(syns: Array, sid: String) -> bool:
 	return _ids(syns).has(sid)
+
+
+## 装备词条池里的一条（equipment.json 的原样数据）：测试里选词条用数据里的那一条，不在这里手写数值
+func _data_affix(pools: Object, aid: String) -> Dictionary:
+	for a in pools._equip_affixes:
+		if str(a.get("id", "")) == aid:
+			return a
+	return {}
 
 
 func _entry(entries: Array, sid: String) -> Dictionary:

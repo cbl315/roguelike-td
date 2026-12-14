@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -189,11 +190,13 @@ def test_synergies_need_no_affix_and_amp_only_scales_them():
     ids2, pc2 = active(amped)
     assert ids2 == ids1                                                            # 联动增幅不再点亮任何联动
     # 遮天三条联动各带一条 final_dmg_mult，排在境界 reward 之后：
-    # 境界 reward 部分原样不变，只有联动贡献 ×1.2
+    # 境界 reward 部分原样不变，只有联动贡献 ×(1 + 联动增幅)（2026-12-14 起是 +10%）
+    amp = 1.0 + AFFIXES["synergy_amp"].effect["synergy_effect_mult"]
+    assert math.isclose(amp, 1.1)               # 锚点：数据里是 +10%
     tail1 = pc1.offense.final_dmg_mults[-len(ids1):]
     tail2 = pc2.offense.final_dmg_mults[-len(ids2):]
     assert pc1.offense.final_dmg_mults[:-len(ids1)] == pc2.offense.final_dmg_mults[:-len(ids2)]
-    assert len(tail1) == len(ids1) and all(abs(x - v * 1.2) < 1e-9 for x, v in zip(tail2, tail1))
+    assert len(tail1) == len(ids1) and all(abs(x - v * amp) < 1e-9 for x, v in zip(tail2, tail1))
 
 
 # ── 抽取权重 / 估值 ──
@@ -301,7 +304,7 @@ def test_affix_dps_gain_measures_real_power_on_full_build():
     for aid in ("gold_per_sec_plus_2", "gold_lump_2", "extra_reroll", "doom_pact",
                 "holy_spring", "vitality_core", "blood_pact"):
         assert gain(aid) == 0.0                                # 纯经济 / 生存：不动输出
-    assert 1.4 < gain("synergy_amp") < 1.8                     # 11 条联动的效果各 ×1.2
+    assert 0.6 < gain("synergy_amp") < 0.7                     # +10%：11 条联动的效果各 ×1.1，和吞噬共鸣同档
     assert 0.45 < gain("devour_resonance") < 0.5
     assert 0.3 < gain("minimalism") < 0.4
     assert 0.3 < gain("glass_cannon") < 0.4
