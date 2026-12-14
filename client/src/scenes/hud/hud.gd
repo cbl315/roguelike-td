@@ -24,9 +24,20 @@ var _boss_portrait: TextureRect = null
 var _boss_portrait_idx: int = -1
 var _forecast_icon: TextureRect = null
 var _boss_banner_timer: float = 0.0
-const POS_BOSS_BAR := Vector2(660, 26)     # 顶部中央大血条
+const BOSS_BAR_SIZE := Vector2(600, 22)    # 顶部中央大血条（锚点 top-center，宽度的一半写死在锚点偏移里）
+const BOSS_BAR_TOP := 26.0
 
 
+## 锚在顶部正中：水平以屏幕中线为轴，宽 half_w*2；top 是距顶部的像素。
+func _anchor_top_center(c: Control, half_w: float, top: float, h: float) -> void:
+	c.anchor_left = 0.5
+	c.anchor_right = 0.5
+	c.anchor_top = 0.0
+	c.anchor_bottom = 0.0
+	c.offset_left = -half_w
+	c.offset_right = half_w
+	c.offset_top = top
+	c.offset_bottom = top + h
 
 
 func _setup_boss_ui() -> void:
@@ -37,10 +48,9 @@ func _setup_boss_ui() -> void:
 	_boss_dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_boss_dim.z_index = -1
 	add_child(_boss_dim)
-	# 大血条 + Boss 名
+	# 大血条 + Boss 名：钉在顶部正中（1920×1080 下即原 POS_BOSS_BAR=(660,26)）
 	_boss_bar = ProgressBar.new()
-	_boss_bar.position = POS_BOSS_BAR
-	_boss_bar.size = Vector2(600, 22)
+	_anchor_top_center(_boss_bar, 300.0, BOSS_BAR_TOP, BOSS_BAR_SIZE.y)
 	_boss_bar.min_value = 0.0
 	_boss_bar.max_value = 1.0
 	_boss_bar.show_percentage = false
@@ -48,37 +58,44 @@ func _setup_boss_ui() -> void:
 	_boss_bar.visible = false
 	add_child(_boss_bar)
 	_boss_name_label = Label.new()
-	_boss_name_label.position = POS_BOSS_BAR + Vector2(0, 24)
-	_boss_name_label.size = Vector2(600, 24)
+	_anchor_top_center(_boss_name_label, 300.0, BOSS_BAR_TOP + 24.0, 24.0)
 	# Boss 立绘（大血条左侧，出场/狂暴切换——VFX 资源批次）
 	_boss_portrait = TextureRect.new()
-	_boss_portrait.position = POS_BOSS_BAR + Vector2(-92, -32)
-	_boss_portrait.size = Vector2(88, 88)
+	_boss_portrait.anchor_left = 0.5
+	_boss_portrait.anchor_right = 0.5
+	_boss_portrait.offset_left = -392.0   # -300 - 92
+	_boss_portrait.offset_right = -304.0  # +88
+	_boss_portrait.offset_top = -6.0      # 26 - 32
+	_boss_portrait.offset_bottom = 82.0
 	_boss_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_boss_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_boss_portrait.visible = false
 	add_child(_boss_portrait)
 	_boss_name_label.horizontal_alignment = 1
-	_boss_name_label.add_theme_font_size_override("font_size", 18)
+	_boss_name_label.add_theme_font_size_override("font_size", GameTheme.FS_MD)
 	_boss_name_label.add_theme_color_override("font_color", Color(1.0, 0.6, 0.5))
 	_boss_name_label.visible = false
 	add_child(_boss_name_label)
 	# Boss 名下方常驻一行 debuff 效果说明（整波都在：打的时候看得见它到底在削什么）
 	_boss_effect_label = Label.new()
-	_boss_effect_label.position = POS_BOSS_BAR + Vector2(0, 48)
-	_boss_effect_label.size = Vector2(600, 22)
+	_anchor_top_center(_boss_effect_label, 300.0, BOSS_BAR_TOP + 48.0, 22.0)
 	_boss_effect_label.horizontal_alignment = 1
-	_boss_effect_label.add_theme_font_size_override("font_size", 15)
+	_boss_effect_label.add_theme_font_size_override("font_size", GameTheme.FS_SMALL)
 	_boss_effect_label.add_theme_color_override("font_color", Color(1.0, 0.78, 0.6))
 	_boss_effect_label.visible = false
 	add_child(_boss_effect_label)
-	# 出场横幅（复用突破演出层样式：红色大字）
+	# 出场横幅（复用突破演出层样式：红色大字；_breakthrough_layer 是 CanvasLayer，锚点按视口算）
 	_boss_banner_label = Label.new()
-	_boss_banner_label.position = Vector2(260, 380)
-	_boss_banner_label.size = Vector2(1400, 120)
+	_boss_banner_label.anchor_left = 0.5
+	_boss_banner_label.anchor_right = 0.5
+	_boss_banner_label.offset_left = -700.0
+	_boss_banner_label.offset_right = 700.0
+	_boss_banner_label.offset_top = 380.0
+	_boss_banner_label.offset_bottom = 500.0
 	_boss_banner_label.horizontal_alignment = 1
-	_boss_banner_label.add_theme_font_size_override("font_size", 52)
-	_boss_banner_label.add_theme_color_override("font_color", Color(1.0, 0.4, 0.3))
+	_boss_banner_label.add_theme_font_size_override("font_size", GameTheme.FS_BANNER)
+	_boss_banner_label.add_theme_color_override("font_color", GameTheme.DANGER_LIGHT)
+	GameTheme.make_bold(_boss_banner_label)
 	_boss_banner_label.visible = false
 	_breakthrough_layer.add_child(_boss_banner_label)
 
@@ -100,7 +117,7 @@ func _on_boss_spawned(boss_name: String, max_hp: float) -> void:
 		_boss_bar.max_value = max_hp
 		_boss_bar.value = max_hp
 	if _boss_name_label:
-		_boss_name_label.text = "⚔ BOSS · %s ⚔" % boss_name
+		_boss_name_label.text = "BOSS · %s" % boss_name
 		_boss_name_label.visible = true
 	if _boss_effect_label:
 		# 效果说明取自本波开场横幅（show_boss_debuff_banner 先于 Boss 出场 1 秒）
@@ -109,6 +126,7 @@ func _on_boss_spawned(boss_name: String, max_hp: float) -> void:
 		_boss_effect_label.visible = has_desc
 	if _boss_banner_label:
 		_boss_banner_label.text = "⚠ BOSS 降临 · %s ⚠" % boss_name
+		_boss_banner_label.add_theme_color_override("font_color", GameTheme.DANGER_LIGHT)
 		_boss_banner_label.modulate.a = 1.0
 		_boss_banner_label.scale = Vector2(1.5, 1.5)
 		_boss_banner_label.visible = true
@@ -135,13 +153,11 @@ func _on_boss_defeated(_boss_name: String) -> void:
 func show_boss_defeated_banner() -> void:
 	if _boss_banner_label:
 		_boss_banner_label.text = "★ BOSS 击杀 ★"
-		_boss_banner_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3))
+		_boss_banner_label.add_theme_color_override("font_color", GameTheme.TEXT_GOLD_WARM)
 		_boss_banner_label.modulate.a = 1.0
 		_boss_banner_label.scale = Vector2(1.3, 1.3)
 		_boss_banner_label.visible = true
 		_boss_banner_timer = 1.8
-	# 恢复横幅红色默认（下次 Boss 出场）
-		_boss_banner_label.add_theme_color_override("font_color", Color(1.0, 0.4, 0.3))
 
 
 func hide_boss_ui() -> void:
@@ -162,15 +178,21 @@ func _hide_boss_ui() -> void:
 	_active_debuff_desc = ""
 
 
-# ── 布局常量区（UI 场景化前的集中管理；P2-⑥ 债务缓解）──
-const POS_TOP_RIGHT := Vector2(1500, 0)      # 右上信息区原点（核心血条/能量条/预告条）
-const POS_FORECAST_BTNS := Vector2(1500, 128)  # Boss 预告换/删按钮
-const POS_RESULT := Vector2(560, 400)        # 结算面板文字区
+# ── 布局 ──
+# 不再写死 1920×1080 坐标：右上信息区挂在 main.tscn 的 TopRight（锚点右上）里，左上标签钉左上，
+# 左下按钮锚左下，底部羁绊池条锚底边，居中控件锚屏幕中线——宽屏（手机 19.5:9）下自动贴着边缘。
 var _toast_label: Label = null    # 居中临时提示（突破境界）
 var _toast_timer: float = 0.0     # Toast 剩余显示时间
 var _result_shown: bool = false   # 结算画面显示中（R 键重开用）
 var _result_dim: ColorRect = null # 结算画面的压暗背板
+var _result_root: Control = null  # 结算面板的全屏居中容器
+var _result_panel: PanelContainer = null
+var _result_title_label: Label = null
+var _result_label: Label = null   # 结算正文（统计 + 差距诊断），自动换行
+var _result_button: Button = null # 「再来一局」——触屏入口，键盘 R 等价
 var _ult_bar: ProgressBar = null  # 大招能量条
+var _ult_caption: Label = null    # 大招条左侧的小字标签（不然容易和血条看混）
+var _lobby_open: bool = false     # 大厅打开时整组 HUD 收起（Lobby 调 set_lobby_open）
 var _forecast_label: Label = null # 下一个 Boss debuff 预告
 var _forecast_desc: Label = null  # 预告条下方：debuff 效果说明
 const NumFmt := preload("res://src/core/num_fmt.gd")   # 大数缩写（结算 / 面板共用口径）
@@ -217,9 +239,10 @@ var _fb_breakthrough: FeedbackPlayerLite = null   # 金闪+顿帧
 @onready var _timer_label: Label = $TimerLabel
 @onready var _enemy_label: Label = $EnemyLabel
 @onready var _gold_label: Label = $GoldLabel
-@onready var _hp_bar: ProgressBar = $CoreHPBar
-@onready var _hp_label: Label = $CoreHPLabel
-@onready var _result_label: Label = $ResultLabel
+@onready var _top_right: VBoxContainer = $TopRight
+@onready var _hp_bar: ProgressBar = $TopRight/CoreHPBar
+@onready var _hp_label: Label = $TopRight/CoreHPLabel
+@onready var _side_buttons: VBoxContainer = $SideButtons
 @onready var _bond_btn: Button = $SideButtons/BondButton
 var _bond_quota_label: Label = null   # 「羁绊」按钮下的小字：每波原价额度（抽卡每波节流的规则提示）
 @onready var _equip_btn: Button = $SideButtons/EquipButton
@@ -228,12 +251,11 @@ var _bond_quota_label: Label = null   # 「羁绊」按钮下的小字：每波�
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS   # 暂停（大厅）时 _process 也跑，Toast 能淡出
-	_result_label.visible = false
 	_bond_btn.pressed.connect(_on_bond_btn)
 	_equip_btn.pressed.connect(_on_equip_btn)
 	# 「羁绊」按钮下面的小字：每波前几张原价、超出每张加价——价格突跳到 160 / 260 时玩家能在这里看到原因
 	_bond_quota_label = Label.new()
-	_bond_quota_label.add_theme_font_size_override("font_size", 16)
+	_bond_quota_label.add_theme_font_size_override("font_size", GameTheme.FS_BODY)
 	_bond_quota_label.add_theme_color_override("font_color", BOND_QUOTA_COL)
 	_bond_quota_label.add_theme_color_override("font_outline_color", Color(0.05, 0.06, 0.1))
 	_bond_quota_label.add_theme_constant_override("outline_size", 4)
@@ -250,7 +272,7 @@ func _ready() -> void:
 	_toast_label = Label.new()
 	_toast_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	_toast_label.offset_top = 120
-	_toast_label.add_theme_font_size_override("font_size", 32)
+	_toast_label.add_theme_font_size_override("font_size", GameTheme.FS_TITLE)
 	_toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_toast_label.visible = false
 	add_child(_toast_label)
@@ -323,16 +345,16 @@ var _wave_banner_timer: float = 0.0
 func show_wave_start(wave: int, is_boss: bool) -> void:
 	if _wave_banner_label == null:
 		_wave_banner_label = Label.new()
-		_wave_banner_label.position = Vector2(360, 200)
-		_wave_banner_label.size = Vector2(1200, 80)
+		_anchor_top_center(_wave_banner_label, 600.0, 200.0, 80.0)   # 1920 宽下 (360,200) 1200×80
 		_wave_banner_label.pivot_offset = Vector2(600, 40)   # 缩放以中心为轴（默认左上角，放大时会往右下偏）
 		_wave_banner_label.horizontal_alignment = 1
-		_wave_banner_label.add_theme_font_size_override("font_size", 42)
+		_wave_banner_label.add_theme_font_size_override("font_size", GameTheme.FS_DISPLAY)
+		GameTheme.make_bold(_wave_banner_label)
 		add_child(_wave_banner_label)
-	var txt := "⚡ WAVE %d ⚡" % wave
+	var txt := "◆ WAVE %d ◆" % wave
 	if is_boss:
 		txt = "⚠ BOSS WAVE %d ⚠" % wave
-		_wave_banner_label.add_theme_color_override("font_color", Color(1.0, 0.4, 0.3))
+		_wave_banner_label.add_theme_color_override("font_color", GameTheme.DANGER_LIGHT)
 	else:
 		_wave_banner_label.add_theme_color_override("font_color", Color(0.8, 0.9, 1.0))
 	_wave_banner_label.text = txt
@@ -358,12 +380,17 @@ func _tick_wave_banner(delta: float) -> void:
 func update_kill_streak(count: int) -> void:
 	if _kill_streak_label == null:
 		_kill_streak_label = Label.new()
-		_kill_streak_label.position = Vector2(1600, 500)
-		_kill_streak_label.add_theme_font_size_override("font_size", 28)
+		_kill_streak_label.anchor_left = 1.0
+		_kill_streak_label.anchor_right = 1.0
+		_kill_streak_label.offset_left = -320.0
+		_kill_streak_label.offset_right = -20.0
+		_kill_streak_label.offset_top = 500.0
+		_kill_streak_label.offset_bottom = 540.0
+		_kill_streak_label.add_theme_font_size_override("font_size", GameTheme.FS_H1)
 		_kill_streak_label.add_theme_color_override("font_color", Color(1.0, 0.7, 0.3))
 		add_child(_kill_streak_label)
 	if count >= 3:
-		_kill_streak_label.text = "🔥 %d 连杀!" % count
+		_kill_streak_label.text = "%d 连杀!" % count
 		_kill_streak_label.visible = true
 		_kill_streak_label.modulate.a = 1.0
 		_kill_streak_label.scale = Vector2(1.3, 1.3)
@@ -444,8 +471,8 @@ func _ensure_challenge_btn() -> void:
 	_challenge_btn = Button.new()
 	_challenge_btn.position = Vector2(30, 132)
 	_challenge_btn.size = Vector2(300, 36)
-	_challenge_btn.add_theme_font_size_override("font_size", 20)
-	_challenge_btn.add_theme_color_override("font_color", Color(1.0, 0.84, 0.35))
+	_challenge_btn.add_theme_font_size_override("font_size", GameTheme.FS_LG)
+	_challenge_btn.add_theme_color_override("font_color", GameTheme.GOLD_BRIGHT)
 	# 冷却态：暗一档的金色——默认的禁用灰在这套深色 UI 上几乎看不清秒数
 	_challenge_btn.add_theme_color_override("font_disabled_color", Color(0.96, 0.79, 0.47, 0.75))
 	_challenge_btn.pressed.connect(func() -> void: challenge_requested.emit())
@@ -458,8 +485,8 @@ func update_challenge(killed: int, total: int, bounty: float) -> void:
 		_challenge_label = Label.new()
 		_challenge_label.position = Vector2(30, 134)
 		_challenge_label.size = Vector2(440, 34)
-		_challenge_label.add_theme_font_size_override("font_size", 22)
-		_challenge_label.add_theme_color_override("font_color", Color(1.0, 0.84, 0.35))
+		_challenge_label.add_theme_font_size_override("font_size", GameTheme.FS_XL)
+		_challenge_label.add_theme_color_override("font_color", GameTheme.GOLD_BRIGHT)
 		_challenge_label.add_theme_color_override("font_outline_color", Color(0.25, 0.16, 0.02))
 		_challenge_label.add_theme_constant_override("outline_size", 4)
 		add_child(_challenge_label)
@@ -482,7 +509,7 @@ func show_challenge_result(ok: bool, reward: float = 0.0) -> void:
 	hide_challenge_offer()
 	if ok:
 		SoundManager.play_coin()
-		_show_toast("¥ 金币挑战达成 · +%d 金币" % int(round(reward)), Color(1.0, 0.84, 0.35), 3.0)
+		_show_toast("¥ 金币挑战达成 · +%d 金币" % int(round(reward)), GameTheme.GOLD_BRIGHT, 3.0)
 
 
 ## 公开 toast（game_manager 突破怪等流程用）
@@ -498,15 +525,13 @@ func _show_toast(text: String, color: Color, duration: float = 3.0) -> void:
 	_toast_timer = duration
 
 
-## Boss Debuff 横幅预告（Boss 波开始时，比普通 Toast 更醒目）：名字 + 效果说明。
-## desc 同时留给 Boss 出场后的血条下方常驻（_on_boss_spawned）。
-func show_boss_debuff_banner(debuff_name: String, wave: int, desc: String = "") -> void:
+## 本波 Boss Debuff 生效：记下效果说明，留给 Boss 出场后的血条下方常驻（_on_boss_spawned）。
+## 不再额外弹 Toast——Boss 波开始时原来会同时出「debuff Toast + BOSS WAVE 大字 + BOSS 降临大字」三条，
+## 0.7~1 秒后 Boss 才落地，三条横幅叠在同一块区域。现在开场只留 Boss 出场那一条（名字 + ⚠），
+## 效果说明常驻在血条下方（_boss_effect_label），debuff 变化时只播一次提示音。
+func show_boss_debuff_banner(_debuff_name: String, _wave: int, desc: String = "") -> void:
 	SoundManager.play("wave_start", -3.0)
 	_active_debuff_desc = desc
-	var text: String = "⚠ 第 %d 波 BOSS · %s" % [wave, debuff_name]
-	if desc != "":
-		text += "\n" + desc
-	_show_toast(text, Color(1.0, 0.45, 0.35), 4.5)
 
 
 ## 大字演出入口（升境 / 吞噬 / 联动共用突破层）。正在演的那条没结束就排队——
@@ -543,7 +568,7 @@ func show_synergy_trigger(syn: Dictionary, eff_desc: String, bonus_pct: float, d
 		_synergy_card_items = []
 	_synergy_card_items.append(["【%s】%s" % [str(syn.get("rarity", "")), str(syn.get("name", ""))], eff_desc])
 	var n: int = _synergy_card_items.size()
-	_synergy_title.text = "⚡ 联动触发 ⚡" if n == 1 else "⚡ 联动触发 ×%d ⚡" % n
+	_synergy_title.text = "◆ 联动触发 ◆" if n == 1 else "◆ 联动触发 ×%d ◆" % n
 	for c in _synergy_list.get_children():
 		_synergy_list.remove_child(c)
 		c.free()
@@ -552,8 +577,8 @@ func show_synergy_trigger(syn: Dictionary, eff_desc: String, bonus_pct: float, d
 		row.alignment = BoxContainer.ALIGNMENT_CENTER
 		row.add_theme_constant_override("separation", 10)
 		_synergy_list.add_child(row)
-		_synergy_card_line(row, 20, Color(1.0, 0.9, 0.4), str(item[0]))
-		_synergy_card_line(row, 18, Color(0.92, 0.96, 1.0), str(item[1]))
+		_synergy_card_line(row, GameTheme.FS_LG, Color(1.0, 0.9, 0.4), str(item[0]))
+		_synergy_card_line(row, GameTheme.FS_MD, Color(0.92, 0.96, 1.0), str(item[1]))
 	_synergy_bonus_label.text = "联动合计输出  %s → %s（+%.0f%%）" % [dps_before, dps_after, bonus_pct * 100.0]
 	_synergy_card.visible = true
 	_synergy_card.modulate.a = 1.0
@@ -579,7 +604,7 @@ func _ensure_synergy_card() -> void:
 	_synergy_card.size = Vector2(SYNERGY_CARD_WIDTH, 0.0)
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.03, 0.09, 0.15, 0.93)
-	sb.border_color = Color(0.55, 0.95, 1.0)
+	sb.border_color = GameTheme.TEXT_CYAN
 	sb.set_border_width_all(2)
 	sb.set_corner_radius_all(10)
 	sb.set_content_margin_all(12)
@@ -587,16 +612,17 @@ func _ensure_synergy_card() -> void:
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 0)
 	_synergy_card.add_child(vb)
-	_synergy_title = _synergy_card_line(vb, 24, Color(0.55, 0.95, 1.0))
+	_synergy_title = _synergy_card_line(vb, GameTheme.FS_H2, GameTheme.TEXT_CYAN)
+	GameTheme.make_bold(_synergy_title)
 	_synergy_list = VBoxContainer.new()
 	_synergy_list.add_theme_constant_override("separation", 4)
 	vb.add_child(_synergy_list)
-	_synergy_bonus_label = _synergy_card_line(vb, 22, Color(0.5, 1.0, 0.65))
+	_synergy_bonus_label = _synergy_card_line(vb, GameTheme.FS_XL, GameTheme.TEXT_GREEN)
 	_synergy_card.visible = false
 	_breakthrough_layer.add_child(_synergy_card)
 	_fb_synergy = FeedbackPlayerLite.new()
 	var flash := FeedbackScreenFlash2DLite.new()
-	flash.flash_color = Color(0.55, 0.95, 1.0)
+	flash.flash_color = GameTheme.TEXT_CYAN
 	flash.flash_intensity = 0.35
 	flash.fade_out_duration_ms = 350.0
 	_fb_synergy.feedbacks = [flash]
@@ -608,10 +634,12 @@ func _ensure_synergy_card() -> void:
 ## 不用「底边锚点 + GROW_DIRECTION_BEGIN」：MCP 实测同一帧里建卡并连着并条时，卡片没往上长，
 ## 底边落到了屏幕外（y 897–1088）。自己摆最稳，缩放中心也在这里更新。
 func _layout_synergy_card() -> void:
+	# 视口尺寸（宽屏 / 高屏由 project.godot 的 stretch expand 撑开）；1920×1080 下 = (1920, 1080)
+	var vp: Vector2 = get_rect().size
 	var w: float = _synergy_card.size.x
-	var top: float = 1080.0 - SYNERGY_CARD_BOTTOM - _synergy_card.size.y
-	if absf(_synergy_card.position.y - top) > 0.01 or absf(_synergy_card.position.x - (1920.0 - w) * 0.5) > 0.01:
-		_synergy_card.position = Vector2((1920.0 - w) * 0.5, top)
+	var top: float = vp.y - SYNERGY_CARD_BOTTOM - _synergy_card.size.y
+	if absf(_synergy_card.position.y - top) > 0.01 or absf(_synergy_card.position.x - (vp.x - w) * 0.5) > 0.01:
+		_synergy_card.position = Vector2((vp.x - w) * 0.5, top)
 	_synergy_card.pivot_offset = Vector2(w * 0.5, _synergy_card.size.y * 0.5)
 
 
@@ -637,7 +665,7 @@ func update_synergy_bar(syns: Array, bonus: float) -> void:
 		_synergy_bar = Label.new()
 		_synergy_bar.position = Vector2(30, 168)
 		_synergy_bar.size = Vector2(560, 30)
-		_synergy_bar.add_theme_font_size_override("font_size", 20)
+		_synergy_bar.add_theme_font_size_override("font_size", GameTheme.FS_LG)
 		_synergy_bar.add_theme_color_override("font_color", Color(0.6, 0.95, 1.0))
 		_synergy_bar.add_theme_color_override("font_outline_color", Color(0.02, 0.1, 0.16))
 		_synergy_bar.add_theme_constant_override("outline_size", 4)
@@ -645,21 +673,21 @@ func update_synergy_bar(syns: Array, bonus: float) -> void:
 	# 只写第一条的名字 + 「等 N 条」：全名拼起来会顶到屏幕中部的演出卡 / Toast 底下
 	var first: String = str(syns[0].get("name", ""))
 	var names_text: String = first if syns.size() == 1 else "%s 等 %d 条" % [first, syns.size()]
-	_synergy_bar.text = "⚡ 联动 ×%d（输出 +%d%%）：%s" % [syns.size(), roundi(bonus * 100.0), names_text]
+	_synergy_bar.text = "◆ 联动 ×%d（输出 +%d%%）：%s" % [syns.size(), roundi(bonus * 100.0), names_text]
 	_sync_info_overlays()
 
 
 ## 开波提示：上一波以来新触发了联动 → 提醒一次「本波有几条联动生效、输出高多少」
 func show_synergy_wave_hint() -> void:
 	if _synergy_new_since_wave > 0 and _synergy_count > 0:
-		_show_toast("⚡ 本波联动生效 ×%d · 输出 +%d%%" % [_synergy_count, roundi(_synergy_bonus * 100.0)],
-			Color(0.55, 0.95, 1.0), 3.0)
+		_show_toast("◆ 本波联动生效 ×%d · 输出 +%d%%" % [_synergy_count, roundi(_synergy_bonus * 100.0)],
+			GameTheme.TEXT_CYAN, 3.0)
 	_synergy_new_since_wave = 0
 
 
 ## 吞噬召唤单位演出（白魇魔→半魔）：暗紫大字 + 顿帧（复用突破层）
 func show_summon_devoured(unit_name: String) -> void:
-	_queue_big_banner("🌑 %s 被吞噬 · 半魔觉醒 🌑\n（加成并入本体）" % unit_name, Color(0.75, 0.5, 0.95), true)
+	_queue_big_banner("◆ %s 被吞噬 · 半魔觉醒 ◆\n（加成并入本体）" % unit_name, Color(0.75, 0.5, 0.95), true)
 
 
 func _on_bond_devoured(path_id: String, realm_idx: int, realm_name: String) -> void:
@@ -668,28 +696,36 @@ func _on_bond_devoured(path_id: String, realm_idx: int, realm_name: String) -> v
 	var name_map := {"zhutian": "遮天", "xingchenbian": "星辰变", "chongmei": "宠魅", "doupo": "斗破",
 		"generic_phys": "符文·战魂", "generic_magic": "符文·奥术", "generic_summon": "符文·灵契"}
 	var pname: String = name_map.get(path_id, path_id)
-	_queue_big_banner("⚡ %s · %s 圆满 ⚡\n（%d 境）" % [pname, realm_name, realm_idx], Color(1.0, 0.9, 0.5), true)
+	_queue_big_banner("◆ %s · %s 圆满 ◆\n（%d 境）" % [pname, realm_name, realm_idx], Color(1.0, 0.9, 0.5), true)
 
 
 func _setup_ult_ui() -> void:
-	# 能量条（核心血条正下方，金色）
+	# 能量条（核心血条正下方，金色）：和「大招」小字一起排成一行，避免看起来像第二根血条
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	_ult_caption = Label.new()
+	_ult_caption.text = "大招"
+	_ult_caption.add_theme_font_size_override("font_size", GameTheme.FS_SMALL)
+	_ult_caption.add_theme_color_override("font_color", GameTheme.TEXT_DIM)
+	_ult_caption.tooltip_text = "大招能量（满后点击或按 Q 释放）"
+	row.add_child(_ult_caption)
 	_ult_bar = ProgressBar.new()
-	_ult_bar.position = POS_TOP_RIGHT + Vector2(0, 68)
-	_ult_bar.size = Vector2(390, 14)
+	_ult_bar.custom_minimum_size = Vector2(0, 14)
+	_ult_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_ult_bar.min_value = 0.0
 	_ult_bar.max_value = 1.0
 	_ult_bar.value = 0.0
 	_ult_bar.show_percentage = false
 	_ult_bar.modulate = Color(1.0, 0.85, 0.45)
-	add_child(_ult_bar)
 	# 能量条本身可点击释放（与 Q 键等价；原左下大招按钮与右上条重复，已删——
 	# 移动端入口也由本条承担）
-	_ult_bar.custom_minimum_size = Vector2(390, 18)   # 加高命中区
 	_ult_bar.mouse_filter = Control.MOUSE_FILTER_STOP
 	_ult_bar.gui_input.connect(func(ev: InputEvent):
 		if ev is InputEventMouseButton and ev.pressed and _ult_bar.value >= 1.0:
 			ult_requested.emit())
 	_ult_bar.tooltip_text = "大招能量（满后点击或按 Q 释放）"
+	row.add_child(_ult_bar)
+	_top_right.add_child(row)
 
 
 func _setup_breakthrough_ui() -> void:
@@ -698,12 +734,17 @@ func _setup_breakthrough_ui() -> void:
 	_breakthrough_layer.layer = 15
 	add_child(_breakthrough_layer)
 	_breakthrough_label = Label.new()
-	# 固定居中区域（anchors CENTER 会得 0 尺寸 Label）
-	_breakthrough_label.position = Vector2(360, 380)
-	_breakthrough_label.size = Vector2(1200, 200)
+	# 锚屏幕中线（1920×1080 下即 (360,380) 1200×200）；CanvasLayer 下的 Control 锚点按视口算
+	_breakthrough_label.anchor_left = 0.5
+	_breakthrough_label.anchor_right = 0.5
+	_breakthrough_label.offset_left = -600.0
+	_breakthrough_label.offset_right = 600.0
+	_breakthrough_label.offset_top = 380.0
+	_breakthrough_label.offset_bottom = 580.0
 	_breakthrough_label.pivot_offset = Vector2(600, 100)   # 中心为缩放轴
-	_breakthrough_label.add_theme_font_size_override("font_size", 52)
+	_breakthrough_label.add_theme_font_size_override("font_size", GameTheme.FS_BANNER)
 	_breakthrough_label.add_theme_color_override("font_color", Color(1.0, 0.88, 0.4))
+	GameTheme.make_bold(_breakthrough_label)
 	_breakthrough_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_breakthrough_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_breakthrough_label.visible = false
@@ -724,33 +765,60 @@ func _setup_breakthrough_ui() -> void:
 func update_ult_energy(ratio: float) -> void:
 	if _ult_bar != null:
 		_ult_bar.value = ratio
-		# 满能量视觉：金条变亮 + tooltip 提示（点击/Q 释放）
+		# 满能量视觉：金条变亮 + 小字变金色 + tooltip 提示（点击/Q 释放）
 		_ult_bar.modulate = Color(1.0, 0.95, 0.55) if ratio >= 1.0 else Color(1.0, 0.85, 0.45)
-		_ult_bar.tooltip_text = "⚡ 大招就绪！点击或按 Q 释放" if ratio >= 1.0 else "大招能量（满后点击或按 Q 释放）"
+		if _ult_caption != null:
+			_ult_caption.text = "大招就绪" if ratio >= 1.0 else "大招"
+			_ult_caption.add_theme_color_override("font_color", GameTheme.ACCENT if ratio >= 1.0 else GameTheme.TEXT_DIM)
+		_ult_bar.tooltip_text = "大招就绪！点击或按 Q 释放" if ratio >= 1.0 else "大招能量（满后点击或按 Q 释放）"
+
+
+var _forecast_row: HBoxContainer = null
+var _forecast_btn_row: HBoxContainer = null
 
 
 ## 下一个 Boss debuff 预告 + 换/删道具（GDD §13，game_manager 波间刷新）
 func _setup_forecast_ui() -> void:
+	_forecast_row = HBoxContainer.new()
+	_forecast_row.add_theme_constant_override("separation", 6)
+	_forecast_icon = TextureRect.new()
+	_forecast_icon.custom_minimum_size = Vector2(28, 28)
+	_forecast_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_forecast_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_forecast_icon.visible = false
+	_forecast_row.add_child(_forecast_icon)
 	_forecast_label = Label.new()
-	_forecast_label.position = POS_TOP_RIGHT + Vector2(0, 100)
-	_forecast_label.size = Vector2(390, 26)
-	_forecast_label.add_theme_font_size_override("font_size", 17)
+	_forecast_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_forecast_label.add_theme_font_size_override("font_size", GameTheme.FS_BODY)
 	_forecast_label.add_theme_color_override("font_color", Color(0.95, 0.7, 0.55))
-	add_child(_forecast_label)
+	_forecast_label.visible = false
+	_forecast_row.add_child(_forecast_label)
+	_forecast_row.visible = false
+	_top_right.add_child(_forecast_row)
+	_forecast_btn_row = HBoxContainer.new()
+	_forecast_btn_row.add_theme_constant_override("separation", 8)
 	_forecast_reroll = Button.new()
-	_forecast_reroll.position = POS_FORECAST_BTNS
-	_forecast_reroll.size = Vector2(130, 34)
-	_forecast_reroll.add_theme_font_size_override("font_size", 15)
+	_forecast_reroll.custom_minimum_size = Vector2(0, 34)
+	_forecast_reroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_forecast_reroll.add_theme_font_size_override("font_size", GameTheme.FS_SMALL)
 	_forecast_reroll.focus_mode = Control.FOCUS_NONE
 	_forecast_reroll.pressed.connect(func(): boss_debuff_reroll_requested.emit())
-	add_child(_forecast_reroll)
+	_forecast_btn_row.add_child(_forecast_reroll)
 	_forecast_remove = Button.new()
-	_forecast_remove.position = POS_FORECAST_BTNS + Vector2(140, 0)
-	_forecast_remove.size = Vector2(130, 34)
-	_forecast_remove.add_theme_font_size_override("font_size", 15)
+	_forecast_remove.custom_minimum_size = Vector2(0, 34)
+	_forecast_remove.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_forecast_remove.add_theme_font_size_override("font_size", GameTheme.FS_SMALL)
 	_forecast_remove.focus_mode = Control.FOCUS_NONE
 	_forecast_remove.pressed.connect(func(): boss_debuff_remove_requested.emit())
-	add_child(_forecast_remove)
+	_forecast_btn_row.add_child(_forecast_remove)
+	_forecast_btn_row.visible = false
+	_top_right.add_child(_forecast_btn_row)
+	_forecast_desc = Label.new()
+	_forecast_desc.add_theme_font_size_override("font_size", GameTheme.FS_SMALL)
+	_forecast_desc.add_theme_color_override("font_color", Color(0.9, 0.84, 0.74))
+	_forecast_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_forecast_desc.visible = false
+	_top_right.add_child(_forecast_desc)
 	_forecast_label.visible = false
 	_forecast_reroll.visible = false
 	_forecast_remove.visible = false
@@ -758,33 +826,21 @@ func _setup_forecast_ui() -> void:
 
 func update_boss_forecast(nb: Dictionary, gold: float) -> void:
 	# VFX 批次三：预告条挂 debuff 图标（按 debuff id 检索）
-	if _forecast_icon == null:
-		_forecast_icon = TextureRect.new()
-		_forecast_icon.position = POS_TOP_RIGHT + Vector2(-40, 92)
-		_forecast_icon.size = Vector2(32, 32)
-		_forecast_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		_forecast_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		add_child(_forecast_icon)
 	if _forecast_icon != null:
 		var icon_db: String = str(nb.get("id", ""))
 		var ic: Texture2D = SpriteAtlas.get_debuff_icon(icon_db) if icon_db != "" else null
 		_forecast_icon.texture = ic
 		_forecast_icon.visible = ic != null and not nb.get("removed", false)
 	_forecast_cache = {"nb": nb, "gold": gold}
-	# 效果说明：预告条下方一行（只有名字和图标，玩家不知道它到底削什么——2026-12-06 补）
 	if _forecast_desc == null:
-		_forecast_desc = Label.new()
-		_forecast_desc.position = POS_FORECAST_BTNS + Vector2(0, 38)
-		_forecast_desc.size = Vector2(390, 48)
-		_forecast_desc.add_theme_font_size_override("font_size", 14)
-		_forecast_desc.add_theme_color_override("font_color", Color(0.9, 0.84, 0.74))
-		_forecast_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		add_child(_forecast_desc)
+		_setup_forecast_ui()
 	var desc: String = str(nb.get("desc", ""))
 	_forecast_desc.visible = not nb.is_empty() and not nb.get("removed", false) and desc != ""
 	_forecast_desc.text = "效果：%s" % desc
 	_forecast_label.tooltip_text = desc
 	var show: bool = not nb.is_empty()
+	_forecast_row.visible = show
+	_forecast_btn_row.visible = show
 	_forecast_label.visible = show
 	_forecast_reroll.visible = show
 	_forecast_remove.visible = show
@@ -792,7 +848,7 @@ func update_boss_forecast(nb: Dictionary, gold: float) -> void:
 		return
 	var removed: bool = nb.get("removed", false)
 	if removed:
-		_forecast_label.text = "下一 BOSS（第 %d 波）：✅ debuff 已消除" % int(nb["wave"])
+		_forecast_label.text = "下一 BOSS（第 %d 波）：debuff 已消除" % int(nb["wave"])
 	else:
 		_forecast_label.text = "下一 BOSS（第 %d 波）：%s" % [int(nb["wave"]), nb.get("name", "?")]
 	_forecast_reroll.text = "换 40金"
@@ -878,7 +934,7 @@ func update_timer(seconds: float) -> void:
 	if seconds < 0.0:
 		_timer_label.text = ""
 		return
-	_timer_label.text = "⏱ %ds" % maxi(0, int(ceil(seconds)))
+	_timer_label.text = "剩 %ds" % maxi(0, int(ceil(seconds)))
 
 
 func update_enemy_count(n: int) -> void:
@@ -898,7 +954,7 @@ func update_bond_cost(cost: float) -> void:
 
 
 const BOND_QUOTA_COL := Color(0.78, 0.74, 0.62)          # 额度提示的常色
-const BOND_QUOTA_OVER_COL := Color(1.0, 0.72, 0.4)       # 超出原价额度：橙色提醒
+const BOND_QUOTA_OVER_COL := GameTheme.TEXT_WARN       # 超出原价额度：橙色提醒
 
 
 ## 「羁绊」按钮下的小字：每波前 allowance 张按原价，超出每张 +overage 金，下一波重置（GDD §14.8）。
@@ -920,39 +976,100 @@ func update_equip_state(level: int, cost: float) -> void:
 	_equip_btn.disabled = false
 
 
+## 结算界面：全屏压暗背板 + 居中面板（标题 / 正文自动换行 / 「再来一局」按钮）。
+## 面板用 CenterContainer 锚在视口正中，宽 900；正文 844 宽自动换行——new 长诊断文案也不会把块撑偏。
+func _ensure_result_ui() -> void:
+	if _result_root != null and is_instance_valid(_result_root):
+		return
+	_result_dim = ColorRect.new()
+	_result_dim.color = Color(0.02, 0.02, 0.05, 0.72)
+	_result_dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_result_dim.mouse_filter = Control.MOUSE_FILTER_STOP   # 结算背板拦住下面 HUD 的点击
+	add_child(_result_dim)
+	_result_root = CenterContainer.new()
+	_result_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_result_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_result_root)
+	_result_panel = PanelContainer.new()
+	_result_panel.custom_minimum_size = Vector2(900, 0)
+	_result_panel.add_theme_stylebox_override("panel", GameTheme.panel_style())
+	_result_root.add_child(_result_panel)
+	var margin := MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 28)
+	margin.add_theme_constant_override("margin_right", 28)
+	margin.add_theme_constant_override("margin_top", 24)
+	margin.add_theme_constant_override("margin_bottom", 24)
+	_result_panel.add_child(margin)
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 18)
+	margin.add_child(vbox)
+	_result_title_label = Label.new()
+	_result_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_result_title_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_result_title_label.add_theme_font_size_override("font_size", GameTheme.FS_DISPLAY)
+	_result_title_label.add_theme_color_override("font_color", GameTheme.ACCENT)
+	GameTheme.make_bold(_result_title_label)
+	vbox.add_child(_result_title_label)
+	_result_label = Label.new()
+	_result_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_result_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_result_label.custom_minimum_size = Vector2(844, 0)
+	_result_label.add_theme_font_size_override("font_size", GameTheme.FS_H2)
+	vbox.add_child(_result_label)
+	var btn_row := HBoxContainer.new()
+	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	vbox.add_child(btn_row)
+	_result_button = Button.new()
+	_result_button.text = "再来一局（R）"
+	_result_button.custom_minimum_size = Vector2(360, 64)
+	_result_button.add_theme_font_size_override("font_size", GameTheme.FS_H1)
+	_result_button.focus_mode = Control.FOCUS_NONE
+	_result_button.pressed.connect(func(): restart_requested.emit())
+	btn_row.add_child(_result_button)
+	_result_root.visible = false
+
+
 func show_result(won: bool, wave: int = 1, stats: Dictionary = {}) -> void:
 	_result_shown = true
+	_ensure_result_ui()
 	hide_challenge_offer()   # 结算画面上不留波内的挑战按钮 / 进度行
 	_synergy_bar_wanted = false            # 常驻联动条同理（之后开合角色面板也不会把它带回来）
 	_sync_info_overlays()
 	_synergy_card_timer = 0.0            # 演出卡还在放也收掉
 	if _synergy_card != null:
 		_synergy_card.visible = false
-	# 压暗背板：结算文字原先直接叠在战场和怪物身上（MCP 实测），读不清
-	if _result_dim == null:
-		_result_dim = ColorRect.new()
-		_result_dim.color = Color(0.02, 0.02, 0.05, 0.72)
-		_result_dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-		_result_dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		add_child(_result_dim)
-		move_child(_result_dim, _result_label.get_index())   # 排在结算文字之前：盖住战场、不盖文字
+	# 结算时把战斗 HUD 整组收起：侧按钮 / 右上血条预告 / Boss 条 / 波次横幅 / 连杀，免得压着结算或还能点
+	close_character_panel()   # 角色面板层级更高，开着会盖住结算（此时 _result_shown=true，信息栏不会被带回来）
+	set_status_labels_visible(false)
+	_side_buttons.visible = false
+	_hide_boss_ui()
+	if _boss_banner_label != null:
+		_boss_banner_label.visible = false
+	_boss_banner_timer = 0.0
+	if _wave_banner_label != null:
+		_wave_banner_label.visible = false
+	_wave_banner_timer = 0.0
+	if _kill_streak_label != null:
+		_kill_streak_label.visible = false
+	if _toast_label != null:
+		_toast_label.visible = false
 	_result_dim.visible = true
-	close_character_panel()   # 角色面板层级更高，开着会盖住结算
+	_result_root.visible = true
 	_result_label.visible = true
-	# 加高结算区域容纳统计块（原 120 高只够两行）
-	_result_label.position = POS_RESULT
-	_result_label.size = Vector2(800, 280)
-	_result_label.add_theme_font_size_override("font_size", 30)
 	var title := ""
 	if won:
-		title = "🎉 通关！英雄！守住全部 %d 波" % wave
+		title = "通关！守住全部 %d 波" % wave
 	else:
-		title = "💀 核心被毁，第 %d 波失败" % wave
+		title = "失败：核心被毁，第 %d 波" % wave
+	_result_title_label.text = title
+	_result_title_label.add_theme_color_override("font_color", GameTheme.ACCENT if won else GameTheme.DANGER)
 	var body := ""
 	if not stats.is_empty():
-		body = "\n\n总伤害 %s   击杀 %d（Boss %d）\n突破 %d 境   羁绊 %d 张   获取金币 %s" % [
+		body = "总伤害 %s   击杀 %d（Boss %d）\n突破 %d 境   羁绊 %d 张   获取金币 %s" % [
 			_fmt_num(stats.get("damage", 0.0)), stats.get("kills", 0), stats.get("boss_kills", 0),
 			stats.get("breakthroughs", 0), stats.get("bonds", 0), _fmt_num(stats.get("gold", 0.0))]
+		if stats.has("challenges"):
+			body += "\n金币挑战 达成 %d / %d" % [int(stats.get("challenges", 0)), WaveSpawner.CHALLENGE_MAX_WAVE]
 		# 差距诊断（GDD §48：差多少伤害 + 建议补什么——near-miss 驱动再来一局）
 		var diag: Dictionary = stats.get("diagnosis", {})
 		if not diag.is_empty() and not won:
@@ -960,8 +1077,8 @@ func show_result(won: bool, wave: int = 1, stats: Dictionary = {}) -> void:
 			body += "\nDPS %s / 需求 %s（%s）" % [
 				_fmt_num(diag.get("hero_dps", 0.0)), _fmt_num(diag.get("req_dps", 0.0)), _gap_text(diag)]
 			for tip in diag.get("advice", []):
-				body += "\n💡 " + str(tip)
-	_result_label.text = title + body + "\n\n按 R 重新开始"
+				body += "\n· " + str(tip)
+	_result_label.text = body
 
 
 ## 大数缩写（与飘字 / 面板共用 NumFmt；结算面板从千位起缩写）
@@ -990,7 +1107,6 @@ func _gap_text(diag: Dictionary) -> String:
 # （2026-12-13 改；tests/test_side_buttons.gd 盯着面板和按钮不相交）。
 const CHAR_PANEL_LEFT := 380.0
 const CHAR_PANEL_TOP := 60.0
-const CHAR_PANEL_SCROLL_SIZE := Vector2(1400, 920)
 const CHAR_BTN_TEXT := "角色面板"
 const CHAR_BTN_TEXT_WHILE_OPEN := "收起面板"
 
@@ -1019,16 +1135,27 @@ func close_character_panel() -> void:
 	set_status_labels_visible(true)
 
 
-## 左上角信息栏。大厅 / 角色面板压在它们上面，字叠字——面板开着时整组藏掉（Lobby 也会调）。
+## 左上角信息栏 + 右上角信息区（血条 / 大招 / 预告）。大厅 / 角色面板压在它们上面，字叠字——
+## 面板开着时整组藏掉（Lobby 也会调）。结算画面期间（_result_shown）不再显示，开合面板也不会带回来。
 ## 战况标签之外还有后来加的金币挑战按钮 / 挑战进度行 / 联动条：大厅的遮罩是半透明的，它们隔着遮罩透出来，
 ## 正好压在大厅左侧的境界标签和抽卡提示上（2026-12-13 修，tests/test_hud_info_overlays.gd）。
 func set_status_labels_visible(on: bool) -> void:
+	var show: bool = on and not _result_shown
 	for n in ["WaveLabel", "TimerLabel", "EnemyLabel", "GoldLabel"]:
 		var l: CanvasItem = get_node_or_null(n)
 		if l != null:
-			l.visible = on
-	_info_hidden = not on
+			l.visible = show
+	if _top_right != null:
+		_top_right.visible = show
+	_info_hidden = not show
 	_sync_info_overlays()
+
+
+## 大厅打开时左下角按钮列也收起来（大厅遮罩半透明，按钮透出来像还能点）；关闭大厅恢复，结算时除外。
+func set_lobby_open(on: bool) -> void:
+	_lobby_open = on
+	if _side_buttons != null:
+		_side_buttons.visible = not on and not _result_shown
 
 
 func is_char_panel_open() -> bool:
@@ -1038,227 +1165,268 @@ func is_char_panel_open() -> bool:
 func _build_char_panel() -> Control:
 	var panel := Panel.new()
 	panel.set_anchors_preset(Control.PRESET_FULL_RECT)
-	# 全屏锚点 + 偏移：左 / 上边缘在这两个坐标，背景铺到屏幕右缘和下缘——右 / 下两个偏移落在屏幕外，只决定铺多远
-	panel.offset_left = CHAR_PANEL_LEFT; panel.offset_right = 1820
-	panel.offset_top = CHAR_PANEL_TOP; panel.offset_bottom = 1020
+	# 全屏锚点 + 四周偏移：左 380 / 上 60 / 右 −100 / 下 −60（1920×1080 下即 x 380–1820、y 60–1020）
+	panel.offset_left = CHAR_PANEL_LEFT
+	panel.offset_top = CHAR_PANEL_TOP
+	panel.offset_right = -100.0
+	panel.offset_bottom = -60.0
 	panel.z_index = 90
 	panel.add_theme_stylebox_override("panel", GameTheme.panel_style())
 	var scroll := ScrollContainer.new()
-	scroll.position = Vector2(20, 20)
-	scroll.size = CHAR_PANEL_SCROLL_SIZE   # 固定大小，内容都在屏幕内
+	scroll.set_anchors_preset(Control.PRESET_FULL_RECT)
+	scroll.offset_left = 20.0
+	scroll.offset_top = 20.0
+	scroll.offset_right = -20.0
+	scroll.offset_bottom = -20.0
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	panel.add_child(scroll)
 	var vbox := VBoxContainer.new()
 	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	vbox.custom_minimum_size = Vector2(CHAR_PANEL_SCROLL_SIZE.x - 20, 0)   # 固定宽度，让内容撑高度
-	vbox.add_theme_constant_override("separation", 6)
+	vbox.add_theme_constant_override("separation", 14)
 	scroll.add_child(vbox)
 	vbox.set_meta("vbox", true)   # 标记，方便后续 find
 	return panel
+
+
+## 面板里的一张分组卡片（暗底圆角 + 细边），返回卡片内部的 VBox 供继续加内容。
+func _char_card(parent: Container, title: String, title_col: Color) -> VBoxContainer:
+	var panel := PanelContainer.new()
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var sb: StyleBoxFlat = GameTheme.make_panel_style(Color("0E1322"), Color(0.35, 0.42, 0.62, 0.55), 1, 10)
+	sb.content_margin_left = 14
+	sb.content_margin_right = 14
+	sb.content_margin_top = 10
+	sb.content_margin_bottom = 12
+	panel.add_theme_stylebox_override("panel", sb)
+	parent.add_child(panel)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 6)
+	panel.add_child(box)
+	if title != "":
+		var h := Label.new()
+		h.text = title
+		h.add_theme_font_size_override("font_size", GameTheme.FS_XL)
+		h.add_theme_color_override("font_color", title_col)
+		GameTheme.make_bold(h)
+		box.add_child(h)
+	return box
+
+
+## 卡片里的一行正文（自动换行、铺满卡片宽）。
+func _char_line(parent: Container, text: String, col: Color, size_px: int = 17) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", size_px)
+	l.add_theme_color_override("font_color", col)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	parent.add_child(l)
+	return l
+
+
+## 卡片里的一行「名称 …… 数值」：名称左对齐（暗色），数值右对齐；长数值自动换行。
+func _char_stat_row(parent: Container, name_text: String, value_text: String, value_col: Color, big: bool = false) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	parent.add_child(row)
+	var k := Label.new()
+	k.text = name_text
+	k.custom_minimum_size = Vector2(136, 0)
+	k.add_theme_font_size_override("font_size", GameTheme.FS_MD)
+	k.add_theme_color_override("font_color", GameTheme.TEXT_DIM)
+	row.add_child(k)
+	var v := Label.new()
+	v.text = value_text
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	v.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_theme_font_size_override("font_size", GameTheme.FS_XL if big else GameTheme.FS_MD)
+	v.add_theme_color_override("font_color", value_col)
+	row.add_child(v)
 
 
 func _render_char_panel(build: BuildState, pools: RoguePools) -> void:
 	if _char_panel == null:
 		return
 	var scroll: ScrollContainer = _char_panel.get_child(0)
-	var vbox: VBoxContainer = scroll.get_child(0)
+	var root_box: VBoxContainer = scroll.get_child(0)
 	# 清空旧内容
-	for c in vbox.get_children():
+	for c in root_box.get_children():
 		c.queue_free()
-	# 标题
-	var title := Label.new()
-	title.text = "=== 角色面板（Tab / ESC 关闭）==="
-	# VFX 批次三：吞噬进度环（标题旁视觉锚点）
+	# ── 头部：吞噬进度环 + 标题 + 操作提示 ──
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 14)
+	root_box.add_child(header)
 	var atlas5 := get_node_or_null("/root/SpriteAtlas")
 	if atlas5 != null and atlas5.get_devour_ring() != null:
 		var ring := TextureRect.new()
 		ring.texture = atlas5.get_devour_ring()
-		ring.custom_minimum_size = Vector2(44, 44)
+		ring.custom_minimum_size = Vector2(48, 48)
 		ring.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		ring.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		var ring_wrap := HBoxContainer.new()
-		ring_wrap.add_child(ring)
-		var rw_lbl := Label.new()
-		rw_lbl.text = "  修炼进程"
-		rw_lbl.add_theme_font_size_override("font_size", 16)
-		rw_lbl.add_theme_color_override("font_color", Color(0.95, 0.8, 0.4))
-		ring_wrap.add_child(rw_lbl)
-		vbox.add_child(ring_wrap)
-	title.add_theme_font_size_override("font_size", 28)
-	vbox.add_child(title)
-	# 属性
+		header.add_child(ring)
+	var title_col := VBoxContainer.new()
+	title_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_col.add_theme_constant_override("separation", 2)
+	header.add_child(title_col)
+	var title := Label.new()
+	title.text = "角色面板"
+	title.add_theme_font_size_override("font_size", GameTheme.FS_TITLE)
+	title.add_theme_color_override("font_color", GameTheme.ACCENT)
+	GameTheme.make_bold(title)
+	title_col.add_child(title)
+	var sub := Label.new()
+	sub.text = "Tab / ESC 或点左下角「收起面板」关闭"
+	sub.add_theme_font_size_override("font_size", GameTheme.FS_SMALL)
+	sub.add_theme_color_override("font_color", GameTheme.TEXT_DIM)
+	title_col.add_child(sub)
+	# ── 双列：左列本体属性 / 宠物 / 装备；右列修炼境界 / 羁绊 / 联动图鉴 ──
+	var cols := HBoxContainer.new()
+	cols.add_theme_constant_override("separation", 20)
+	cols.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	root_box.add_child(cols)
+	var left := VBoxContainer.new()
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left.add_theme_constant_override("separation", 14)
+	cols.add_child(left)
+	var right := VBoxContainer.new()
+	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right.add_theme_constant_override("separation", 14)
+	cols.add_child(right)
+
+	# ── 左列：本体属性 ──
 	var stats: CombatStats = build.assemble_stats()
 	var dps: float = stats.expected_dps(20.0)
-	# 多重射是纯 AoE：弹数只增加「同时打几个目标」，不增加单体伤害——面板把两件事分开写清楚
 	var n_proj: int = stats.projectile_count
-	var multishot_line: String = "弹数: %d" % n_proj
+	var multishot_val: String = "%d" % n_proj
 	if n_proj > 1:
-		multishot_line = "弹数: %d（多打 %d 个目标，各 %.0f%%；单体不加伤）" % [
+		multishot_val = "%d（多打 %d 个目标，各 %.0f%%；单体不加伤）" % [
 			n_proj, n_proj - 1, CombatStats.MULTISHOT_PER_PROJ_DMG_MULT * 100.0]
-	# 大数走 NumFmt（后中期攻击 / 生命 / DPS 都是十几位数字，原样读不出来）
-	var stat_lines: Array = [
-		"生命: %s" % NumFmt.short(stats.effective_max_hp(), 1000.0),
-		"回血: %.1f%%/5秒" % (stats.regen_per_5s * 100.0),
-		"减伤: %.0f%%" % (stats.damage_reduction * 100.0),
-		"攻击力: %s" % NumFmt.short(stats.atk, 1000.0),
-		"技能倍率: ×%.2f" % stats.atk_ratio,
-		"暴击率: %.0f%%" % (stats.crit_rate * 100.0),
-		"暴击伤害: ×%.2f" % stats.crit_dmg,
-		"攻速: %.1f/s" % stats.attack_speed,
-		multishot_line,
-		"物理伤害: +%.0f%%" % (stats.physical_dmg_pct * 100.0),
-		"法术伤害: +%.0f%%" % (stats.magic_dmg_pct * 100.0),
-		"元素伤害: +%.0f%%" % (stats.elemental_pct * 100.0),
-		"最终伤害: +%.0f%%" % ((CombatStats.final_mult(stats.final_dmg_mults) - 1.0) * 100.0),
-		"护甲穿透: %.0f%%" % (stats.armor_pen * 100.0),
-		"真伤占比: %.0f%%" % (stats.true_dmg_pct * 100.0),
-		"--- 预期 DPS(20甲): 满场 %s | 单体 %s ---" % [
-			NumFmt.short(dps, 1000.0), NumFmt.short(stats.single_target_dps(20.0), 1000.0)],
+	var stats_box := _char_card(left, "本体属性", GameTheme.TEXT_MAIN)
+	var stat_rows: Array = [
+		["生命", NumFmt.short(stats.effective_max_hp(), 1000.0), GameTheme.TEXT_MAIN],
+		["回血", "%.1f%% / 5秒" % (stats.regen_per_5s * 100.0), GameTheme.TEXT_MAIN],
+		["减伤", "%.0f%%" % (stats.damage_reduction * 100.0), GameTheme.TEXT_MAIN],
+		["攻击力", NumFmt.short(stats.atk, 1000.0), GameTheme.TEXT_MAIN],
+		["技能倍率", "×%.2f" % stats.atk_ratio, GameTheme.TEXT_MAIN],
+		["暴击率", "%.0f%%" % (stats.crit_rate * 100.0), GameTheme.TEXT_MAIN],
+		["暴击伤害", "×%.2f" % stats.crit_dmg, GameTheme.TEXT_MAIN],
+		["攻速", "%.1f/s" % stats.attack_speed, GameTheme.TEXT_MAIN],
+		["弹数", multishot_val, GameTheme.TEXT_MAIN],
+		["物理伤害", "+%.0f%%" % (stats.physical_dmg_pct * 100.0), GameTheme.TEXT_MAIN],
+		["法术伤害", "+%.0f%%" % (stats.magic_dmg_pct * 100.0), GameTheme.TEXT_MAIN],
+		["元素伤害", "+%.0f%%" % (stats.elemental_pct * 100.0), GameTheme.TEXT_MAIN],
+		["最终伤害", "+%.0f%%" % ((CombatStats.final_mult(stats.final_dmg_mults) - 1.0) * 100.0), GameTheme.TEXT_MAIN],
+		["护甲穿透", "%.0f%%" % (stats.armor_pen * 100.0), GameTheme.TEXT_MAIN],
+		["真伤占比", "%.0f%%" % (stats.true_dmg_pct * 100.0), GameTheme.TEXT_MAIN],
 	]
-	for line in stat_lines:
-		var l := Label.new()
-		l.text = line
-		l.add_theme_font_size_override("font_size", 20)
-		vbox.add_child(l)
-	# 宠物属性：只在实际有宠物时显示（非宠魅局/白魇魔已吞噬并入本体 → 整段隐藏）
+	for row in stat_rows:
+		_char_stat_row(stats_box, str(row[0]), str(row[1]), row[2])
+	_char_stat_row(stats_box, "预期 DPS（20甲）", "满场 %s · 单体 %s" % [
+		NumFmt.short(dps, 1000.0), NumFmt.short(stats.single_target_dps(20.0), 1000.0)], GameTheme.ACCENT, true)
+
+	# ── 左列：宠物属性（只在实际有宠物时显示）──
 	var pet_lines: Array = []
 	if build.path_realm.has("chongmei"):
-		# 莫邪：选宠魅种子即常驻
 		var mx: CombatStats = build.assemble_pet_stats("moxie")
 		pet_lines.append("莫邪：攻击 %s | 攻速 %.1f/s | 弹数 %d | DPS(20甲) %s" % [
 			NumFmt.short(mx.atk, 1000.0), mx.attack_speed, mx.projectile_count, NumFmt.short(mx.expected_dps(20.0), 1000.0)])
-		# 白魇魔：魂士境(1)降生 ~ 魂朽境(6)被吞噬；吞噬后并入本体不再单列
 		var cmr := int(build.path_realm.get("chongmei", 0))
 		if cmr >= 1 and not build.baiyanmeng_devoured():
 			var bym: CombatStats = build.assemble_pet_stats("baiyanmeng")
 			pet_lines.append("白魇魔：攻击 %s | 攻速 %.1f/s | 弹数 %d | DPS(20甲) %s" % [
 				NumFmt.short(bym.atk, 1000.0), bym.attack_speed, bym.projectile_count, NumFmt.short(bym.expected_dps(20.0), 1000.0)])
 	if not pet_lines.is_empty():
-		var pet_header := Label.new()
-		pet_header.text = "\n=== 宠物属性 ==="
-		pet_header.add_theme_font_size_override("font_size", 22)
-		pet_header.add_theme_color_override("font_color", Color(0.8, 0.55, 1.0))
-		vbox.add_child(pet_header)
+		var pet_box := _char_card(left, "宠物属性", GameTheme.TEXT_PURPLE)
 		for line in pet_lines:
-			var l2 := Label.new()
-			l2.text = line
-			l2.add_theme_font_size_override("font_size", 20)
-			l2.add_theme_color_override("font_color", Color(0.85, 0.75, 1.0))
-			vbox.add_child(l2)
-	# 羁绊列表
-	var bond_header := Label.new()
-	bond_header.text = "\n=== 已有羁绊 (%d / %d) ===" % [build.bond_pool.size(), build.bond_pool_capacity]
-	bond_header.add_theme_font_size_override("font_size", 22)
-	vbox.add_child(bond_header)
-	for bid in build.bond_pool:
-		var l := Label.new()
-		l.text = "  • " + pools.find_bond_name(String(bid))
-		l.add_theme_font_size_override("font_size", 18)
-		vbox.add_child(l)
-	if build.bond_pool.is_empty():
-		var l := Label.new()
-		l.text = "  （无）"
-		vbox.add_child(l)
-	# 已吞噬羁绊
-	if build.devoured_bonds.size() > 0:
-		var dev_header := Label.new()
-		dev_header.text = "\n=== 已吞噬 (%d) ===" % build.devoured_bonds.size()
-		dev_header.add_theme_font_size_override("font_size", 22)
-		vbox.add_child(dev_header)
-		for bid in build.devoured_bonds:
-			var l := Label.new()
-			l.text = "  ◆ " + pools.find_bond_name(String(bid))
-			l.add_theme_font_size_override("font_size", 16)
-			l.add_theme_color_override("font_color", Color(0.5, 0.5, 0.55))
-			vbox.add_child(l)
-	# 境界进度（显示境界名 + 当前境界羁绊进度）
+			_char_line(pet_box, line, Color(0.85, 0.75, 1.0), 18)
+
+	# ── 左列：装备 ──
+	var eq_box := _char_card(left, "装备 +%d / +%d" % [build.equip_level, pools.equip_max_level()], GameTheme.TEXT_MAIN)
+	_char_stat_row(eq_box, "每秒金币", "+%.1f" % build.gold_per_sec(), GameTheme.TEXT_GREEN)
+	_char_stat_row(eq_box, "击杀金币", "+%.1f" % build.per_kill_bonus(), GameTheme.TEXT_GREEN)
+	_char_stat_row(eq_box, "金币倍率", "×%.2f" % build.gold_multiplier(), GameTheme.TEXT_GREEN)
+	if build.equip_affixes.is_empty():
+		_char_line(eq_box, "（暂无词条）", GameTheme.TEXT_DIM, 16)
+	else:
+		for affix in build.equip_affixes:
+			var curse: bool = affix.get("polarity") == "curse"
+			var polarity_tag := "【诅咒】" if curse else "【正面】"
+			var affix_desc: String = pools._effect_to_text(affix.get("effect", {}))
+			_char_line(eq_box, "%s %s  %s" % [polarity_tag, affix.get("name", ""), affix_desc],
+				Color(1.0, 0.65, 0.55) if curse else Color(0.85, 0.92, 0.75), 17)
+
+	# ── 右列：修炼境界 ──
+	var realm_box := _char_card(right, "修炼境界", GameTheme.ACCENT)
+	var had_path := false
 	if not build.path_realm.is_empty():
-		var realm_header := Label.new()
-		realm_header.text = "\n=== ⚡ 修炼境界 ==="
-		realm_header.add_theme_font_size_override("font_size", 22)
-		vbox.add_child(realm_header)
 		for pid in build.path_realm.keys():
-			var idx: int = build.path_realm[pid]
-			var maxr: int = pools.path_max_realm(pid)
 			# 跳过 generic_fusion（不是修炼体系，不显示境界进度）
 			if pid == "generic_fusion":
 				continue
+			had_path = true
+			var idx: int = build.path_realm[pid]
+			var maxr: int = pools.path_max_realm(pid)
 			var prog: Dictionary = pools.cultivation_progress_for(build.bond_pool, pid, idx)
-			# 境界名（轮海/道宫/四极…），修满显示"圆满"
 			var cur_name := pools.realm_name(pid, mini(idx, maxr - 1)) if idx < maxr else "圆满"
-			var l := Label.new()
 			if idx >= maxr:
-				l.text = "  ★ %s: %s 圆满 (%d/%d)" % [pools.path_name(pid), cur_name, idx, maxr]
-				l.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3))
+				_char_line(realm_box, "★ %s · %s 圆满（%d/%d）" % [pools.path_name(pid), cur_name, idx, maxr], GameTheme.TEXT_GOLD_WARM, 18)
 			else:
 				var owned_n: int = int(prog.get("owned_count", 0))
 				var total_n: int = int(prog.get("total_count", 0))
-				l.text = "  ◆ %s · %s  羁绊 %d/%d  (%d/%d境)" % [
-					pools.path_name(pid), cur_name, owned_n, total_n, idx, maxr]
-			l.add_theme_font_size_override("font_size", 20)
-			vbox.add_child(l)
-			# 当前境界还缺哪些羁绊
-			if idx < maxr:
+				_char_line(realm_box, "◆ %s · %s   羁绊 %d/%d（%d/%d境）" % [
+					pools.path_name(pid), cur_name, owned_n, total_n, idx, maxr], GameTheme.TEXT_MAIN, 18)
 				var missing_names: Array = prog.get("missing_names", [])
 				if not missing_names.is_empty():
-					var ml := Label.new()
-					ml.text = "      缺: " + ", ".join(missing_names)
-					ml.add_theme_color_override("font_color", Color(0.9, 0.6, 0.3))
-					ml.add_theme_font_size_override("font_size", 16)
-					vbox.add_child(ml)
-	# M3: 装备信息
-	var eq_header := Label.new()
-	eq_header.text = "\n=== 装备 +%d / +%d ===" % [build.equip_level, pools.equip_max_level()]
-	eq_header.add_theme_font_size_override("font_size", 22)
-	vbox.add_child(eq_header)
-	var eq_gps: float = build.gold_per_sec()
-	var eq_pkb: float = build.per_kill_bonus()
-	var eq_gm: float = build.gold_multiplier()
-	var eq_info := Label.new()
-	eq_info.text = "  每秒金币: +%.1f  击杀金币: +%.1f  金币倍率: ×%.2f" % [eq_gps, eq_pkb, eq_gm]
-	eq_info.add_theme_font_size_override("font_size", 18)
-	vbox.add_child(eq_info)
-	if build.equip_affixes.size() > 0:
-		for affix in build.equip_affixes:
-			var polarity_tag := "🔴" if affix.get("polarity") == "curse" else "🟢"
-			var al := Label.new()
-			var affix_desc: String = pools._effect_to_text(affix.get("effect", {}))
-			al.text = "  %s %s %s" % [polarity_tag, affix.get("name", ""), affix_desc]
-			al.add_theme_font_size_override("font_size", 18)
-			vbox.add_child(al)
-	# 联动图鉴：全部联动 + 触发进度。已触发的写效果和「输出 +X%」；没触发的写还差什么条件
-	# （此前这里只列已触发的名字，玩家不知道有哪些联动、也不知道怎么去凑）
+					_char_line(realm_box, "缺：" + ", ".join(missing_names), Color(0.95, 0.65, 0.35), 15)
+	if not had_path:
+		_char_line(realm_box, "未修炼任何体系（抽到体系种子卡后解锁）", GameTheme.TEXT_DIM, 16)
+
+	# ── 右列：已有羁绊（两列排，省高度）+ 已吞噬 ──
+	var bond_box := _char_card(right, "已有羁绊 %d / %d" % [build.bond_pool.size(), build.bond_pool_capacity], GameTheme.TEXT_MAIN)
+	if build.bond_pool.is_empty():
+		_char_line(bond_box, "（无）", GameTheme.TEXT_DIM, 16)
+	else:
+		var grid := GridContainer.new()
+		grid.columns = 2
+		grid.add_theme_constant_override("h_separation", 12)
+		grid.add_theme_constant_override("v_separation", 4)
+		grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		bond_box.add_child(grid)
+		for bid in build.bond_pool:
+			var bl := Label.new()
+			bl.text = "· " + pools.find_bond_name(String(bid))
+			bl.add_theme_font_size_override("font_size", GameTheme.FS_BODY)
+			bl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			bl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			grid.add_child(bl)
+	if build.devoured_bonds.size() > 0:
+		var dev_box := _char_card(right, "已吞噬 %d" % build.devoured_bonds.size(), GameTheme.TEXT_DIM)
+		for bid in build.devoured_bonds:
+			_char_line(dev_box, "· " + pools.find_bond_name(String(bid)), Color(0.62, 0.64, 0.7), 16)
+
+	# ── 右列：联动图鉴（已触发 / 未触发条件）──
 	if build.synergy_engine != null:
 		var entries: Array = build.synergy_engine.progress(build, pools)
 		var n_active := 0
 		for entry in entries:
 			if bool(entry["active"]):
 				n_active += 1
-		var syn_header := Label.new()
-		syn_header.text = "\n=== ⚡ 联动图鉴（已触发 %d / %d）===" % [n_active, entries.size()]
-		syn_header.add_theme_font_size_override("font_size", 22)
-		syn_header.add_theme_color_override("font_color", Color(0.55, 0.95, 1.0))
-		vbox.add_child(syn_header)
+		var syn_box := _char_card(right, "联动图鉴（已触发 %d / %d）" % [n_active, entries.size()], GameTheme.TEXT_CYAN)
 		if n_active > 0:
 			var rep: Dictionary = build.synergy_output_report()
-			var syn_sum := Label.new()
-			syn_sum.text = "  联动合计输出 %s → %s（+%.0f%%）" % [
-				NumFmt.short(float(rep["before"])), NumFmt.short(float(rep["after"])), float(rep["bonus"]) * 100.0]
-			syn_sum.add_theme_font_size_override("font_size", 18)
-			syn_sum.add_theme_color_override("font_color", Color(0.5, 1.0, 0.65))
-			vbox.add_child(syn_sum)
+			_char_line(syn_box, "合计输出 %s → %s（+%.0f%%）" % [
+				NumFmt.short(float(rep["before"])), NumFmt.short(float(rep["after"])), float(rep["bonus"]) * 100.0],
+				GameTheme.TEXT_GREEN, 17)
 		for entry in entries:
 			var tag: String = "★ " if str(entry["rarity"]) == "EX" else ""
-			var l := Label.new()
-			l.add_theme_font_size_override("font_size", 18)
 			if bool(entry["active"]):
-				l.text = "  ⚡ %s%s — %s" % [tag, entry["name"], pools._effect_to_text(entry["effect"])]
-				l.add_theme_color_override("font_color", Color(1.0, 0.85, 0.2))
+				_char_line(syn_box, "◆ %s%s — %s" % [tag, entry["name"], pools._effect_to_text(entry["effect"])],
+					GameTheme.TEXT_GOLD, 16)
 			else:
 				var conds: Array = []
 				for c in entry["conditions"]:
-					conds.append("%s %s" % ["✓" if bool(c["met"]) else "□", c["text"]])
-				l.text = "  ○ %s%s — %s" % [tag, entry["name"], " + ".join(conds)]
-				l.add_theme_color_override("font_color", Color(0.62, 0.66, 0.72))
-			vbox.add_child(l)
+					conds.append("%s %s" % ["◆" if bool(c["met"]) else "·", c["text"]])
+				_char_line(syn_box, "· %s%s — %s" % [tag, entry["name"], " + ".join(conds)], Color(0.66, 0.7, 0.78), 16)

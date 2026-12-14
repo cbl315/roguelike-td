@@ -60,28 +60,16 @@ else:
 
 ---
 
-## 阶段 3：UI 美化（原生控件 → 主题皮肤）
+## 阶段 3：UI 美化（原生控件 → 主题皮肤）——已落地（2026-12-14 按现状更新）
 
-### 3.1 Theme 资源（.tres）
-- 字体：加载中文 .ttf（思源黑体/阿里巴巴普惠体）
-- 按钮样式：NinePatch（normal/hover/pressed 3 态）
-- 面板背景：NinePatch
+> 2026-12-07 方案 1 先落地了程序化 UI 贴图 + 代码主题；2026-12-14 UI 轮补齐锚点布局、项目级 Theme、字号 / 色板 token 与合成粗体。
 
-### 3.2 血条
-- ProgressBar 自定义纹理：hp_bar_bg.png + hp_bar_fill.png
-
-### 3.3 背景
-- ColorRect → TextureRect（bg_battle.png）
-
-### 3.4 素材清单
-| 素材 | 文件 | 数量 |
-|------|------|------|
-| 字体 | `assets/fonts/cn_font.ttf` | 1 |
-| 按钮 3 态 | `assets/ui/btn_normal/hover/pressed.png` | 3 |
-| 血条 | `assets/ui/hp_bar_bg/fill.png` | 2 |
-| 背景 | `assets/bg/bg_battle.png` | 1 |
-
----
+- **主题**：`src/assets/ui/theme.tres`（由 `GameTheme.build_theme()` 生成，`project.godot` 的 `gui/theme/custom` 指向它；HUD / 大厅仍设 `GameTheme.build_theme()` 兜底）。
+- **字体**：`assets/fonts/NotoSansSC-subset.otf`（2026-12-14 重建超集，3906 字形，`tools/build_ui_font_subset.py`）；粗体用 `GameTheme.font(true)` 的 `FontVariation`（embolden 0.55）合成。
+- **按钮 4 态**：`assets/ui/button_normal/hover/pressed/disabled.png`；面板 `ui/panel.png`；进度条 `ui/bar_bg.png` / `bar_fill.png`；卡框 `ui/card_frame_{N,SR,SSR,UR,EX,cyan,gold}.png`；卡面压暗 `ui/card_shade.png`；暗角 `ui/vignette.png`。
+- **背景**：战斗地板 `assets/bg/floor_{dungeon,arena,heaven}.png`（`floor_renderer.gd`），不再用 `bg_battle.png`。
+- **清理**：未被引用的 `bg/bg_*.png`（3 张）与 `ui/ui_hp_bar_*.png`（2 张）——带水印的 AI 参考图、约 6.5MB——已于 2026-12-14 删除。
+- **字号 / 色板 token**：`GameTheme.FS_*`（12–52 十档）/ `GameTheme.TEXT_*` 语义色；界面脚本不再散写字号和颜色字面量。
 
 ## 阶段 4：特效系统（手写 → 粒子+Tween+Shader）
 

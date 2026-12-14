@@ -125,6 +125,9 @@ func _ready() -> void:
 	_bond_pool_bar = preload("res://src/scenes/hud/bond_pool_bar.gd").new()
 	add_child(_bond_pool_bar)
 	_bond_pool_bar.setup(_build, _pools)
+	# 大厅打开时底部羁绊池条也收起来（它在 CanvasLayer 8，大厅遮罩是半透明的，照着能透出来）
+	_lobby.visibility_changed.connect(func():
+		if _bond_pool_bar: _bond_pool_bar.visible = not _lobby.visible)
 	_lobby.confirmed.connect(_on_lobby_confirmed)
 	_hud.bond_picker_requested.connect(open_bond_picker)
 	_hud.char_panel_toggled.connect(toggle_char_panel)
@@ -276,7 +279,7 @@ func _start_next_wave() -> void:
 	if current_wave > WaveCurves.main_quest_waves():
 		state = State.RUN_WON
 		EventBus.run_won.emit()
-		if _hud: _hud.show_result(true, current_wave - 1, _stats_snapshot())
+		_show_result(true, current_wave - 1)
 		return
 	state = State.WAVE_IN_PROGRESS
 	EventBus.wave_started.emit(current_wave)
@@ -304,8 +307,9 @@ func _start_next_wave() -> void:
 		SoundManager.play_bgm("bgm_boss")
 	else:
 		SoundManager.play_bgm("bgm_normal")
-	if _hud:
-		_hud.show_wave_start(current_wave, WaveCurves.is_boss_wave(current_wave))
+	if _hud and not WaveCurves.is_boss_wave(current_wave):
+		# Boss 波：开场只由「⚠ BOSS 降临」一条横幅 + 顶部血条承担（show_wave_start 的 Boss 分支不再叠一条）
+		_hud.show_wave_start(current_wave, false)
 	# VFX 批次二：背景切换（Boss 波=arena / w20+=heaven / 普通=程序地板）
 	var floor_r := get_node_or_null("../GridLines") as Node   # floor_renderer.gd 挂 GridLines 节点
 	if floor_r != null and floor_r.has_method("set_bg_mode"):
@@ -380,7 +384,7 @@ func _on_wave_finished(cleared: bool = true) -> void:
 	_build.begin_draw_cycle(current_wave + 1)
 	if not cleared and _hud:
 		# 挑战失败一定发生在计时归零这一瞬（stop_spawning → _fail_challenge），合成一条提示，免得互相顶掉
-		var msg: String = "⏰ 时间到"
+		var msg: String = "时间到"
 		if leftovers > 0:
 			msg += " · 场上还有 %d 只" % leftovers
 		if _challenge_just_failed:
@@ -416,6 +420,8 @@ func _refresh_bond_button() -> void:
 
 
 func open_bond_picker() -> void:
+	if _run_over():
+		return
 	if _build.gold < _build.bond_draw_cost():
 		SoundManager.play("error")
 		return
@@ -435,6 +441,8 @@ func _close_char_panel_for_lobby() -> void:
 
 ## M3: 装备升级入口
 func open_equipment_picker() -> void:
+	if _run_over():
+		return
 	if _build.equip_level >= _pools.equip_max_level():
 		return
 	var cost: float = _pools.equip_upgrade_cost(_build.equip_level)
@@ -457,13 +465,26 @@ func _on_hero_destroyed() -> void:
 	get_tree().paused = true   # 暂停游戏，停止所有 _process
 	_hud.process_mode = Node.PROCESS_MODE_ALWAYS   # HUD 仍可交互（显示结果/重开）
 	EventBus.run_lost.emit(current_wave)
-	_hud.show_result(false, current_wave, _stats_snapshot())
+	_show_result(false, current_wave)
 
 
-## 结算画面按 R → 重载场景开新局（HUD 发信号，GameManager 执行）
+## 通关 / 失败：先把底部羁绊池条收掉再交给 HUD 出结算面板（它会隔着压暗层透出来）。
+func _show_result(won: bool, wave: int) -> void:
+	if _bond_pool_bar:
+		_bond_pool_bar.visible = false
+	if _hud:
+		_hud.show_result(won, wave, _stats_snapshot())
+
+
+## 结算画面按 R（或点「再来一局」按钮）→ 重载场景开新局（HUD 发信号，GameManager 执行）
 func _on_restart_requested() -> void:
 	get_tree().paused = false
 	get_tree().reload_current_scene()
+
+
+## 一局已结束（通关 / 失败结算画面中）：面板入口全部不再响应（HUD 侧按钮已收，这里是第二道闸）。
+func _run_over() -> bool:
+	return state == State.RUN_WON or state == State.RUN_LOST
 
 
 func _stats_snapshot() -> Dictionary:
@@ -517,6 +538,8 @@ const DEBUFF_REMOVE_COST := 120.0
 
 
 func _on_reroll_debuff() -> void:
+	if _run_over():
+		return
 	var nb: Dictionary = _boss_debuffs.next_boss(current_wave)
 	if nb.is_empty() or nb.get("removed", false):
 		return
@@ -531,6 +554,8 @@ func _on_reroll_debuff() -> void:
 
 
 func _on_remove_debuff() -> void:
+	if _run_over():
+		return
 	var nb: Dictionary = _boss_debuffs.next_boss(current_wave)
 	if nb.is_empty() or nb.get("removed", false):
 		return
@@ -1104,7 +1129,7 @@ func _boss_defeat_performance(e: Enemy) -> void:
 func _on_third_pet_required() -> void:
 	SoundManager.play("breakthrough", -3.0)
 	if _hud:
-		_hud.show_toast("🐉 千年境！白魇魔之力空出一个召唤位——选择你的第三魂宠")
+		_hud.show_toast("千年境！白魇魔之力空出一个召唤位——选择你的第三魂宠")
 	if _lobby:
 		_lobby.open_third_pet_select()
 
@@ -1170,6 +1195,8 @@ func _on_summon_fired(target: Node, dmg: float, is_crit: bool, source: Node) -> 
 
 ## #6: 由 HUD 的 Tab 键回调，切换角色面板 + 暂停
 func toggle_char_panel() -> void:
+	if _run_over():
+		return
 	var open: bool = _hud.is_char_panel_open()
 	if open:
 		_hud.close_character_panel()

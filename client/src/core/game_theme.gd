@@ -19,6 +19,59 @@ const DANGER := Color("C44030")
 const SUCCESS := Color("40C470")
 const BORDER_GLOW := Color("FFB830")
 
+# ── 字号阶梯（HUD / 大厅 / 角色面板共用；按 1920×1080 设计分辨率）──
+# 原先三个界面文件里散着 15 种字号（11–52），这里收成十档；新增界面从这组里挑，别再写裸数字。
+const FS_MICRO := 12
+const FS_SMALL := 14
+const FS_BODY := 16
+const FS_MD := 18
+const FS_LG := 20
+const FS_XL := 22
+const FS_H2 := 24
+const FS_H1 := 28
+const FS_TITLE := 32
+const FS_DISPLAY := 40
+const FS_BANNER := 52
+
+# ── 语义色（高频文字色）──
+const TEXT_GOLD := Color(1.0, 0.85, 0.2)
+const TEXT_GOLD_WARM := Color(1.0, 0.85, 0.3)
+const GOLD_BRIGHT := Color(1.0, 0.84, 0.35)
+const TEXT_WARN := Color(1.0, 0.72, 0.4)
+const TEXT_ORANGE := Color(1.0, 0.5, 0.3)
+const DANGER_LIGHT := Color(1.0, 0.4, 0.3)
+const TEXT_CYAN := Color(0.55, 0.95, 1.0)
+const TEXT_SKY := Color(0.3, 0.8, 1.0)
+const TEXT_GREEN := Color(0.5, 1.0, 0.65)
+const TEXT_PURPLE := Color(0.8, 0.55, 1.0)
+const TEXT_CREAM := Color(0.95, 0.85, 0.4)
+const TEXT_WARM_DIM := Color(0.8, 0.76, 0.64)
+
+# ── 字体：一个常规字重文件 + FontVariation 合成粗体（标题 / 横幅用）──
+const FONT_PATH := "res://src/assets/fonts/NotoSansSC-subset.otf"
+static var _font_cache: Dictionary = {}
+
+
+## 常规 / 合成粗体（embolden = 0.55）。不用另找粗体字文件，宽度度量与常规一致。
+static func font(bold: bool = false) -> Font:
+	var key: String = "bold" if bold else "regular"
+	if _font_cache.has(key):
+		return _font_cache[key]
+	var base: Font = load(FONT_PATH)
+	var f: Font = base
+	if bold:
+		var fv := FontVariation.new()
+		fv.base_font = base
+		fv.variation_embolden = 0.55
+		f = fv
+	_font_cache[key] = f
+	return f
+
+
+## 把控件文字换成粗体（标题 / 卡片头 / 横幅 / 按钮等层级标题用）。
+static func make_bold(c: Control) -> void:
+	c.add_theme_font_override("font", font(true))
+
 ## 稀有度颜色
 const RARITY := {
 	"N":   Color("707890"),

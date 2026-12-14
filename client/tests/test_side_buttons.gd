@@ -93,8 +93,9 @@ func _run() -> void:
 	var panel_r: Rect2 = (_hud._char_panel as Control).get_global_rect()
 	var quota_r: Rect2 = (_hud._bond_quota_label as Control).get_global_rect()
 	var scroll_r: Rect2 = (_hud._char_panel.get_child(0) as Control).get_global_rect()
-	_check(is_equal_approx(panel_r.position.x, _hud.CHAR_PANEL_LEFT) and scroll_r.end.x <= 1920.0 and scroll_r.end.y <= 1080.0,
-		"面板左边缘在 %.0f；滚动区 %s 在屏幕内" % [_hud.CHAR_PANEL_LEFT, scroll_r])
+	var vp: Vector2 = root.get_visible_rect().size   # headless 视口是 1920×1920（不是 1080 高），按实测视口判「在屏幕内」
+	_check(is_equal_approx(panel_r.position.x, _hud.CHAR_PANEL_LEFT) and scroll_r.end.x <= vp.x and scroll_r.end.y <= vp.y,
+		"面板左边缘在 %.0f；滚动区 %s 在屏幕内（视口 %s）" % [_hud.CHAR_PANEL_LEFT, scroll_r, vp])
 	var clear: bool = not panel_r.intersects(quota_r)
 	for c in buttons:
 		if panel_r.intersects((c as Control).get_global_rect()):

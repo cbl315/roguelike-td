@@ -9,10 +9,10 @@ var _bonds: Array = []           # Array[Dictionary]（bonds.json 的 bonds 列�
 
 # 种子卡流派 tag（UI 显示用；伤害类型映射与 hero.gd 三伤害类型轮一致）
 const SEED_PLAYSTYLE := {
-	"zhutian": "⚔ 偏物理",
-	"xingchenbian": "✨ 偏法术",
-	"chongmei": "🐾 召唤流",
-	"doupo": "🔥 偏法术",
+	"zhutian": "偏物理",
+	"xingchenbian": "偏法术",
+	"chongmei": "召唤流",
+	"doupo": "偏法术",
 }
 var _paths: Array = []           # Array[Dictionary]（bonds.json 的 paths，境界树）
 var _bond_to_set: Dictionary = {}  # bond_id → set_id
@@ -523,7 +523,7 @@ func cultivation_progress(bond_pool: Array, path_realm: Dictionary) -> Dictionar
 # effect key → 中文显示模板（% 为数值占位）。数值 >0 显示 +x%，<0 显示 x%。
 const _EFFECT_LABELS := {
 	"atk_pct_delta": "攻击力 %s",
-	"atk_ratio_delta": "技能倍率 ×%s",
+	"atk_ratio_delta": "技能倍率 %s",
 	"crit_rate_delta": "暴击率 %s",
 	"crit_dmg_delta": "暴击伤害 %s",
 	"attack_speed_delta": "攻速 %s",
@@ -591,7 +591,7 @@ func _effect_to_text(eff: Dictionary) -> String:
 				else:
 					sign = "%+.1f" % v
 			elif key == "atk_ratio_delta":
-				sign = "%.2f" % v
+				sign = "%+.2f" % v   # 加算增量：0.15 → +0.15（基础 1.0 → ×1.15），不是「×0.15」
 			elif key == "projectile_delta" or key == "chain_extra_bounces":
 				sign = "%+d" % int(v)
 			elif key == "double_gold_chance" or key == "dmg_taken_mult" or key == "draw_cost_mult" or key == "synergy_effect_mult":

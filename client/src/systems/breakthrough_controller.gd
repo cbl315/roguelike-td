@@ -31,7 +31,7 @@ func on_equip_guard_required(milestone: int) -> void:
 	current_milestone = milestone
 	SoundManager.play("wave_start", -2.0)
 	if _gm._hud:
-		_gm._hud.show_toast("⚔ 装备 +%d 词条被【突破守关者】看守——击杀它解锁里程碑！" % milestone)
+		_gm._hud.show_toast("★ 装备 +%d 词条被【突破守关者】看守——击杀它解锁里程碑！" % milestone)
 
 
 func challenge() -> void:
@@ -57,7 +57,7 @@ func challenge() -> void:
 	_gm._spawner.register_enemy(guard_enemy)
 	_guard = guard_enemy
 	if _gm._hud:
-		_gm._hud.show_toast("⚔ 突破守关者降临！击杀它完成突破")
+		_gm._hud.show_toast("★ 突破守关者降临！击杀它完成突破")
 
 
 func _on_guard_minion(mini: Enemy) -> void:
@@ -76,7 +76,7 @@ func _on_guard_down(enemy: Node = null) -> void:
 		return
 	_gm._build.clear_equip_guard(current_milestone)   # 解锁里程碑（下次升级直接通过）
 	if _gm._hud:
-		_gm._hud.show_toast("⚔ 守关者已诛！装备 +%d 词条解锁，去升级吧" % current_milestone)
+		_gm._hud.show_toast("★ 守关者已诛！装备 +%d 词条解锁，去升级吧" % current_milestone)
 	current_milestone = 0
 
 

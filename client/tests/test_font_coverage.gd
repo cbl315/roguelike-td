@@ -8,10 +8,9 @@ extends SceneTree
 const FONT_PATH := "res://src/assets/fonts/NotoSansSC-subset.otf"
 const SRC_DIR := "res://src"
 const DATA_DIR := "res://data"
-## 已知缺字：bonds.json 里 7 个生僻字。子集字体里没有，由系统字体回退显示（导入配置
-## allow_system_fallback=true；Mac / Windows / 移动端都有中文字体，不会方框，只是字形不是同一套）。
-## 想补进字体：uv run tools/build_ui_font_subset.py（见脚本头注释）。
-const KNOWN_FALLBACK := "岚崛沌湮焱薰迦"
+## 2026-12-14：子集已重建为超集（uv run tools/build_ui_font_subset.py），bonds.json 里 7 个生僻字
+## （岚 崛 沌 湮 焱 薰 迦）已进字体——不再豁免，缺任何一个都会红。
+const KNOWN_FALLBACK := ""
 
 var _frames := 0
 var _missing: Dictionary = {}   # 字 → 首次出现的文件名
@@ -97,11 +96,9 @@ func _check_string(s: String, path: String) -> void:
 	_n_strings += 1
 	for i in s.length():
 		var code: int = s.unicode_at(i)
-		# 只查非 ASCII。emoji / 符号（箭头、杂项符号、表情区）由系统字体回退，是设计如此，不要求子集里有；
-		# 控制字符（换行 / 制表）也不算
-		if code < 128 or code == 10 or code == 9:
-			continue
-		if (code >= 0x2190 and code <= 0x2BFF) or (code >= 0x1F000 and code <= 0x1FAFF) or code == 0xFE0F:
+		# 只查非 ASCII。2026-12-14 起界面文案不再依赖系统字体回退（⚡⚔🔴 等都换成了子集里有的字形）：
+		# 符号区 / 表情区也一起查，缺任何一个都红；控制字符（换行 / 制表）和变体选择符不算
+		if code < 128 or code == 10 or code == 9 or code == 0xFE0F:
 			continue
 		if KNOWN_FALLBACK.contains(s[i]):
 			continue

@@ -67,17 +67,22 @@ func _ready() -> void:
 	visibility_changed.connect(_sync_hud_labels)
 	# 抽卡额度提示：每波前几张原价、超出每张加价、下一波重置（GDD §14.8）——面板里再抽一张之前看得见
 	_draw_hint_label = Label.new()
-	_draw_hint_label.add_theme_font_size_override("font_size", 16)
-	_draw_hint_label.add_theme_color_override("font_color", Color(0.8, 0.76, 0.64))
+	_draw_hint_label.add_theme_font_size_override("font_size", GameTheme.FS_BODY)
+	_draw_hint_label.add_theme_color_override("font_color", GameTheme.TEXT_WARM_DIM)
 	_draw_hint_label.add_theme_constant_override("line_spacing", 4)
+	_draw_hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_draw_hint_label.custom_minimum_size = Vector2(320, 0)
 	_realm_label.get_parent().add_child(_draw_hint_label)
 
 
-## 大厅打开时藏掉 HUD 左上角那组战况标签：它们透过半透明遮罩和大厅顶栏的「金币」叠在一起。
+## 大厅打开时藏掉 HUD 左上角那组战况标签 / 右上信息区 / 左下按钮列：
+## 它们透过半透明遮罩和大厅顶栏的「金币」叠在一起，看起来也像还能点。
 func _sync_hud_labels() -> void:
 	var hud := get_node_or_null("../HUD")
 	if hud != null and hud.has_method("set_status_labels_visible"):
 		hud.set_status_labels_visible(not visible)
+	if hud != null and hud.has_method("set_lobby_open"):
+		hud.set_lobby_open(visible)
 
 
 func set_build_ref(p_build: BuildState, p_pools: RoguePools) -> void:
@@ -175,8 +180,26 @@ func _refresh_bond_offers() -> void:
 var card_click_rects: Array = []
 
 
+## 卡片容器布局：
+##   普通模式（3 选 1 / 装备 / 里程碑）单行居中，左右各留 200；
+##   窄卡模式（池满替换 / 丢弃，最多 11 张 120 宽）从 x=380 起排、右缘贴到 -30，让开左栏文字。
+##   11×120 + 10×10 = 1420，1920 宽下容器 1510 放得下；宽屏下左右余量更大。
+func _set_cards_layout(compact: bool) -> void:
+	if compact:
+		if _cards_container.anchor_right > 0.0:
+			_cards_container.offset_left = 380.0
+			_cards_container.offset_right = -30.0
+		_cards_container.add_theme_constant_override("separation", 10)
+	else:
+		if _cards_container.anchor_right > 0.0:
+			_cards_container.offset_left = 200.0
+			_cards_container.offset_right = -200.0
+		_cards_container.add_theme_constant_override("separation", 28)
+
+
 func _render() -> void:
 	card_click_rects.clear()
+	_set_cards_layout(false)
 	if build:
 		_gold_label.text = "金币: %d" % int(build.gold)
 		_build_label.text = build.summary()
@@ -256,6 +279,7 @@ func _add_bond_tab_actions() -> void:
 ## pending_offer 显示在最右侧（不可点，只展示将要获得的）。
 func _render_replace_mode() -> void:
 	card_click_rects.clear()
+	_set_cards_layout(true)
 	# 新羁绊名
 	var new_name: String = _pending_offer.get("name", "?")
 	_info_label.text = "⚠️ 羁绊池已满！选一个【丢弃】来换取【%s】" % new_name
@@ -302,7 +326,8 @@ func open_third_pet_select() -> void:
 
 func _refresh_third_pet_ui() -> void:
 	card_click_rects.clear()
-	_info_label.text = "🐉 选择第三魂宠（永久，三选一）"
+	_set_cards_layout(false)
+	_info_label.text = "选择第三魂宠（永久，三选一）"
 	for c in _cards_container.get_children():
 		c.queue_free()
 	for c in _actions.get_children():
@@ -358,6 +383,7 @@ func _on_replace_cancel() -> void:
 ## 断舍离 2026-12-13 改成金币 −20%、不再动池子；现行词条池里没有词条动池上限，这条流程留着。
 func _render_discard_mode() -> void:
 	card_click_rects.clear()
+	_set_cards_layout(true)
 	for c in _cards_container.get_children():
 		c.queue_free()
 	_clear_actions()   # 丢够之前没有任何可关面板的按钮
@@ -408,13 +434,13 @@ func _render_equipment_tab() -> void:
 	# 当前等级
 	var lv_label := Label.new()
 	lv_label.text = "当前等级: +%d" % build.equip_level
-	lv_label.add_theme_font_size_override("font_size", 24)
+	lv_label.add_theme_font_size_override("font_size", GameTheme.FS_H2)
 	vbox.add_child(lv_label)
 	if maxed:
 		var maxed_label := Label.new()
 		maxed_label.text = "已达最高等级！"
 		maxed_label.add_theme_color_override("font_color", Color(0.9, 0.85, 0.3))
-		maxed_label.add_theme_font_size_override("font_size", 22)
+		maxed_label.add_theme_font_size_override("font_size", GameTheme.FS_XL)
 		vbox.add_child(maxed_label)
 	else:
 		# 下级奖励
@@ -422,20 +448,20 @@ func _render_equipment_tab() -> void:
 		var is_milestone: bool = pools.is_milestone_level(next_level)
 		var next_label := Label.new()
 		var reward_desc: String = pools._effect_to_text(_clean_reward(reward))
-		next_label.text = "升级到 +%d:\n  %s%s" % [next_level, reward_desc, "\n  ⚡ 里程碑！抽词条" if is_milestone else ""]
-		next_label.add_theme_color_override("font_color", Color(0.4, 1.0, 0.5) if not is_milestone else Color(1.0, 0.85, 0.2))
-		next_label.add_theme_font_size_override("font_size", 20)
+		next_label.text = "升级到 +%d:\n  %s%s" % [next_level, reward_desc, "\n  ◆ 里程碑！抽词条" if is_milestone else ""]
+		next_label.add_theme_color_override("font_color", Color(0.4, 1.0, 0.5) if not is_milestone else GameTheme.TEXT_GOLD)
+		next_label.add_theme_font_size_override("font_size", GameTheme.FS_LG)
 		vbox.add_child(next_label)
 		# 成本
 		var cost_label := Label.new()
 		cost_label.text = "成本: %d 金（你有 %d 金）" % [int(cost), int(build.gold)]
-		cost_label.add_theme_color_override("font_color", Color(1.0, 0.5, 0.3) if build.gold < cost else Color(0.5, 1.0, 0.5))
-		cost_label.add_theme_font_size_override("font_size", 20)
+		cost_label.add_theme_color_override("font_color", GameTheme.TEXT_ORANGE if build.gold < cost else Color(0.5, 1.0, 0.5))
+		cost_label.add_theme_font_size_override("font_size", GameTheme.FS_LG)
 		vbox.add_child(cost_label)
 		# 升级按钮
 		var btn := Button.new()
 		var guard_pending: bool = pools.is_milestone_level(next_level) and build.equip_guard_cleared < next_level
-		btn.text = ("⚔ 守卫看守 +%d (先击杀守关者)" % next_level) if guard_pending else ("升级到 +%d (%d金)" % [next_level, int(cost)])
+		btn.text = ("★ 守卫看守 +%d（先击杀守关者）" % next_level) if guard_pending else ("升级到 +%d (%d金)" % [next_level, int(cost)])
 		btn.disabled = build.gold < cost
 		btn.custom_minimum_size = Vector2(300, 56)
 		btn.size_flags_vertical = Control.SIZE_SHRINK_BEGIN   # 原先撑满整块面板高，贴图按钮撑到 130px 高就不像按钮了
@@ -445,14 +471,14 @@ func _render_equipment_tab() -> void:
 	if build.equip_affixes.size() > 0:
 		var affix_header := Label.new()
 		affix_header.text = "\n已有词条 (%d):" % build.equip_affixes.size()
-		affix_header.add_theme_font_size_override("font_size", 20)
+		affix_header.add_theme_font_size_override("font_size", GameTheme.FS_LG)
 		vbox.add_child(affix_header)
 		for affix in build.equip_affixes:
-			var tag: String = "🔴" if affix.get("polarity") == "curse" else "🟢"
+			var tag: String = "【诅咒】" if affix.get("polarity") == "curse" else "【正面】"
 			var al := Label.new()
 			var eff_desc: String = pools._effect_to_text(affix.get("effect", {}))
 			al.text = "  %s %s %s" % [tag, affix.get("name", ""), eff_desc]
-			al.add_theme_font_size_override("font_size", 18)
+			al.add_theme_font_size_override("font_size", GameTheme.FS_MD)
 			vbox.add_child(al)
 	_cards_container.add_child(panel)
 	call_deferred("_record_card_rect", panel, 0)
@@ -479,7 +505,7 @@ func _on_equip_upgrade() -> void:
 	# 里程碑守卫拦截：守关者已由 game_manager 生成（equip_guard_required 信号），
 	# 面板关闭去打怪，赢了再来升级
 	if result.get("blocked", false):
-		_info_label.text = "⚔ +%d 词条被突破守关者看守——先击杀它！" % int(result.get("milestone", 0))
+		_info_label.text = "★ +%d 词条被突破守关者看守——先击杀它！" % int(result.get("milestone", 0))
 		close()
 		return
 	# 里程碑触发：展示 3 张词条候选让玩家选
@@ -495,15 +521,16 @@ func _on_equip_upgrade() -> void:
 ## 里程碑词条 3 选 1 渲染
 func _render_milestone_select() -> void:
 	card_click_rects.clear()
+	_set_cards_layout(false)
 	for c in _cards_container.get_children():
 		c.queue_free()
 	for c in _actions.get_children():
 		c.queue_free()
-	_info_label.text = "⚡ 装备里程碑！选择一个词条"
+	_info_label.text = "◆ 装备里程碑！选择一个词条"
 	for i in _pending_milestone_options.size():
 		var affix: Dictionary = _pending_milestone_options[i]
 		var polarity: String = affix.get("polarity", "positive")
-		var tag: String = "🔴 诅咒" if polarity == "curse" else "🟢 正面"
+		var tag: String = "【诅咒】" if polarity == "curse" else "【正面】"
 		var eff_desc: String = pools._effect_to_text(affix.get("effect", {}))
 		# 用羁绊卡片样式展示
 		var fake_offer: Dictionary = {
@@ -550,8 +577,8 @@ func _make_card(offer: Dictionary, idx: int, compact: bool = false) -> Control:
 	if idx == 0:
 		_art_used.clear()
 	var panel := Panel.new()
-	# compact：替换 / 丢弃模式的窄卡（11 张全展示；宽 108 是为了让最左一张不压到左侧境界文字上）
-	panel.custom_minimum_size = Vector2(108, 360) if compact else Vector2(280, 360)
+	# compact：替换 / 丢弃模式的窄卡（11 张全展示；宽 120，容器从 x=380 起排，不再压左栏文字）
+	panel.custom_minimum_size = Vector2(120, 360) if compact else Vector2(280, 360)
 	var rarity: String = str(offer.get("rarity", "N"))
 	var color: Color = GameTheme.RARITY.get(rarity, GameTheme.RARITY["N"])
 	# #2: 高亮——三层：当前境界需求（金）> 同体系（青）> 无关
@@ -607,16 +634,16 @@ func _tag_label(text: String, col: Color, font_size: int) -> Label:
 ## 高亮说明行：当前境界（金）/ 同体系（青）/ 选此触发联动（亮青，2026-12-12 联动 v1）
 func _highlight_tags(vbox: VBoxContainer, highlight_level: int, will_trigger_devour: bool, synergy_names: Array = []) -> void:
 	if highlight_level == 2:
-		vbox.add_child(_tag_label("⚡ 选此触发吞噬升境！" if will_trigger_devour else "⚡ 当前境界", Color(1.0, 0.85, 0.2), 18))
+		vbox.add_child(_tag_label("◆ 选此触发吞噬升境！" if will_trigger_devour else "◆ 当前境界", GameTheme.TEXT_GOLD, GameTheme.FS_MD))
 	elif highlight_level == 1:
-		vbox.add_child(_tag_label("◆ 同体系羁绊", Color(0.3, 0.8, 1.0), 18))
+		vbox.add_child(_tag_label("◆ 同体系羁绊", GameTheme.TEXT_SKY, GameTheme.FS_MD))
 	if not synergy_names.is_empty():
 		# 固定两行（卡片高度固定，多一行都会把「选择」按钮顶出去）：标题 + 首个名字；全名拼成一行会被卡片宽度截断
-		vbox.add_child(_tag_label("⚡ 选此触发联动" if synergy_names.size() == 1 else "⚡ 选此触发联动 ×%d" % synergy_names.size(),
-			Color(0.55, 0.95, 1.0), 18))
+		vbox.add_child(_tag_label("◆ 选此触发联动" if synergy_names.size() == 1 else "◆ 选此触发联动 ×%d" % synergy_names.size(),
+			GameTheme.TEXT_CYAN, GameTheme.FS_MD))
 		var first: String = str(synergy_names[0])
 		vbox.add_child(_tag_label("    · %s" % (first if synergy_names.size() == 1 else "%s 等" % first),
-			Color(0.55, 0.95, 1.0), 17))
+			GameTheme.TEXT_CYAN, GameTheme.FS_BODY))
 
 
 ## 词条图标（首个 effect key 检索）
@@ -645,35 +672,53 @@ func _card_button(offer: Dictionary, idx: int) -> Button:
 	return btn
 
 
-## 窄卡（替换 / 丢弃模式）：不放卡面，纯文字。
+## 窄卡（替换 / 丢弃模式）：不放卡面，纯文字。按钮固定 40 高贴底，不再被拉成半张卡高的空框。
 func _fill_compact_card(panel: Panel, offer: Dictionary, idx: int, highlight_level: int,
 		will_trigger_devour: bool, desc: String, synergy_names: Array = []) -> void:
 	var vbox := VBoxContainer.new()
-	vbox.offset_left = 4; vbox.offset_right = 104
-	vbox.offset_top = 8; vbox.offset_bottom = 348
-	vbox.add_theme_constant_override("separation", 8)
+	vbox.offset_left = 6; vbox.offset_right = 114
+	vbox.offset_top = 10; vbox.offset_bottom = 350
+	vbox.add_theme_constant_override("separation", 6)
 	panel.add_child(vbox)
 	var playstyle: String = offer.get("playstyle", "")
 	if playstyle != "":
-		vbox.add_child(_tag_label("【%s】" % playstyle, Color(0.45, 0.95, 0.6), 19))
-	_highlight_tags(vbox, highlight_level, will_trigger_devour, synergy_names)
+		vbox.add_child(_tag_label("【%s】" % playstyle, GameTheme.TEXT_GREEN, GameTheme.FS_BODY))
+	_highlight_compact_tags(vbox, highlight_level, will_trigger_devour, synergy_names)
 	var name_label := Label.new()
 	name_label.text = offer.get("name", "")
-	name_label.add_theme_font_size_override("font_size", 14)
+	name_label.add_theme_font_size_override("font_size", GameTheme.FS_SMALL)
 	name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	name_label.custom_minimum_size = Vector2(92, 0)
+	name_label.custom_minimum_size = Vector2(108, 0)
 	vbox.add_child(name_label)
 	if desc != "":
 		var desc_label := Label.new()
 		desc_label.text = desc
-		desc_label.add_theme_color_override("font_color", Color(0.95, 0.85, 0.4))
-		desc_label.add_theme_font_size_override("font_size", 11)
+		desc_label.add_theme_color_override("font_color", GameTheme.TEXT_CREAM)
+		desc_label.add_theme_font_size_override("font_size", GameTheme.FS_MICRO)
 		desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		desc_label.custom_minimum_size = Vector2(92, 0)
+		desc_label.custom_minimum_size = Vector2(108, 0)
 		vbox.add_child(desc_label)
+	var spacer := Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vbox.add_child(spacer)
 	var btn := _card_button(offer, idx)
-	btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	btn.custom_minimum_size = Vector2(0, 40)
+	btn.size_flags_vertical = Control.SIZE_SHRINK_END
 	vbox.add_child(btn)
+
+
+## 窄卡的高亮行：字号比宽卡小一档（16/15），放得进 120 宽。
+func _highlight_compact_tags(vbox: VBoxContainer, highlight_level: int, will_trigger_devour: bool, synergy_names: Array = []) -> void:
+	if highlight_level == 2:
+		vbox.add_child(_tag_label("◆ 当前境界" if not will_trigger_devour else "◆ 选此吞噬升境", GameTheme.TEXT_GOLD, GameTheme.FS_BODY))
+	elif highlight_level == 1:
+		vbox.add_child(_tag_label("◆ 同体系", GameTheme.TEXT_SKY, GameTheme.FS_BODY))
+	if not synergy_names.is_empty():
+		vbox.add_child(_tag_label("◆ 触发联动" if synergy_names.size() == 1 else "◆ 触发联动 ×%d" % synergy_names.size(),
+			GameTheme.TEXT_CYAN, GameTheme.FS_BODY))
+		var first: String = str(synergy_names[0])
+		vbox.add_child(_tag_label("· %s" % (first if synergy_names.size() == 1 else "%s 等" % first),
+			GameTheme.TEXT_CYAN, GameTheme.FS_SMALL))
 
 
 ## 宽卡：卡面图全出血垫底，名字压在图上方，下半部（压暗层）放 说明 + 按钮。
@@ -695,7 +740,8 @@ func _fill_wide_card(panel: Panel, offer: Dictionary, idx: int, rarity: String, 
 			panel.add_child(tr)
 	var name_label := Label.new()
 	name_label.text = offer.get("name", "")
-	name_label.add_theme_font_size_override("font_size", 22)
+	name_label.add_theme_font_size_override("font_size", GameTheme.FS_XL)
+	GameTheme.make_bold(name_label)
 	name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	name_label.custom_minimum_size = Vector2(252, 0)
 	name_label.position = Vector2(14, 10)
@@ -726,7 +772,7 @@ func _fill_wide_card(panel: Panel, offer: Dictionary, idx: int, rarity: String, 
 	_highlight_tags(vbox, highlight_level, will_trigger_devour, synergy_names)
 	var playstyle: String = offer.get("playstyle", "")
 	if playstyle != "":
-		vbox.add_child(_tag_label("【%s】" % playstyle, Color(0.45, 0.95, 0.6), 19))
+		vbox.add_child(_tag_label("【%s】" % playstyle, GameTheme.TEXT_GREEN, GameTheme.FS_LG))
 	# 说明区永远在（没有说明时是空的）：它是唯一撑开的元素，按钮靠它贴底——
 	# VBox 里没有撑开元素时，多余空间全给第一个子节点，按钮会紧贴在标签下面
 	var clip := Control.new()
@@ -751,7 +797,7 @@ func _fill_wide_card(panel: Panel, offer: Dictionary, idx: int, rarity: String, 
 		var desc_label := Label.new()
 		desc_label.text = desc
 		desc_label.add_theme_color_override("font_color", Color(0.98, 0.9, 0.6))
-		desc_label.add_theme_font_size_override("font_size", 18)
+		desc_label.add_theme_font_size_override("font_size", GameTheme.FS_MD)
 		desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		desc_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_outline(desc_label, 5)
@@ -784,11 +830,11 @@ func _update_draw_hint() -> void:
 	if over > 0:
 		_draw_hint_label.text = "抽卡：本轮原价额度已用完\n再抽一张 %d 金（超出每张 +%d）" % [
 			int(build.bond_draw_cost()), int(BuildState.BOND_WAVE_OVERAGE * over)]
-		_draw_hint_label.add_theme_color_override("font_color", Color(1.0, 0.72, 0.4))
+		_draw_hint_label.add_theme_color_override("font_color", GameTheme.TEXT_WARN)
 	else:
 		_draw_hint_label.text = "抽卡：本轮原价 %d/%d 张\n再抽一张 %d 金（超出每张 +%d）" % [
 			build.wave_bonds_drawn, build.bond_wave_allowance(), int(build.bond_draw_cost()), int(BuildState.BOND_WAVE_OVERAGE)]
-		_draw_hint_label.add_theme_color_override("font_color", Color(0.8, 0.76, 0.64))
+		_draw_hint_label.add_theme_color_override("font_color", GameTheme.TEXT_WARM_DIM)
 
 
 func _realm_text() -> String:
@@ -796,10 +842,16 @@ func _realm_text() -> String:
 		return "未修炼任何体系"
 	var lines: Array = []
 	for pid in build.path_realm.keys():
+		# generic_fusion 是默认解锁的通用吞噬槽，不是修炼体系（与角色面板 / 英雄光环同口径跳过），
+		# 否则这里会直接露出内部 id「generic_fusion: 第1境(圆满) 0/0」。
+		if pid == "generic_fusion":
+			continue
 		var idx: int = build.path_realm[pid]
 		var maxr: int = pools.path_max_realm(pid)
 		var rname := pools.realm_name(pid, mini(idx, maxr - 1)) if idx < maxr else "圆满"
 		lines.append("%s: 第%d境(%s) %d/%d" % [pools.path_name(pid), idx + 1, rname, idx, maxr])
+	if lines.is_empty():
+		return "未修炼任何体系"
 	return "\n".join(lines)
 
 

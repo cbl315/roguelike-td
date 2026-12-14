@@ -50,9 +50,11 @@ func _build() -> void:
 func _rect_ok(tag: String) -> void:
 	var card: Control = _hud._synergy_card
 	var bottom: float = card.position.y + card.size.y
-	var want_bottom: float = 1080.0 - _hud.SYNERGY_CARD_BOTTOM
+	# 演出卡按实际视口锚底边（1920×1080 下即底边 1080−88、水平居中 960）；headless 视口是 1920×1920，取实测值算期望
+	var vp: Vector2 = _hud.get_rect().size
+	var want_bottom: float = vp.y - _hud.SYNERGY_CARD_BOTTOM
 	var bt_bottom: float = _hud._breakthrough_label.position.y + _hud._breakthrough_label.size.y   # 升境大字的区域（360,380 1200×200）
-	var centered: bool = absf(card.position.x + card.size.x * 0.5 - 960.0) < 1.0
+	var centered: bool = absf(card.position.x + card.size.x * 0.5 - vp.x * 0.5) < 1.0
 	_check(absf(bottom - want_bottom) < 0.5 and centered,
 		"%s：底边贴在屏幕底边上方 %.0f、水平居中" % [tag, _hud.SYNERGY_CARD_BOTTOM],
 		"卡片 %s / %s" % [str(card.position), str(card.size)])
@@ -67,7 +69,7 @@ func _phase_show() -> void:
 	for syn in _SYNS:
 		_hud.show_synergy_trigger(syn, "最终伤害 +100%", 0.5, "4.65万", "192.1万")
 	var card: Control = _hud._synergy_card
-	_check(card.visible and _hud._synergy_title.text == "⚡ 联动触发 ×3 ⚡" and _hud._synergy_list.get_child_count() == 3,
+	_check(card.visible and _hud._synergy_title.text == "◆ 联动触发 ×3 ◆" and _hud._synergy_list.get_child_count() == 3,
 		"并成一张：标题 ×3、三行", "标题「%s」行数 %d" % [_hud._synergy_title.text, _hud._synergy_list.get_child_count()])
 	_check(is_equal_approx(card.size.x, _hud.SYNERGY_CARD_WIDTH) and card.size.y > 100.0,
 		"卡宽 %.0f、高度按内容撑开（%.0f）" % [_hud.SYNERGY_CARD_WIDTH, card.size.y], str(card.size))
@@ -80,12 +82,12 @@ func _phase_settled() -> void:
 	_rect_ok("5 帧后")
 	_hud.show_synergy_trigger({"id": "probe_d", "name": "黑洞·吞噬万物", "rarity": "EX", "effect": {}}, "星辰 +30%", 0.2, "1", "2")
 	var four_top: float = _hud._synergy_card.position.y
-	_check(_hud._synergy_list.get_child_count() == 4 and four_top < 1080.0 - _hud.SYNERGY_CARD_BOTTOM - 100.0,
+	_check(_hud._synergy_list.get_child_count() == 4 and four_top < _hud.get_rect().size.y - _hud.SYNERGY_CARD_BOTTOM - 100.0,
 		"并到四条：往上长（顶边 %.0f）" % four_top, str(_hud._synergy_card.size))
 	_rect_ok("并第四条")
 	_hud._synergy_card_timer = 0.0   # 上一张演完
 	_hud.show_synergy_trigger(_SYNS[0], "最终伤害 +100%", 1.0, "3.07万", "27.9万")
-	_check(_hud._synergy_list.get_child_count() == 1 and _hud._synergy_title.text == "⚡ 联动触发 ⚡",
+	_check(_hud._synergy_list.get_child_count() == 1 and _hud._synergy_title.text == "◆ 联动触发 ◆",
 		"演完再触发：新的一张（单条），不接着上一张并")
 	_rect_ok("换卡")
 

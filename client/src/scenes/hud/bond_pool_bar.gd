@@ -9,7 +9,7 @@ const GROUP_COLORS := {
 	"zhutian": Color(1.0, 0.78, 0.35),      # 遮天·金
 	"xingchenbian": Color(0.4, 0.65, 1.0),  # 星辰变·蓝
 	"chongmei": Color(0.8, 0.45, 0.95),     # 宠魅·紫
-	"doupo": Color(1.0, 0.5, 0.3),          # 斗破·焰红
+	"doupo": GameTheme.TEXT_ORANGE,          # 斗破·焰红
 	"generic": Color(0.55, 0.7, 0.6),       # 符文·灰绿
 }
 const GROUP_NAMES := {
@@ -27,8 +27,15 @@ func setup(build, pools) -> void:
 	_pools = pools
 	layer = 8   # HUD 之上、lobby 遮罩之下
 	_root = HBoxContainer.new()
-	_root.position = Vector2(16, 1004)          # 底部细条（全宽容器、内容居中）
-	_root.size = Vector2(1888, 68)
+	# 底部通栏：锚底边 + 左右各 16px 边距（1920 宽下 x=16..1904、y=1004..1072，与原写死值一致）；宽屏自动拉通
+	_root.anchor_left = 0.0
+	_root.anchor_right = 1.0
+	_root.anchor_top = 1.0
+	_root.anchor_bottom = 1.0
+	_root.offset_left = 16.0
+	_root.offset_right = -16.0
+	_root.offset_top = -76.0
+	_root.offset_bottom = -8.0
 	_root.alignment = BoxContainer.ALIGNMENT_CENTER
 	_root.add_theme_constant_override("separation", 10)
 	add_child(_root)
@@ -45,7 +52,7 @@ func refresh() -> void:
 	if _build.bond_pool.is_empty():
 		var empty := Label.new()
 		empty.text = "羁绊池空（抽羁绊/凑齐同体系触发吞噬）"
-		empty.add_theme_font_size_override("font_size", 14)
+		empty.add_theme_font_size_override("font_size", GameTheme.FS_SMALL)
 		empty.add_theme_color_override("font_color", Color(0.6, 0.65, 0.7))
 		_root.add_child(empty)
 		return
@@ -90,7 +97,7 @@ func _make_group(set_id: String, bids: Array) -> Control:
 			head_box.add_child(tr)
 	var head := Label.new()
 	head.text = "%s ×%d" % [GROUP_NAMES.get(set_id, set_id), bids.size()]
-	head.add_theme_font_size_override("font_size", 12)
+	head.add_theme_font_size_override("font_size", GameTheme.FS_MICRO)
 	head.add_theme_color_override("font_color", GROUP_COLORS.get(set_id, Color.WHITE))
 	head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	head_box.add_child(head)
@@ -114,7 +121,7 @@ func _make_empty_slot() -> Control:
 	panel.add_theme_stylebox_override("panel", style)
 	var lbl := Label.new()
 	lbl.text = "+"   # 原为全角「＋」——不在 UI 字体子集里，会走系统字体回退
-	lbl.add_theme_font_size_override("font_size", 18)
+	lbl.add_theme_font_size_override("font_size", GameTheme.FS_MD)
 	lbl.add_theme_color_override("font_color", Color(0.35, 0.4, 0.48))
 	lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
 	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -140,7 +147,7 @@ func _make_mini_card(bid: String, set_id: String) -> Control:
 	panel.add_theme_stylebox_override("panel", style)
 	var lbl := Label.new()
 	lbl.text = name.substr(0, mini(4, name.length()))
-	lbl.add_theme_font_size_override("font_size", 11)
+	lbl.add_theme_font_size_override("font_size", GameTheme.FS_MICRO)
 	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
 	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

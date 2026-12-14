@@ -505,6 +505,11 @@ func _sum_effect(key: String) -> float:
 	return total
 
 
-## 概要字符串（HUD 用）。
+## 概要字符串（HUD 用）。金币已由大厅顶栏的金币标签单独显示，这里不重复；
+## 境界数只数真正的修炼体系——generic_fusion 是默认解锁的通用吞噬槽，不算（否则开局就写「境界1」）。
 func summary() -> String:
-	return "羁绊%d 境界%d 金%d" % [bond_pool.size(), path_realm.size(), int(gold)]
+	var realms: int = 0
+	for pid in path_realm.keys():
+		if pid != "generic_fusion":
+			realms += 1
+	return "羁绊%d 境界%d" % [bond_pool.size(), realms]

@@ -101,11 +101,14 @@ theme = SubResource("Theme_hud")
 text = "金币: 0"
 
 [node name="SideButtons" type="VBoxContainer" parent="UILayer/HUD" unique_id=1550863080]
-layout_mode = 0
+layout_mode = 1
+anchor_top = 1.0
+anchor_bottom = 1.0
 offset_left = 40.0
-offset_top = 820.0
+offset_top = -260.0
 offset_right = 360.0
-offset_bottom = 1130.0
+offset_bottom = -40.0
+grow_vertical = 0
 
 [node name="BondButton" type="Button" parent="UILayer/HUD/SideButtons" unique_id=97352806]
 custom_minimum_size = Vector2(280, 60)
@@ -128,33 +131,31 @@ focus_mode = 0
 theme = SubResource("Theme_hud")
 text = "角色面板"
 
-[node name="CoreHPBar" type="ProgressBar" parent="UILayer/HUD" unique_id=1017766663]
-layout_mode = 0
-offset_left = 1500.0
-offset_top = 30.0
-offset_right = 1890.0
-offset_bottom = 60.0
+[node name="TopRight" type="VBoxContainer" parent="UILayer/HUD" unique_id=1616582890]
+layout_mode = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -420.0
+offset_top = 16.0
+offset_right = -30.0
+offset_bottom = 300.0
+grow_horizontal = 0
+theme_override_constants/separation = 4
+
+[node name="CoreHPLabel" type="Label" parent="UILayer/HUD/TopRight" unique_id=1616582889]
+custom_minimum_size = Vector2(390, 24)
+layout_mode = 2
+theme = SubResource("Theme_hud")
+theme_override_font_sizes/font_size = 18
+text = "核心 1000 / 1000"
+horizontal_alignment = 1
+
+[node name="CoreHPBar" type="ProgressBar" parent="UILayer/HUD/TopRight" unique_id=1017766663]
+custom_minimum_size = Vector2(390, 22)
+layout_mode = 2
 max_value = 1000.0
 value = 1000.0
-
-[node name="CoreHPLabel" type="Label" parent="UILayer/HUD" unique_id=1616582889]
-layout_mode = 0
-offset_left = 1500.0
-offset_top = 62.0
-offset_right = 1890.0
-offset_bottom = 95.0
-theme = SubResource("Theme_hud")
-text = "英雄 1000 / 1000"
-
-[node name="ResultLabel" type="Label" parent="UILayer/HUD" unique_id=887620167]
-layout_mode = 0
-offset_left = 600.0
-offset_top = 480.0
-offset_right = 1320.0
-offset_bottom = 600.0
-theme = SubResource("Theme_hud")
-horizontal_alignment = 1
-vertical_alignment = 1
+show_percentage = false
 
 [node name="VirtualJoystick" type="Control" parent="UILayer" unique_id=855337299]
 layout_mode = 3
@@ -187,11 +188,14 @@ grow_vertical = 2
 color = Color(0, 0, 0, 0.7)
 
 [node name="TopBar" type="HBoxContainer" parent="UILayer/Lobby" unique_id=1740123433]
-layout_mode = 0
+layout_mode = 1
+anchor_right = 1.0
 offset_left = 40.0
 offset_top = 30.0
-offset_right = 1880.0
+offset_right = -40.0
 offset_bottom = 80.0
+grow_horizontal = 2
+theme_override_constants/separation = 16
 
 [node name="GoldLabel" type="Label" parent="UILayer/Lobby/TopBar" unique_id=1214205271]
 custom_minimum_size = Vector2(200, 0)
@@ -200,36 +204,43 @@ theme = SubResource("Theme_hud")
 text = "金币: 0"
 
 [node name="InfoLabel" type="Label" parent="UILayer/Lobby/TopBar" unique_id=1212743950]
-custom_minimum_size = Vector2(700, 0)
+custom_minimum_size = Vector2(380, 0)
 layout_mode = 2
+size_flags_horizontal = 3
 theme = SubResource("Theme_hud")
 
 [node name="DPSLabel" type="Label" parent="UILayer/Lobby/TopBar" unique_id=682520019]
-custom_minimum_size = Vector2(200, 0)
+custom_minimum_size = Vector2(330, 0)
 layout_mode = 2
 theme = SubResource("Theme_hud")
 text = "DPS: 0"
 
 [node name="BuildLabel" type="Label" parent="UILayer/Lobby/TopBar" unique_id=943761663]
-custom_minimum_size = Vector2(400, 0)
+custom_minimum_size = Vector2(300, 0)
 layout_mode = 2
 theme = SubResource("Theme_hud")
+horizontal_alignment = 2
 
 [node name="CardsContainer" type="HBoxContainer" parent="UILayer/Lobby" unique_id=1823441225]
-layout_mode = 0
+layout_mode = 1
+anchor_right = 1.0
 offset_left = 200.0
 offset_top = 130.0
-offset_right = 1720.0
+offset_right = -200.0
 offset_bottom = 520.0
+grow_horizontal = 2
 theme = SubResource("Theme_hud")
 alignment = 1
 
 [node name="Actions" type="VBoxContainer" parent="UILayer/Lobby" unique_id=907551155]
-layout_mode = 0
-offset_left = 760.0
+layout_mode = 1
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -200.0
 offset_top = 560.0
-offset_right = 1160.0
+offset_right = 200.0
 offset_bottom = 980.0
+grow_horizontal = 2
 theme = SubResource("Theme_hud")
 alignment = 1
 
@@ -237,12 +248,14 @@ alignment = 1
 layout_mode = 0
 offset_left = 40.0
 offset_top = 130.0
-offset_right = 190.0
+offset_right = 360.0
 offset_bottom = 900.0
 
 [node name="RealmLabel" type="Label" parent="UILayer/Lobby/SidePanel" unique_id=519476599]
+custom_minimum_size = Vector2(320, 0)
 layout_mode = 2
 theme = SubResource("Theme_hud")
 text = "未修炼任何体系"
+autowrap_mode = 3
 
 [connection signal="timeout" from="GameManager/WaveSpawner/SpawnTimer" to="GameManager/WaveSpawner" method="_on_spawn_timer_timeout"]

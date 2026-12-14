@@ -49,6 +49,7 @@ port_override=6550
 
 [gui]
 
+theme/custom="res://src/assets/ui/theme.tres"
 theme/custom_font="res://src/assets/fonts/NotoSansSC-subset.otf"
 
 [rendering]
