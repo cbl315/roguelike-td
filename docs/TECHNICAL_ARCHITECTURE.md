@@ -260,7 +260,7 @@ res://
 | Core | `combat_stats.gd` | Master Damage Pipeline（移植自 Python，常量一致：ATK=50/暴击5%/暴伤1.5/攻速1.0/护甲K=100）；`expected_dps` = 满场 DPS（含多重射的额外弹），`single_target_dps` = 单体 DPS（不随弹数增加） |
 | Core | `effect_resolver.gd` | 26 个战斗类 effect key → CombatStats（攻击 / 暴击 / 攻速 / 物法元素伤 / 最终 / 真伤 / 穿甲 / 弹数 / 连锁弹射 / 节拍回复 / 击杀回血 + atk_ratio_delta）；经济类 key 不在这里处理 |
 | Core | `rogue_pools.gd` | 羁绊抽取（170 张，严格阶梯：已选体系当前境界里还没拿到的（升境要集齐整个境界，3–6 张；升过的境界不再出卡）；+ 符文各系已解锁档位；已拥有 / 已吞噬不重复；当前境界所需羁绊加权 ×4；无体系时候选 = 4 张种子 + 初级符文）+ 装备词条池（27 条）与里程碑三选一；加载 bonds / equipment JSON。技能不抽取（4 个起点技能是未接线的占位） |
-| Core | `wave_curves.gd` | 读 waves.json，算 hp/count/duration（每波 ×1.11；w17–20 逐波放大；w21–30 逐波表 `late.growth_table`，与 Python `curves.py` 同式） |
+| Core | `wave_curves.gd` | 读 waves.json，算 hp/count/duration（每波 ×1.11；w17–20 逐波放大；w21–30 逐波表 `late.growth_table`，与 Python `curves.py` 同式）+ 后段敌人伤害倍率 `enemy_damage_mult()`（`enemy_damage.late.mult_table`，21→30 波 1.5→10.75 倍，enemy.gd 的 `leak_damage` 乘它） |
 | Systems | `game_manager.gd` | 波次状态机（WAVE_IN_PROGRESS→WAVE_CLEARED→WON/LOST），连接 spawner/hero/hud/lobby；传 room_rect；另管大招充能 / 释放、Boss Debuff 挂接、金币挑战的开启（E 键 / HUD 按钮）与结算、左上挑战提示（`_update_challenge_hint` 每帧：本局的挑战到头了 → 收掉按钮；否则三选一：可开 / 进行中 / 冷却；进上限后第一波由 `_announce_challenge_end` 提示一次）、多重射齐射（`_spawn_volley`：纯 AoE——主弹 + 每根额外弹打一个别的敌人，没有别的敌人就不多发）、联动演出（演出卡 / 常驻条 / 弹道着色）；左下角三个按钮的点击判定（`_input` 问 `HUD.side_button_at()`：按按钮的真实布局，按下即触发，§9.7） |
 | Systems | `wave_spawner.gd` | Timer 节点驱动刷怪；房间边缘随机出生（离英雄≥300px）；setup(hero, room_rect)；Boss 召唤物登记、外部击杀登记（`on_external_died`）、金币挑战怪（只到第 `CHALLENGE_MAX_WAVE` = 20 波：`challenge_count()` 过了上限归 0，`challenge_ended()` 判「到头了」；玩家手动开启：`start_challenge()` → 金圈预告 0.7 秒 → 在预告点登场，没开就不登场；全部击杀发 `challenge_completed`，超时发 `challenge_failed` 并让剩下的逃跑） |
 | Systems | `boss_debuffs.gd` | Boss Debuff 生命周期（每局抽 3 个绑 10/20/30 波，波内生效）与效果挂接；`modify_stats()` 叠在 `assemble_stats()` 的结果上（开波 / 大厅确认 / 召唤单位各一次）：暴伤 / 暴率 / 穿甲 / 弹数（`projectile_delta` 加减、`projectile_mult` 乘法向下取整）/ 羁绊压制（往 `final_dmg_mults` 原样塞 −0.3——这个列表每条是「+x」增量）/ 双抗 |
@@ -480,8 +480,8 @@ class_name SynergyEngine
 
 ### 9.1 测试基建
 
-- **Python**：242 用例（`cd balance && uv run pytest`；曲线锚点 / 经济 / 联动 / 策略 / 波内模拟 / 胜率复现 / 效果键守卫 / 报告与站点生成器）
-- **Godot headless**：21 套 `-s` 脚本测试，`tools/run_headless_tests.sh` 一键跑（合计 22 项：第 1 项是整工程 headless 启动 20 帧抓解析错误）
+- **Python**：250 用例（`cd balance && uv run pytest`；曲线锚点 / 经济 / 联动 / 策略 / 波内模拟 / 胜率复现 / 效果键守卫 / 报告与站点生成器）
+- **Godot headless**：25 套 `-s` 脚本测试，`tools/run_headless_tests.sh` 一键跑（合计 25 项：第 1 项是整工程 headless 启动 20 帧抓解析错误）
   —— `BuildState` 已解耦 `EventBus` autoload（改自有 signal `realm_devoured`，game_manager 桥接），headless 可测。
   二进制依次找 `$GODOT_BIN` → PATH 里的 `godot` → `~/Downloads` → `/Applications`（2026-12-13：Godot 搬家后旧默认路径失效）。
   提交时的 GDScript 编译检查 `.githooks/pre-commit`（`git config core.hooksPath .githooks` 启用）用的是同一条查找链——
@@ -631,7 +631,7 @@ autoload：`EventBus`、`SoundManager`、`SpriteAtlas`、`SparkleLitePresets`、
 | `validate.py` / `run_report.py` / `diag_paths.py` / `scan_params.py` | 入口脚本：校验与曲线表、蒙特卡洛、分体系诊断、扫参 |
 | `reports/` | 标准种子报告 + 静态站点生成器（`build_all.py` → `site/`），GitHub Actions 在 push 到 main 时重建并发布 |
 | `export_json.py` | yaml → `client/data/*.json` |
-| `tests/` | 242 用例：曲线锚点 / 经济 / 联动 / 策略 / 波内模拟 / 胜率复现 / 效果键守卫 / 报告生成器 |
+| `tests/` | 250 用例：曲线锚点 / 经济 / 联动 / 策略 / 波内模拟 / 胜率复现 / 效果键守卫 / 报告生成器 |
 
 **工具 `tools/`**：`run_headless_tests.sh`（客户端回归）、`gmcp/`（MCP 实测）、AI 素材脚本（`gen_art.py` / `gen_icons.py` /
 `gen_proc_art.py` + `art_prompts.yaml`）、`build_ui_font_subset.py`（界面字体子集）。
@@ -660,7 +660,7 @@ lobby / EventBus 的信号接到自己的处理函数上，`call_deferred("_star
 ```
 balance/data/*.yaml ─┬─ export_json.py ──▶ client/data/*.json ──▶ 客户端（事实源）
                      ├─ td_balance（loader / schemas）──▶ run_sim / wave_sim ──▶ reports/build_all.py ──▶ site/（GitHub Pages）
-                     └─ tests（pytest 242）：两端同式、效果键守卫、胜率复现、报告生成器
+                     └─ tests（pytest 250）：两端同式、效果键守卫、胜率复现、报告生成器
 ```
 
 改一个数值的完整回路：改 yaml → `uv run pytest` → `export_json.py` → `tools/run_headless_tests.sh` →

@@ -4,6 +4,7 @@
 > 定位：GDD 三体系之一。**物理伤害 + 肉盾 + 后期真伤**——"越级杀敌"的经典爽点体系。本文自包含：读完即可完整理解遮天体系。
 > 相关：通用机制（抽取/商店/经济/公式）见 [`../GAME_DESIGN.md`](../GAME_DESIGN.md)；法术流见 [`xingchenbian.md`](xingchenbian.md)；召唤流见 [`chongmei.md`](chongmei.md)。
 > 来源：根据辰东《遮天》小说提炼，对齐本项目 `paths / bonds / skills / synergies / affixes / equipment` 数据 schema。
+> **现状（2026-12-14）**：本文是设计草案，实际数值以 `balance/data/*.yaml` 为准。**吸血机制 2026-12-14 删除**（`lifesteal_pct` → 节拍回复 `hp_regen_pct_per_5s`，GDD §14.19）——文中 `lifesteal_pct` 字样是旧稿。
 
 ---
 
