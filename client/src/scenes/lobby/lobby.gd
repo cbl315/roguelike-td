@@ -176,10 +176,6 @@ func _refresh_bond_offers() -> void:
 	_render()
 
 
-## 存储当前卡片的屏幕区域 + idx（供 GameManager._input 手动点击检测）
-var card_click_rects: Array = []
-
-
 ## 卡片容器布局：
 ##   普通模式（3 选 1 / 装备 / 里程碑）单行居中，左右各留 200；
 ##   窄卡模式（池满替换 / 丢弃，最多 11 张 120 宽）从 x=380 起排、右缘贴到 -30，让开左栏文字。
@@ -198,7 +194,6 @@ func _set_cards_layout(compact: bool) -> void:
 
 
 func _render() -> void:
-	card_click_rects.clear()
 	_set_cards_layout(false)
 	if build:
 		_gold_label.text = "金币: %d" % int(build.gold)
@@ -225,7 +220,7 @@ func _render() -> void:
 	if _current_tab == "equipment":
 		_render_equipment_tab()
 		return
-	_clear_actions()   # 动作按钮在各渲染函数末尾按需重建（见 _record_card_rect）
+	_clear_actions()   # 动作按钮在各渲染函数末尾按需重建
 	# 默认/羁绊 tab
 	var offers: Array = _bond_offers
 	var prog: Dictionary = pools.cultivation_progress(build.bond_pool, build.path_realm)
@@ -258,13 +253,10 @@ func _render() -> void:
 			var offer: Dictionary = offers[i]
 			var card: Control = _make_card(offer, i)
 			_cards_container.add_child(card)
-			# 记录卡片屏幕区域供手动点击检测（延迟一帧等布局完成）
-			call_deferred("_record_card_rect", card, i)
 	_add_bond_tab_actions()
 
 
 ## 羁绊页底部的动作按钮（刷新 / 切页 / 稍后再选）。
-## 原先挂在延迟回调 _record_card_rect 里——每张卡片各触发一次，回调只该量卡片区域。
 func _add_bond_tab_actions() -> void:
 	if _current_tab != "bond":
 		return
@@ -278,7 +270,6 @@ func _add_bond_tab_actions() -> void:
 ## 替换模式渲染：羁绊池满了，显示当前池中所有羁绊，玩家点一个 = 扔掉它换 pending_offer。
 ## pending_offer 显示在最右侧（不可点，只展示将要获得的）。
 func _render_replace_mode() -> void:
-	card_click_rects.clear()
 	_set_cards_layout(true)
 	# 新羁绊名
 	var new_name: String = _pending_offer.get("name", "?")
@@ -298,7 +289,6 @@ func _render_replace_mode() -> void:
 		# 标记为丢弃卡片（红框）
 		card.modulate = Color(1.0, 0.7, 0.7)
 		_cards_container.add_child(card)
-		call_deferred("_record_card_rect", card, i)
 	# 最右侧显示将要获得的新羁绊（不可点，展示用）
 	var new_card: Control = _make_card(_pending_offer, -1, true)
 	new_card.modulate = Color(0.7, 1.0, 0.7)
@@ -325,7 +315,6 @@ func open_third_pet_select() -> void:
 
 
 func _refresh_third_pet_ui() -> void:
-	card_click_rects.clear()
 	_set_cards_layout(false)
 	_info_label.text = "选择第三魂宠（永久，三选一）"
 	for c in _cards_container.get_children():
@@ -333,20 +322,19 @@ func _refresh_third_pet_ui() -> void:
 	for c in _actions.get_children():
 		c.queue_free()
 	var defs := [
-		{"key": "dragon", "name": "小蛰龙", "rarity": "UR", "pet_scope": "third",
+		{"key": "dragon", "id": "third_dragon", "name": "小蛰龙", "rarity": "UR", "pet_scope": "third",
 			"effect": {"pet_atk_pct_delta": 0.18, "physical_dmg_pct_delta": 0.08},
 			"desc": "物理·AOE——高攻击成长，清群流（进化终点：天苍青蛰龙）"},
-		{"key": "flower", "name": "善恶花王", "rarity": "UR", "pet_scope": "third",
+		{"key": "flower", "id": "third_flower", "name": "善恶花王", "rarity": "UR", "pet_scope": "third",
 			"effect": {"pet_atk_pct_delta": 0.14, "hp_pct_delta": 0.08},
 			"desc": "控制——弹道减速敌人 30%×1.5s，控制流（进化终点：善恶始祖）"},
-		{"key": "wind", "name": "缚风灵", "rarity": "UR", "pet_scope": "third",
+		{"key": "wind", "id": "third_wind", "name": "缚风灵", "rarity": "UR", "pet_scope": "third",
 			"effect": {"pet_atk_pct_delta": 0.16, "attack_speed_delta": 0.08},
 			"desc": "法术·速攻——攻速+50% 高频弹道（进化终点：七图圣兽）"},
 	]
 	for i in range(defs.size()):
 		var card: Control = _make_card(defs[i], i)
 		_cards_container.add_child(card)
-		call_deferred("_record_card_rect", card, i)
 
 
 func _pick_third_pet(idx: int) -> void:
@@ -382,7 +370,6 @@ func _on_replace_cancel() -> void:
 ## 此前不处理——池满时拿「断舍离」，10 张全留着白吃「每羁绊」加成，代价从不生效。
 ## 断舍离 2026-12-13 改成金币 −20%、不再动池子；现行词条池里没有词条动池上限，这条流程留着。
 func _render_discard_mode() -> void:
-	card_click_rects.clear()
 	_set_cards_layout(true)
 	for c in _cards_container.get_children():
 		c.queue_free()
@@ -399,7 +386,6 @@ func _render_discard_mode() -> void:
 		var card: Control = _make_card(fake_offer, i, true)
 		card.modulate = Color(1.0, 0.7, 0.7)
 		_cards_container.add_child(card)
-		call_deferred("_record_card_rect", card, i)
 
 
 ## 池上限超额：点了池中某张卡 = 丢弃它
@@ -414,7 +400,6 @@ func _on_discard_pick(idx: int) -> void:
 
 ## M3: 装备 tab 渲染（升级界面，非 3 选 1）
 func _render_equipment_tab() -> void:
-	card_click_rects.clear()
 	var next_level: int = build.equip_level + 1
 	var cost: float = pools.equip_upgrade_cost(build.equip_level)
 	var maxed: bool = build.equip_level >= pools.equip_max_level()
@@ -481,7 +466,6 @@ func _render_equipment_tab() -> void:
 			al.add_theme_font_size_override("font_size", GameTheme.FS_MD)
 			vbox.add_child(al)
 	_cards_container.add_child(panel)
-	call_deferred("_record_card_rect", panel, 0)
 	# 动作按钮
 	_clear_actions()
 	_add_action("切换 羁绊/装备 (Tab)", "_on_toggle_tab", true)
@@ -520,7 +504,6 @@ func _on_equip_upgrade() -> void:
 
 ## 里程碑词条 3 选 1 渲染
 func _render_milestone_select() -> void:
-	card_click_rects.clear()
 	_set_cards_layout(false)
 	for c in _cards_container.get_children():
 		c.queue_free()
@@ -541,7 +524,6 @@ func _render_milestone_select() -> void:
 		}
 		var card: Control = _make_card(fake_offer, i)
 		_cards_container.add_child(card)
-		call_deferred("_record_card_rect", card, i)
 
 
 ## 里程碑词条选择：点了某张卡片
@@ -558,15 +540,6 @@ func _on_milestone_pick(idx: int) -> void:
 		return   # 超额：丢弃界面已渲染，丢够才能关面板（GDD §6.2）
 	_discard_mode = false   # 没超额：_render 已回到普通页
 	close()
-
-
-## 延迟一帧（等布局完成）量卡片的屏幕区域，供 game_manager 的手动点击检测。
-## 只量区域、不碰动作按钮：原先这里每次回调都 _clear_actions() 再按当前页重建——
-## 装备页在渲染末尾加的「切换 / 稍后再选」首帧后就被清掉。
-## 同一帧内重渲染时，上一批卡片只是 queue_free（帧末才释放）——不记，否则残留的点击区域排在前面抢走点击。
-func _record_card_rect(card: Control, idx: int) -> void:
-	if is_instance_valid(card) and not card.is_queued_for_deletion():
-		card_click_rects.append({"rect": card.get_global_rect(), "idx": idx})
 
 
 ## 本轮渲染已经用掉的卡面（同屏不重图）。一批卡片都从 idx 0 开始建，在那儿清空。

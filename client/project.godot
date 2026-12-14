@@ -16,7 +16,7 @@ compatibility/default_parent_skeleton_in_mesh_instance_3d=true
 
 config/name="Roguelike-TD"
 config/description="横屏移动端、英雄为核心、带强 Rogue 构筑的波次防守游戏"
-run/main_scene="res://src/scenes/main.tscn"
+run/main_scene="res://src/scenes/title.tscn"
 config/features=PackedStringArray("4.6", "Forward Plus")
 
 [autoload]

@@ -33,10 +33,12 @@ var _players: Array[AudioStreamPlayer] = []
 var _bgm_player: AudioStreamPlayer = null
 var _bgm_current: String = ""
 
-const BGM_VOLUME := -12.0   # BGM 音量（dB，比 SFX 低）
+const BGM_VOLUME := -12.0   # 旧常量：默认 BGM 约 −12 dB = 线性 0.25（现在走 bgm_volume 线性音量）
 var _next_player: int = 0
 var _last_play_msec: Dictionary = {}   # sound_id → 上次播放时刻（节流）
 var muted: bool = false
+var master_volume: float = 1.0    # 主音量 0..1（设置界面滑条 / audio/master）
+var bgm_volume: float = 0.25      # 音乐音量 0..1（默认 0.25 ≈ −12 dB；audio/bgm）
 
 
 func _ready() -> void:
@@ -46,7 +48,7 @@ func _ready() -> void:
 		p.bus = "Master"
 		add_child(p)
 		_players.append(p)
-	_load_mute()
+	_load_audio_settings()
 	# 订阅 EventBus：这些音效零侵入（不改任何现有代码）
 	EventBus.enemy_killed.connect(_on_enemy_killed)
 	EventBus.wave_started.connect(func(_w): play("wave_start"))
@@ -80,7 +82,7 @@ func play_bgm(bgm_id: String, fade_time: float = 1.0) -> void:
 		stream.loop_begin = 0
 		stream.loop_end = stream.data.size() / 2  # 16bit mono
 		_bgm_player.stream = stream
-		_bgm_player.volume_db = BGM_VOLUME
+		_bgm_player.volume_db = linear_to_db(maxf(bgm_volume, 0.0001))
 		_bgm_player.play()
 
 ## 停止 BGM
@@ -89,10 +91,26 @@ func stop_bgm() -> void:
 		_bgm_player.stop()
 		_bgm_current = ""
 
-## BGM 音量调节
-func set_bgm_volume(db: float) -> void:
+## BGM 音量调节（线性 0..1，持久化到 audio/bgm）
+func set_bgm_volume(v: float) -> void:
+	bgm_volume = clampf(v, 0.0, 1.0)
+	_apply_volumes()
+	_save_audio("bgm", bgm_volume)
+
+
+## 主音量调节（线性 0..1，持久化到 audio/master；静音由 muted / Master bus mute 单独负责）
+func set_master_volume(v: float) -> void:
+	master_volume = clampf(v, 0.0, 1.0)
+	_apply_volumes()
+	_save_audio("master", master_volume)
+
+
+func _apply_volumes() -> void:
+	var idx: int = AudioServer.get_bus_index("Master")
+	if idx >= 0:
+		AudioServer.set_bus_volume_db(idx, linear_to_db(maxf(master_volume, 0.0001)))
 	if _bgm_player != null:
-		_bgm_player.volume_db = db
+		_bgm_player.volume_db = linear_to_db(maxf(bgm_volume, 0.0001))
 
 
 func play(sound_id: String, volume_db: float = 0.0, pitch_jitter: float = 0.06, pitch: float = 1.0) -> void:
@@ -164,14 +182,23 @@ func _unhandled_input(event: InputEvent) -> void:
 func set_muted(value: bool) -> void:
 	muted = value
 	AudioServer.set_bus_mute(AudioServer.get_bus_index("Master"), muted)
+	_save_audio("muted", muted)
+
+
+func _save_audio(key: String, value: Variant) -> void:
+	# 先读再写：只改一个 key，不把同一段的 master / bgm / muted 覆盖掉
 	var cfg := ConfigFile.new()
-	cfg.set_value("audio", "muted", muted)
+	cfg.load(SETTINGS_PATH)
+	cfg.set_value("audio", key, value)
 	cfg.save(SETTINGS_PATH)
 
 
-func _load_mute() -> void:
+func _load_audio_settings() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(SETTINGS_PATH) == OK:
 		muted = bool(cfg.get_value("audio", "muted", false))
+		master_volume = clampf(float(cfg.get_value("audio", "master", 1.0)), 0.0, 1.0)
+		bgm_volume = clampf(float(cfg.get_value("audio", "bgm", 0.25)), 0.0, 1.0)
 		if muted:
 			AudioServer.set_bus_mute(AudioServer.get_bus_index("Master"), true)
+	_apply_volumes()

@@ -18,6 +18,7 @@ var _boss_bar: ProgressBar = null
 var _boss_name_label: Label = null
 var _boss_effect_label: Label = null   # Boss 名下方：本波 debuff 效果说明（整波常驻）
 var _active_debuff_desc: String = ""   # 本波 debuff 的效果说明（show_boss_debuff_banner 写入）
+var _active_debuff_name: String = ""   # 本波 debuff 名字（血条下和说明一起展示，区别于 Boss 本体名字）
 var _boss_dim: ColorRect = null
 var _boss_banner_label: Label = null
 var _boss_portrait: TextureRect = null
@@ -120,9 +121,9 @@ func _on_boss_spawned(boss_name: String, max_hp: float) -> void:
 		_boss_name_label.text = "BOSS · %s" % boss_name
 		_boss_name_label.visible = true
 	if _boss_effect_label:
-		# 效果说明取自本波开场横幅（show_boss_debuff_banner 先于 Boss 出场 1 秒）
+		# 效果说明取自本波开场（show_boss_debuff_banner 先于 Boss 出场 1 秒）；debuff 名 + 说明一起常驻
 		var has_desc: bool = _active_debuff_desc != ""
-		_boss_effect_label.text = _active_debuff_desc
+		_boss_effect_label.text = ("%s · %s" % [_active_debuff_name, _active_debuff_desc]) if _active_debuff_name != "" else _active_debuff_desc
 		_boss_effect_label.visible = has_desc
 	if _boss_banner_label:
 		_boss_banner_label.text = "⚠ BOSS 降临 · %s ⚠" % boss_name
@@ -176,6 +177,7 @@ func _hide_boss_ui() -> void:
 	if _boss_effect_label:
 		_boss_effect_label.visible = false
 	_active_debuff_desc = ""
+	_active_debuff_name = ""
 
 
 # ── 布局 ──
@@ -199,7 +201,8 @@ var _pause_root: Control = null
 var _pause_dim: ColorRect = null
 var _pause_panel: PanelContainer = null
 var _pause_resume_btn: Button = null
-var _pause_mute_btn: Button = null
+var _pause_mute_btn: Button = null   # 兼容旧测试 / 外部读取：指向 _settings_box.mute_btn
+var _settings_box: SettingsBox = null
 var _forecast_label: Label = null # 下一个 Boss debuff 预告
 var _forecast_desc: Label = null  # 预告条下方：debuff 效果说明
 const NumFmt := preload("res://src/core/num_fmt.gd")   # 大数缩写（结算 / 面板共用口径）
@@ -302,7 +305,7 @@ func _ready() -> void:
 	_info_backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_info_backdrop.offset_left = 16.0
 	_info_backdrop.offset_top = 10.0
-	_info_backdrop.offset_right = 734.0   # 包住「暂停」按钮右缘（710）+ 24 边距
+	_info_backdrop.offset_right = 644.0   # 包住「暂停」按钮右缘（626）+ 18 边距，右缘停在顶部 Boss 条（x=660）左侧
 	_info_backdrop.offset_bottom = 210.0
 	_info_backdrop.z_index = -2
 	add_child(_info_backdrop)
@@ -552,8 +555,9 @@ func _show_toast(text: String, color: Color, duration: float = 3.0) -> void:
 ## 不再额外弹 Toast——Boss 波开始时原来会同时出「debuff Toast + BOSS WAVE 大字 + BOSS 降临大字」三条，
 ## 0.7~1 秒后 Boss 才落地，三条横幅叠在同一块区域。现在开场只留 Boss 出场那一条（名字 + ⚠），
 ## 效果说明常驻在血条下方（_boss_effect_label），debuff 变化时只播一次提示音。
-func show_boss_debuff_banner(_debuff_name: String, _wave: int, desc: String = "") -> void:
+func show_boss_debuff_banner(debuff_name: String, _wave: int, desc: String = "") -> void:
 	SoundManager.play("wave_start", -3.0)
+	_active_debuff_name = debuff_name
 	_active_debuff_desc = desc
 
 
@@ -906,29 +910,6 @@ func _on_char_btn() -> void:
 	char_panel_toggled.emit()
 
 
-enum SideButton { NONE, BOND, EQUIP, CHAR }   # 左下角固定按钮：按下去的位置落在哪一个上
-
-
-## 左下角三个按钮，pos（InputEventMouseButton.position）落在哪一个上（game_manager._input 用）。
-## 按按钮的真实布局算，别写死坐标：2026-12-13「羁绊」下面加了一行额度小字，装备 / 角色面板按钮
-## 整体下移 40 像素，当时写死的判定区没跟着动——点「装备」的中间和下半截开的是角色面板。
-## 坐标换算和引擎 GUI 命中检测是同一个式子（全局变换带画布层），容器怎么排、窗口怎么拉伸都对得上。
-func side_button_at(pos: Vector2) -> SideButton:
-	if _hit(_bond_btn, pos):
-		return SideButton.BOND
-	if _hit(_equip_btn, pos):
-		return SideButton.EQUIP
-	if _hit(_char_btn, pos):
-		return SideButton.CHAR
-	return SideButton.NONE
-
-
-func _hit(c: Control, pos: Vector2) -> bool:
-	if c == null or not is_instance_valid(c) or not c.is_visible_in_tree():
-		return false
-	return Rect2(Vector2.ZERO, c.size).has_point(c.get_global_transform_with_canvas().affine_inverse() * pos)
-
-
 ## 角色面板：Tab/C 键 或 ESC 关闭（也通过按钮触发，移动端友好）
 ## 结算画面：R 键重开（HUD 是 ALWAYS，暂停时也能收到）
 func _unhandled_input(event: InputEvent) -> void:
@@ -1245,13 +1226,11 @@ func _ensure_pause_ui() -> void:
 	_pause_resume_btn.focus_mode = Control.FOCUS_NONE
 	_pause_resume_btn.pressed.connect(_close_pause_menu)
 	vbox.add_child(_pause_resume_btn)
-	_pause_mute_btn = Button.new()
-	_pause_mute_btn.custom_minimum_size = Vector2(420, 56)
-	_pause_mute_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	_pause_mute_btn.add_theme_font_size_override("font_size", GameTheme.FS_LG)
-	_pause_mute_btn.focus_mode = Control.FOCUS_NONE
-	_pause_mute_btn.pressed.connect(_toggle_pause_mute)
-	vbox.add_child(_pause_mute_btn)
+	_settings_box = SettingsBox.new()
+	_settings_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vbox.add_child(_settings_box)
+	_settings_box.ensure_built()
+	_pause_mute_btn = _settings_box.mute_btn
 	var key_hint := Label.new()
 	key_hint.text = "M 键也可静音 · ESC 继续"
 	key_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1262,15 +1241,8 @@ func _ensure_pause_ui() -> void:
 
 
 func _sync_pause_mute() -> void:
-	if _pause_mute_btn != null:
-		_pause_mute_btn.text = "音效：%s" % ("关" if SoundManager.muted else "开")
-
-
-func _toggle_pause_mute() -> void:
-	SoundManager.set_muted(not SoundManager.muted)
-	if not SoundManager.muted:
-		SoundManager.play("ui_click", -6.0)
-	_sync_pause_mute()
+	if _settings_box != null:
+		_settings_box.refresh()
 
 
 func _open_pause_menu() -> void:

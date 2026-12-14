@@ -156,3 +156,10 @@ main_quest:
   boss_waves: [10, 20, 30]
   pick_count: 3
   order_random: true
+
+# Boss 本体身份（与 3 张 Boss 立绘 / 敌人贴图顺序一致：wave % 3）
+# 每局抽到的 debuff 随机绑定到 Boss 波；Boss 名字固定按立绘走，不再拿 debuff 名当 Boss 名
+boss_identities:
+  - {id: blind_eye, name: 盲眼魔君}
+  - {id: regen_core, name: 回春妖后}
+  - {id: immortal_body, name: 不灭魔尊}

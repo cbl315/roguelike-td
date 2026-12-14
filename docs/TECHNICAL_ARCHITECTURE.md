@@ -221,7 +221,7 @@ res://
 - **DPS/经济曲线工具**：从数据计算理论 DPS 与所需 DPS 曲线（可做成一个独立小脚本/表格），playtest 前先做静态校验。
 
 > **现状（2026-12-06）**
-> - 单元测试没用 GUT：客户端是 `client/tests/test_*.gd` 一次性 headless 脚本（29 套，`tools/run_headless_tests.sh` 一键跑，第一项是整工程启动 20 帧抓解析错误——`game_manager.gd` / `hud.gd` 引用 autoload，`-s` 单测编译不到它们）；Python 端 `cd balance && uv run pytest`（274 用例，含设计意图 / 历史 / 对拍向量）。两端各有一份效果键守卫互相对照。
+> - 单元测试没用 GUT：客户端是 `client/tests/test_*.gd` 一次性 headless 脚本（31 套，`tools/run_headless_tests.sh` 一键跑，第一项是整工程启动 20 帧抓解析错误——`game_manager.gd` / `hud.gd` 引用 autoload，`-s` 单测编译不到它们）；Python 端 `cd balance && uv run pytest`（274 用例，含设计意图 / 历史 / 对拍向量）。两端各有一份效果键守卫互相对照。
 > - 调试面板已实现（`client/src/ui/debug_panel.gd`；调试键 G=+500 金 / B=跳 Boss 波 / N=秒杀 / Q=大招 / R=重开 / M=静音）。
 > - DPS / 经济曲线工具已实现：`balance/validate.py` 曲线表、`run_report.py` 蒙特卡洛、`diag_paths.py` 分体系诊断、`scan_params.py` 扫参；理论 DPS 之外还有按客户端机制逐拍模拟的 `wave_sim.py`（2026-12-14 起是二维场地：英雄会躲或站桩、贴身冷却、全局无敌帧、节拍回复 / 击杀回血、大招；后段敌人伤害按 `curves.enemy_damage_mult()` 逐波放大）。
 > - 数值报告站点：`balance/reports/build_all.py` 生成 JSON 报告并渲染 `site/`（现行规则 / 波次曲线 / 通关模拟 / 大厅购买 / 公式走查 / 数据表），`.github/workflows/pages.yml` 在 push 到 main 时重建并发布到 GitHub Pages（https://cbl315.github.io/roguelike-td/ ）。`tests/test_reports.py` 锁住生成器（数据页清单 = `data/*.yaml`、只有基础报告时也能出页面）。
@@ -481,7 +481,7 @@ class_name SynergyEngine
 ### 9.1 测试基建
 
 - **Python**：274 用例（`cd balance && uv run pytest`；曲线锚点 / 经济 / 联动 / 策略 / 波内模拟 / 胜率复现 / 效果键守卫 / 对拍向量 / 设计意图与历史 / 报告与站点生成器）
-- **Godot headless**：29 套 `-s` 脚本测试，`tools/run_headless_tests.sh` 一键跑（合计 29 项：第 1 项是整工程 headless 启动 20 帧抓解析错误）
+- **Godot headless**：31 套 `-s` 脚本测试，`tools/run_headless_tests.sh` 一键跑（合计 31 项：第 1 项是整工程 headless 启动 20 帧抓解析错误）
   —— `BuildState` 已解耦 `EventBus` autoload（改自有 signal `realm_devoured`，game_manager 桥接），headless 可测。
   二进制依次找 `$GODOT_BIN` → PATH 里的 `godot` → `~/Downloads` → `/Applications`（2026-12-13：Godot 搬家后旧默认路径失效）。
   提交时的 GDScript 编译检查 `.githooks/pre-commit`（`git config core.hooksPath .githooks` 启用）用的是同一条查找链——
@@ -554,8 +554,7 @@ Python 不模拟这场战斗：波间 DPS ≥ 当前波需求 ×0.55（`strategy
 
 | 输入 | 处理者 | 什么时候响应 |
 |---|---|---|
-| 左键按在左下角三个按钮上 | `GameManager._input()` → `HUD.side_button_at(pos)` | 未暂停。命中后 `set_input_as_handled()`，按钮自己的 `pressed` 不再触发 |
-| 左键按在大厅卡片上 | `GameManager._input()` 里过一遍 `lobby.card_click_rects` | 未暂停且大厅可见（大厅打开时基本都是暂停的，平时走的是卡片上按钮的 GUI） |
+| 左键按在左下角三个按钮 / 大厅卡片上的按钮 / 暂停 / 标题按钮 | 控件自己的 GUI 命中 → `pressed` 信号（2026-12-15 起统一） | HUD 是 ALWAYS；大厅是 WHEN_PAUSED；标题场景常驻。已删掉 `GameManager._input` 手动判定与 `card_click_rects` |
 | Q 大招 / E 开金币挑战 / Tab·C 角色面板 / ESC 关面板 | `GameManager._unhandled_input()` | 未暂停 |
 | Tab·C·ESC 角色面板 / ESC 暂停·继续 / R 重开（结算画面） | `HUD._unhandled_input()` | 任何时候，含暂停（HUD 是 `PROCESS_MODE_ALWAYS`） |
 | 左上「暂停」/ 暂停面板按钮 | HUD 自己的按钮 `pressed`（`_open_pause_menu` / `_close_pause_menu` / 音效开关） | HUD 是 `ALWAYS`，面板内按钮暂停时也响应 |
@@ -567,10 +566,9 @@ Python 不模拟这场战斗：波间 DPS ≥ 当前波需求 ×0.55（`strategy
 - **暂停的语义**：`GameManager` 是 `Node2D`，`process_mode` 默认 INHERIT——树一暂停，它的 `_input` / `_unhandled_input` / `_process`
   都不调；HUD、`SoundManager`、`DebugKeys` 显式设了 `ALWAYS`，Lobby 是 `WHEN_PAUSED`。所以大厅 / 角色面板开着时
   「面板里的东西」和「HUD 的键盘回调」活着，「战场那一套」全停。
-- **手动判定必须问控件的真实位置**：`HUD.side_button_at()` 用 `get_global_transform_with_canvas().affine_inverse()` 把
-  `event.position` 换到按钮的局部坐标——和引擎 GUI 命中检测是同一个式子，容器怎么排、窗口怎么拉伸都对得上。
-  此前是三个写死的 `Rect2(40, 820 / 880 / 940, 280, 60)`（M0 竖切时「绕过 GUI」留下的）：「羁绊」按钮下面加了额度小字之后，
-  装备 / 角色面板按钮整体下移 40 像素，点「装备」的中间和下半截开的是角色面板；按钮实际 320 宽，右侧 40 像素判定区也不认。
+- **输入统一走 GUI（2026-12-15）**：此前左下按钮和池满替换 / 阵营界面卡片是「手动判定 + 控件自己的 `pressed`」两条路（`GameManager._input` 里写死的矩形 / `HUD.side_button_at`、`lobby.card_click_rects`），
+  2026-12-13 点「装备」弹出角色面板就是因为手动矩形没跟上按钮布局。现在手动判定整段删掉：只剩控件自己的 GUI 命中
+  （Godot 的 `Control` 点击 + `pressed` 信号；触屏模拟鼠标事件同一条路）。测试用 `root.push_input(ev, true)` 走真实输入管线。
 - **被面板压着的 HUD 要整组收起**：大厅 / 角色面板打开时调 `HUD.set_status_labels_visible(false)`，藏的是左上信息栏整组——
   四个战况标签 + 金币挑战按钮 / 进度行 + 联动条（大厅的遮罩是半透明的，不藏就透出来压在大厅左侧的文字上）。
   后三个成员由 game_manager 每帧刷新（`_update_challenge_hint` 等），直接改 `visible` 会被下一次刷新盖掉，
@@ -586,13 +584,16 @@ Python 不模拟这场战斗：波间 DPS ≥ 当前波需求 ×0.55（`strategy
   `GameTheme.FS_*` / `TEXT_*`，粗体用 `FontVariation`（`GameTheme.font(true)`）。字体子集重建为超集（3906 字形），
   界面文案不再有字体外字符。结算时 `HUD.show_result` 收起侧按钮 / 右上信息区 / Boss 条 / 横幅 / 底部池条，
   `GameManager._show_result()` 负责收底部池条，面板入口加 `_run_over()` 守卫；结算正文自动换行 + 「再来一局（R）」按钮。
+- **标题 / 设置 / Boss 身份 / 卡面（2026-12-15 三轮）**：入口场景改为 `src/scenes/title.tscn`（`title.gd`：开始游戏 / 设置 / 操作说明；
+  `main.tscn` 保持原样供测试直接加载）。`SettingsBox`（`src/ui/settings_box.gd`）在标题设置与暂停面板共用：主音量 / 音乐音量滑条 + 音效开关
+  → `SoundManager.master_volume / bgm_volume / muted`（`user://settings.cfg` 的 audio 段）。Boss 身份在 `boss_identities`（盲眼魔君 / 回春妖后 /
+  不灭魔尊，按 `wave % 3`）；`boss_spawned` 发本体名，debuff 名 + 说明常驻血条下。`bonds/art` 22 → 37 张（新增 15 张 CogView 提示词）。
 - **回归**：`client/tests/test_side_buttons.gd`（39 项：三个按钮各 9 个点 + 按钮外 4 个点 + 面板与按钮 / 额度小字不相交、
   滚动区在视口内、按钮文字开关、`root.push_input(ev, true)` 走真实 GUI 路径点「收起面板」、面板开着开大厅），
   `test_hud_info_overlays.gd`（17 项）；`test_result_ui.gd`（11 项：居中 / 换行 / 再来一局 / 锁 HUD / 状态守卫）、
-  `test_ui_layout.gd`（19 项：锚点 / 容器 / 替换模式 / Boss 开场 / 文案）、`test_ui_pause_polish.gd`（15 项：暂停 / 静音 /
-  底板 / 迷你卡 / 升境文案）。
-- **还没解决的**：两条输入路径并存——记在 `TODO.md`「点『装备』弹出角色面板 + 面板压不住 HUD」一节；
-  界面控件仍是代码 `new()` 为主（没有独立界面场景）；标题 / 暂停 / 设置界面未做。
+  `test_ui_layout.gd`（21 项：锚点 / 容器 / 替换模式 / Boss 开场 / Boss 身份 / 文案）、`test_ui_pause_polish.gd`（15 项：暂停 / 静音 /
+  底板 / 迷你卡 / 升境文案）、`test_title_settings.gd`（13 项：标题 / 设置 / 音量 / 切场景）、`test_ui_overlap.gd`（9 项：几何不相交）。
+- **还没解决的**：界面控件仍是代码 `new()` 为主（没有独立界面场景）；像素级叠字 / 遮挡仍靠实机截图（几何不相交已进 `test_ui_overlap`）。
 
 ## 11. 实际架构总览（2026-12-13 按现行代码）
 
@@ -684,12 +685,11 @@ balance/data/*.yaml ─┬─ export_json.py ──▶ client/data/*.json ──
   （2340×1080）下不再错位；但 `hud.gd`（约 1450 行）和 `lobby.gd`（约 920 行）里大半控件仍是代码 `new()` 出来，
   没有独立界面场景，面板与 HUD 的遮挡关系靠 `set_status_labels_visible` / `set_lobby_open` / `_result_shown` 显式处理。
   角色面板左缘仍写 `CHAR_PANEL_LEFT`（380）对齐按钮列——按钮列宽度变了要跟着改。
-- **两条输入路径并存**：左下角按钮和大厅卡片都是「手动判定 + 控件自己的 `pressed`」各一套，现在结果一致，
-  但改布局 / 时序时可能分叉。要么全走 GUI，要么手动判定一律问控件的真实位置。
+- **输入已统一走 GUI（2026-12-15）**：删掉了 `GameManager._input` 手动判定与 `card_click_rects`；按下 / 松开都走控件自己的 `pressed`。
 - **两个超大脚本**：`game_manager.gd`（约 1200 行）同时管状态机、输入、大招、挑战、齐射、特效生成、召唤、演出；
   `hud.gd` 同理。没有拆分的硬需求前不动，新增功能时优先往新文件放（`bond_pool_bar.gd` / `target_priority.gd` 是先例）。
-- **界面没有端到端的自动化**：headless 能测锚点 / 几何相交 / 信号（`test_result_ui` / `test_ui_layout` / `test_side_buttons`），
-  但像素级叠字、遮挡、真实鼠标命中仍要靠探针起真实窗口 + 人眼看截图。
+- **界面没有端到端的自动化**：headless 能测锚点 / 几何相交 / 信号（`test_result_ui` / `test_ui_layout` / `test_ui_overlap` / `test_side_buttons` /
+  `test_title_settings` / `test_ui_pause_polish`），但像素级叠字、遮挡、真实窗口的多宽高比渲染仍要靠探针起真实窗口 + 人眼看截图。
 - **模拟器与实机的已知差**：承压 / 致死性 2026-12-14 已经对齐（模拟器改成二维场地逐拍结算，站桩 / 会躲 / 后期满配 / 后期弱构筑
   四组和 Godot 实机对上，GDD §14.18；回血机制与后段伤害倍率 2026-12-14 晚换成节拍回复 + `enemy_damage.late.mult_table`，GDD §14.19），剩下的是：**英雄的打法只有两档**（`run_sim_flags.HERO_KITE`：会躲 = 默认、站桩；读数差一个数量级，
   真人介于其间、校准按会躲所以真人大概率低于 61.3%）、金币弹承压系数是假设、新手策略会「卡池」、承伤几乎不决定生死（所以贪心选词条时只看输出——真人会不会为了生存放弃输出没验证，

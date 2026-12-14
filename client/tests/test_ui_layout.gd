@@ -128,11 +128,18 @@ func _run() -> void:
 	_hud.show_toast("占位", Color.WHITE, 0.1)
 	_hud._toast_label.visible = false
 	_hud.show_boss_debuff_banner("物理抗性", 10, "物理伤害 -50%")
-	_check(not _hud._toast_label.visible and _hud._active_debuff_desc == "物理伤害 -50%",
-		"show_boss_debuff_banner 只记说明、不弹 Toast", "toast=%s desc=%s" % [_hud._toast_label.visible, _hud._active_debuff_desc])
-	_hud._on_boss_spawned("物理抗性", 1000.0)
-	_check(_hud._boss_name_label.text == "BOSS · 物理抗性" and not _hud._boss_name_label.text.contains("⚔"),
-		"Boss 名不再用字体外的 ⚔ 符号", _hud._boss_name_label.text)
+	_check(not _hud._toast_label.visible and _hud._active_debuff_desc == "物理伤害 -50%" and _hud._active_debuff_name == "物理抗性",
+		"show_boss_debuff_banner 只记 debuff 名与说明、不弹 Toast",
+		"toast=%s desc=%s name=%s" % [_hud._toast_label.visible, _hud._active_debuff_desc, _hud._active_debuff_name])
+	_hud._on_boss_spawned("回春妖后", 1000.0)
+	_check(_hud._boss_name_label.text == "BOSS · 回春妖后" and not _hud._boss_name_label.text.contains("⚔"),
+		"Boss 名用本体身份、不再用字体外的 ⚔ 符号", _hud._boss_name_label.text)
+	_check(_hud._boss_effect_label.text == "物理抗性 · 物理伤害 -50%",
+		"血条下常驻 debuff 名 + 说明（和 Boss 本体名分开）", _hud._boss_effect_label.text)
+	var bd: Object = _gm._boss_debuffs
+	_check(bd.boss_name_for_wave(30) == "盲眼魔君" and bd.boss_name_for_wave(10) == "回春妖后" and bd.boss_name_for_wave(20) == "不灭魔尊",
+		"Boss 身份按立绘顺序（wave%3）：10 回春妖后 / 20 不灭魔尊 / 30 盲眼魔君",
+		"%s / %s / %s" % [bd.boss_name_for_wave(10), bd.boss_name_for_wave(20), bd.boss_name_for_wave(30)])
 	_hud._hide_boss_ui()
 
 	print("\n[测试6] 文案：技能倍率是加算 +0.15；界面字符串不再有字体外字符")

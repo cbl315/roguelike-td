@@ -163,5 +163,19 @@
     ],
     "pick_count": 3,
     "order_random": true
-  }
+  },
+  "boss_identities": [
+    {
+      "id": "blind_eye",
+      "name": "盲眼魔君"
+    },
+    {
+      "id": "regen_core",
+      "name": "回春妖后"
+    },
+    {
+      "id": "immortal_body",
+      "name": "不灭魔尊"
+    }
+  ]
 }

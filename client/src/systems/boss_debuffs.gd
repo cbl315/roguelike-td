@@ -24,6 +24,7 @@ const _UNSUPPORTED_KEYS: Array = []
 
 var _pool: Array = []            # 可抽取的 boss debuff 定义（过滤后）
 var _picked: Array = []          # 本局抽中的 3 个（顺序=波次顺序）
+var _identities: Array = []      # Boss 本体身份（立绘顺序：blind_eye / regen_core / immortal_body）
 var _boss_waves: Array = [10, 20, 30]
 var _active_idx: int = -1        # 当前生效的 _picked 下标（-1 = 非 Boss 波）
 
@@ -43,6 +44,7 @@ func _load_pool() -> void:
 	f.close()
 	if parsed is Dictionary:
 		_boss_waves = parsed.get("main_quest", {}).get("boss_waves", [10, 20, 30])
+		_identities = parsed.get("boss_identities", [])
 		for b in parsed.get("bosses", []):
 			var keys: Dictionary = b.get("debuff", {})
 			# 过滤依赖缺失系统的（含任一 unsupported key 则整条不进池）
@@ -79,6 +81,15 @@ func on_wave_started(wave: int) -> Dictionary:
 ## 波次结束：清除激活（属性类效果随下次 assemble_stats 自然恢复）
 func on_wave_finished() -> void:
 	_active_idx = -1
+
+
+## Boss 本体名字（按立绘下标 wave % 3；与 SpriteAtlas.get_boss_enemy_tex 的贴图顺序一致）。
+## Boss 波的 debuff 是随机抽的，和 Boss 身份无关——名字不再拿 debuff 名代替。
+func boss_name_for_wave(wave: int) -> String:
+	if _identities.is_empty():
+		return "BOSS"
+	var it: Dictionary = _identities[absi(wave) % _identities.size()]
+	return str(it.get("name", "BOSS"))
 
 
 func active() -> Dictionary:

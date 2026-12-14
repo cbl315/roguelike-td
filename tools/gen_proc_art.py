@@ -1619,6 +1619,12 @@ CARD_ART_STEMS = [
     "shouhun_pack_hunt", "shouhun_primal_roar", "taojin_golden_age", "taojin_hoarder", "taojin_midas", "tiebi_bulwark",
     "tiebi_thorns", "tiebi_unbreakable", "xingyun_eye", "xingyun_meteor_hit",
     "zhutian_heaven_emperor", "zhutian_mortal", "zhutian_sage_fruit",
+    # 2026-12-15 扩充 15 张（系统 / 第三魂宠 / 符文）
+    "zhutian_sea_boat", "zhutian_bridge", "zhutian_cut_dao",
+    "xingchen_star_chain", "xingchen_moon", "xingchen_meteor",
+    "third_dragon", "third_flower", "third_wind", "chongmei_ninetail",
+    "doupo_qinglian", "doupo_bone", "doupo_lotus",
+    "rune_blade", "rune_arcane",
 ]
 # 弃用 3 张：fengyun_cloud_palm（乱码英文裁不干净）、xingyun_starfall / zhutian_emperor_cauldron（手机形白边框裁不掉）。
 # 体系 → 卡面的映射表在 core/game_theme.gd 的 CARD_ART。

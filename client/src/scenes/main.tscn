@@ -78,7 +78,7 @@ text = "第 0 波"
 layout_mode = 0
 offset_left = 420.0
 offset_top = 20.0
-offset_right = 700.0
+offset_right = 508.0
 offset_bottom = 56.0
 theme = SubResource("Theme_hud")
 
@@ -102,9 +102,9 @@ text = "金币: 0"
 
 [node name="PauseButton" type="Button" parent="UILayer/HUD" unique_id=991001]
 layout_mode = 0
-offset_left = 600.0
+offset_left = 516.0
 offset_top = 16.0
-offset_right = 710.0
+offset_right = 626.0
 offset_bottom = 56.0
 focus_mode = 0
 theme = SubResource("Theme_hud")

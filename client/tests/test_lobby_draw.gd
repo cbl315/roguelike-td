@@ -284,41 +284,21 @@ func _run() -> void:
 		"没超额：拿断舍离直接关面板",
 		"没超额却被拦住（丢弃模式 %s，面板 %s）" % [lb._discard_mode, lb.visible])
 
-	# ── 测试 11：底部动作按钮由各渲染函数自己建，不再被延迟回调清掉 ──
-	# 回归（2026-12-06）：_record_card_rect 每张卡片都触发一次，每次先清空动作区——
-	# 装备页的「切换 / 稍后再选」首帧后就被清掉。
-	print("\n[测试11] 动作按钮：延迟量完卡片区域后仍在")
+	# ── 测试 11：底部动作按钮由各渲染函数自己建，切页 / 重渲染后仍在（2026-12-15 起卡片点击全走 GUI 按钮）──
+	print("\n[测试11] 动作按钮：切页重渲染后仍在")
 	lb.open_equipment()
-	lb._record_card_rect(_live_card(lb), 0)            # 手动触发延迟回调（帧末才跑的那一个）
 	var equip_actions: int = _live_actions(lb)
 	lb._current_tab = "bond"
 	lb._draw_paid = true
 	lb._bond_offers = [{"id": "zt_lunhai_daojing", "name": "苦海", "rarity": "SR", "effect": {}}]
 	lb._render()
-	for c in lb._cards_container.get_children():
-		lb._record_card_rect(c, 0)
 	var bond_actions: int = _live_actions(lb)
 	lb._bond_offers = []
 	lb._draw_paid = false
 	lb.close()
 	_check(equip_actions == 2 and bond_actions == 3,
-		"装备页 2 个按钮、羁绊页 3 个按钮，延迟回调跑完都还在",
+		"装备页 2 个按钮、羁绊页 3 个按钮，重渲染后都还在",
 		"动作按钮被清掉了（装备页 %d 个，羁绊页 %d 个）" % [equip_actions, bond_actions])
-
-	# ── 测试 12：同一帧内重渲染时，已 queue_free 的旧卡片不记点击区域（否则排在前面抢走点击）──
-	print("\n[测试12] 已释放的旧卡片不残留点击区域")
-	lb.open_equipment()
-	var old_card: Control = _live_card(lb)
-	lb._record_card_rect(old_card, 0)
-	old_card.queue_free()
-	lb._render()
-	lb._record_card_rect(old_card, 0)                 # 上一批卡片的延迟回调此刻才跑
-	var fresh_card: Control = _live_card(lb)
-	lb._record_card_rect(fresh_card, 0)
-	lb.close()
-	_check(lb.card_click_rects.size() == 1 and lb.card_click_rects[0].idx == 0,
-		"只记了新卡片的区域（%d 条）" % lb.card_click_rects.size(),
-		"旧卡片的区域残留（%d 条）" % lb.card_click_rects.size())
 
 	# ── 测试 13：种子流开局——无体系也能付费抽卡，拿到种子即解锁体系（2026-12-06 确认为正式流程）──
 	# 开局不选体系、直接开第 1 波：池里只有 4 张种子和初级符文，抽到种子才解锁对应体系

@@ -142,13 +142,15 @@ func _run() -> void:
 	quit(1 if _failed > 0 else 0)
 
 
-## 和鼠标按下走到 _input 时一样的事件
+## 真实 GUI 路径：按下 + 松开交给视口（2026-12-15 起鼠标事件统一走 GUI，不再有 GameManager._input 手动判定）
 func _press(pos: Vector2) -> void:
-	var ev := InputEventMouseButton.new()
-	ev.button_index = MOUSE_BUTTON_LEFT
-	ev.pressed = true
-	ev.position = pos
-	_gm._input(ev)
+	for down in [true, false]:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_LEFT
+		ev.pressed = down
+		ev.position = pos
+		ev.global_position = pos
+		root.push_input(ev, true)
 
 
 ## 真实输入管线：按下 + 松开都交给视口，由 GUI 命中检测找到按钮（暂停时走的就是这条路）。

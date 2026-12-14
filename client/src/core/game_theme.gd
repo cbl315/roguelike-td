@@ -148,17 +148,20 @@ static func card_frame_style(rarity: String, highlight: int) -> StyleBox:
 # 羁绊卡面：id 前缀 → 该体系的卡面（bonds/art/，由现有 22 张 AI 卡面裁出来）。
 # 羁绊 170 个、卡面 22 张 → 同体系内按 id 哈希错开，同屏不重复由调用方传 exclude 保证。
 const CARD_ART := {
-	"seed_zhutian": ["zhutian_sage_fruit", "zhutian_mortal", "zhutian_heaven_emperor", "blackmyth_qitian"],
-	"zt_": ["zhutian_sage_fruit", "zhutian_mortal", "zhutian_heaven_emperor", "blackmyth_qitian"],
-	"seed_xingchenbian": ["xingyun_eye", "xingyun_meteor_hit", "cangyan_thunder_talon", "cangyan_cangyan", "fengyun_storm_combo"],
-	"xc_": ["xingyun_eye", "xingyun_meteor_hit", "cangyan_thunder_talon", "cangyan_cangyan", "fengyun_storm_combo"],
-	"seed_chongmei": ["shouhun_pack_alpha", "shouhun_primal_roar", "shouhun_pack_hunt"],
-	"cm_": ["shouhun_pack_alpha", "shouhun_primal_roar", "shouhun_pack_hunt"],
-	"seed_doupo": ["blackmyth_great_sage", "cangyan_flame_heart", "blackmyth_destiny"],
-	"dp_": ["blackmyth_great_sage", "cangyan_flame_heart", "blackmyth_destiny"],
-	"rw_p": ["tiebi_bulwark", "tiebi_thorns", "tiebi_unbreakable", "fengyun_wind_legs"],
-	"rw_m": ["cangyan_cangyan", "fengyun_storm_combo", "xingyun_eye"],
-	"rw_s": ["shouhun_pack_hunt", "shouhun_pack_alpha"],
+	"seed_zhutian": ["zhutian_sage_fruit", "zhutian_mortal", "zhutian_heaven_emperor", "zhutian_sea_boat", "zhutian_bridge", "zhutian_cut_dao", "blackmyth_qitian"],
+	"zt_": ["zhutian_sage_fruit", "zhutian_mortal", "zhutian_heaven_emperor", "zhutian_sea_boat", "zhutian_bridge", "zhutian_cut_dao", "blackmyth_qitian"],
+	"seed_xingchenbian": ["xingyun_eye", "xingyun_meteor_hit", "xingchen_star_chain", "xingchen_moon", "xingchen_meteor", "cangyan_thunder_talon", "cangyan_cangyan", "fengyun_storm_combo"],
+	"xc_": ["xingyun_eye", "xingyun_meteor_hit", "xingchen_star_chain", "xingchen_moon", "xingchen_meteor", "cangyan_thunder_talon", "cangyan_cangyan", "fengyun_storm_combo"],
+	"seed_chongmei": ["shouhun_pack_alpha", "shouhun_primal_roar", "shouhun_pack_hunt", "third_dragon", "third_flower", "third_wind", "chongmei_ninetail"],
+	"cm_": ["shouhun_pack_alpha", "shouhun_primal_roar", "shouhun_pack_hunt", "third_dragon", "third_flower", "third_wind", "chongmei_ninetail"],
+	"third_dragon": ["third_dragon"],
+	"third_flower": ["third_flower"],
+	"third_wind": ["third_wind"],
+	"seed_doupo": ["blackmyth_great_sage", "cangyan_flame_heart", "blackmyth_destiny", "doupo_qinglian", "doupo_bone", "doupo_lotus"],
+	"dp_": ["blackmyth_great_sage", "cangyan_flame_heart", "blackmyth_destiny", "doupo_qinglian", "doupo_bone", "doupo_lotus"],
+	"rw_p": ["tiebi_bulwark", "tiebi_thorns", "tiebi_unbreakable", "fengyun_wind_legs", "rune_blade", "rune_arcane"],
+	"rw_m": ["cangyan_cangyan", "fengyun_storm_combo", "xingyun_eye", "rune_blade", "rune_arcane"],
+	"rw_s": ["shouhun_pack_hunt", "shouhun_pack_alpha", "rune_blade", "rune_arcane"],
 }
 const CARD_ART_FALLBACK := ["taojin_hoarder", "taojin_midas", "taojin_golden_age"]   # 装备 / 里程碑词条等
 

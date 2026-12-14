@@ -1,0 +1,131 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://src/scenes/title.gd" id="1_title"]
+[ext_resource type="Texture2D" path="res://src/assets/bg/floor_heaven.png" id="2_floor"]
+[ext_resource type="Texture2D" path="res://src/assets/ui/vignette.png" id="3_vig"]
+[ext_resource type="Texture2D" path="res://src/assets/characters/hero_sword_cultivator_v3.png" id="4_hero"]
+
+[node name="Title" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_title")
+
+[node name="Backdrop" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.04, 0.05, 0.09, 1)
+
+[node name="Floor" type="TextureRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+texture = ExtResource("2_floor")
+expand_mode = 1
+stretch_mode = 1
+modulate = Color(0.3, 0.34, 0.52, 0.55)
+
+[node name="Vignette" type="TextureRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+texture = ExtResource("3_vig")
+expand_mode = 1
+stretch_mode = 0
+modulate = Color(1, 1, 1, 0.85)
+
+[node name="Hero" type="TextureRect" parent="."]
+layout_mode = 1
+anchor_left = 1.0
+anchor_top = 0.5
+anchor_right = 1.0
+anchor_bottom = 0.5
+offset_left = -760.0
+offset_top = -340.0
+offset_right = -120.0
+offset_bottom = 340.0
+grow_horizontal = 0
+grow_vertical = 2
+mouse_filter = 2
+texture = ExtResource("4_hero")
+expand_mode = 1
+stretch_mode = 5
+modulate = Color(1, 1, 1, 0.95)
+
+[node name="Content" type="VBoxContainer" parent="."]
+layout_mode = 1
+anchor_top = 0.5
+anchor_bottom = 0.5
+offset_left = 140.0
+offset_top = -330.0
+offset_right = 1060.0
+offset_bottom = 330.0
+grow_vertical = 2
+theme_override_constants/separation = 14
+alignment = 1
+
+[node name="Tag" type="Label" parent="Content"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.55, 0.95, 1, 0.9)
+theme_override_font_sizes/font_size = 18
+text = "ROGUELIKE · TOWER DEFENSE"
+
+[node name="TitleLabel" type="Label" parent="Content"]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.72, 0.19, 1)
+theme_override_font_sizes/font_size = 80
+text = "ROGUELIKE · TD"
+
+[node name="Subtitle" type="Label" parent="Content"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.91, 0.89, 0.94, 1)
+theme_override_font_sizes/font_size = 26
+text = "修仙构筑 · 波次防守 · 30 波"
+
+[node name="Gap1" type="Control" parent="Content"]
+custom_minimum_size = Vector2(0, 12)
+layout_mode = 2
+
+[node name="StartButton" type="Button" parent="Content"]
+custom_minimum_size = Vector2(380, 68)
+layout_mode = 2
+size_flags_horizontal = 0
+focus_mode = 0
+theme_override_font_sizes/font_size = 26
+text = "开始游戏"
+
+[node name="SettingsButton" type="Button" parent="Content"]
+custom_minimum_size = Vector2(380, 56)
+layout_mode = 2
+size_flags_horizontal = 0
+focus_mode = 0
+theme_override_font_sizes/font_size = 20
+text = "设置"
+
+[node name="Gap2" type="Control" parent="Content"]
+custom_minimum_size = Vector2(0, 10)
+layout_mode = 2
+
+[node name="ControlsLabel" type="Label" parent="Content"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.6, 0.64, 0.74, 1)
+theme_override_constants/line_spacing = 4
+theme_override_font_sizes/font_size = 15
+text = "WASD / 方向键 / 左侧摇杆　移动英雄
+Q 大招　E 金币挑战　Tab 角色面板　ESC 暂停
+点击英雄切换目标优先级"

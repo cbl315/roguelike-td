@@ -1207,40 +1207,6 @@ func toggle_char_panel() -> void:
 		get_tree().paused = true
 
 
-## 按钮点击检测（绕过 GUI 系统：GameManager 是 Node2D，不在 CanvasLayer 下，
-## process_mode 默认 INHERIT，_input 正常调用）
-func _input(event: InputEvent) -> void:
-	if not (event is InputEventMouseButton) or not event.pressed:
-		return
-	if event.button_index != MOUSE_BUTTON_LEFT:
-		return
-	var pos: Vector2 = event.position
-	# 左下角固定按钮：落在哪个按钮上问 HUD（按钮的真实布局）。
-	# 别在这里写死坐标：2026-12-13「羁绊」下面加了一行额度小字，下面的按钮整体下移 40 像素，
-	# 写死的判定区没跟着动——点「装备」的中间和下半截开的是角色面板（tests/test_side_buttons.gd 盯着）。
-	if _hud != null and is_instance_valid(_hud):
-		match _hud.side_button_at(pos):
-			HUD.SideButton.BOND:
-				open_bond_picker()
-				get_viewport().set_input_as_handled()
-				return
-			HUD.SideButton.EQUIP:
-				open_equipment_picker()
-				get_viewport().set_input_as_handled()
-				return
-			HUD.SideButton.CHAR:
-				toggle_char_panel()
-				get_viewport().set_input_as_handled()
-				return
-	# lobby 卡片"选择"按钮（CanvasLayer GUI 不工作，手动检测卡片区域）
-	if _lobby and _lobby.visible:
-		for card in _lobby.card_click_rects:
-			if card["rect"].has_point(pos):
-				_lobby.pick_card(card["idx"])
-				get_viewport().set_input_as_handled()
-				return
-
-
 ## Tab/C 键 → 角色面板；Q → 大招；E → 开启金币挑战
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed:

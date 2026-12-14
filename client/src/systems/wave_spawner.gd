@@ -140,7 +140,7 @@ func _spawn_one() -> void:
 			_apply_kind(enemy, kind, hp)
 	# Boss 出场：演出信号（HUD 横幅/大血条/氛围）+ 出场冲击波
 	if is_boss:
-		var boss_name: String = boss_debuffs.active().get("name", "???") if boss_debuffs != null and boss_debuffs.is_active() else "BOSS"
+		var boss_name: String = boss_debuffs.boss_name_for_wave(_wave) if boss_debuffs != null else "BOSS"
 		boss_spawned.emit(boss_name, enemy.max_hp, enemy)
 		var sw := Shockwave.new()
 		sw.global_position = enemy.global_position
