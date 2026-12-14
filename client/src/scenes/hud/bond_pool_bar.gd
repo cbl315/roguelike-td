@@ -20,6 +20,7 @@ const GROUP_NAMES := {
 var _root: HBoxContainer = null
 var _build = null
 var _pools = null
+var hud_ref: Control = null   # 由 GameManager 注入：点迷你卡 / 空槽时弹 HUD Toast 显示完整说明（触屏没有 hover）
 
 
 func setup(build, pools) -> void:
@@ -109,7 +110,7 @@ func _make_group(set_id: String, bids: Array) -> Control:
 
 func _make_empty_slot() -> Control:
 	var panel := Panel.new()
-	panel.custom_minimum_size = Vector2(58, 60)
+	panel.custom_minimum_size = Vector2(78, 62)
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.06, 0.08, 0.11, 0.5)
 	style.border_width_left = 2; style.border_width_right = 2
@@ -136,7 +137,7 @@ func _make_mini_card(bid: String, set_id: String) -> Control:
 	var rar: String = str(b.get("rarity", "N"))
 	var name: String = str(b.get("name", bid))
 	var panel := Panel.new()
-	panel.custom_minimum_size = Vector2(58, 60)
+	panel.custom_minimum_size = Vector2(78, 62)
 	var style := StyleBoxFlat.new()
 	var border: Color = GROUP_COLORS.get(set_id, Color.WHITE)
 	style.bg_color = Color(0.08, 0.1, 0.14, 0.85)
@@ -146,20 +147,30 @@ func _make_mini_card(bid: String, set_id: String) -> Control:
 	style.set_corner_radius_all(3)
 	panel.add_theme_stylebox_override("panel", style)
 	var lbl := Label.new()
-	lbl.text = name.substr(0, mini(4, name.length()))
+	# 78 宽能放 6 字 × 12 号：截到 8 字并自动换行（原先 58 宽截 4 字，名字基本认不出）
+	lbl.text = name.substr(0, mini(8, name.length()))
 	lbl.add_theme_font_size_override("font_size", GameTheme.FS_MICRO)
 	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
 	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	panel.add_child(lbl)
-	# tooltip：全名 + 效果文本 + 品质
+	# tooltip：全名 + 效果文本 + 品质；触屏没有 hover → 点击也弹一条 Toast
 	var eff_text: String = ""
 	if _pools != null:
 		eff_text = _pools._effect_to_text(b.get("effect", {}))
 	panel.tooltip_text = "[%s] %s\n%s" % [rar, name, eff_text]
-	panel.mouse_filter = Control.MOUSE_FILTER_PASS
+	panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	panel.gui_input.connect(func(ev: InputEvent):
+		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+			_inspect_bond(bid, rar, name, eff_text))
 	return panel
+
+
+func _inspect_bond(_bid: String, rar: String, name: String, eff_text: String) -> void:
+	if hud_ref != null and hud_ref.has_method("show_toast"):
+		var col: Color = GameTheme.RARITY.get(rar, GameTheme.TEXT_MAIN)
+		hud_ref.show_toast("【%s】%s：%s" % [rar, name, eff_text if eff_text != "" else "无属性效果"], col.lightened(0.2), 3.0)
 
 
 ## 组头徽章档位：按该体系已修境界（1-4 档：1-2/3-4/5-6/7+ 境）

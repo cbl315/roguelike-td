@@ -125,6 +125,7 @@ func _ready() -> void:
 	_bond_pool_bar = preload("res://src/scenes/hud/bond_pool_bar.gd").new()
 	add_child(_bond_pool_bar)
 	_bond_pool_bar.setup(_build, _pools)
+	_bond_pool_bar.hud_ref = _hud   # 触屏点迷你卡弹 Toast 用
 	# 大厅打开时底部羁绊池条也收起来（它在 CanvasLayer 8，大厅遮罩是半透明的，照着能透出来）
 	_lobby.visibility_changed.connect(func():
 		if _bond_pool_bar: _bond_pool_bar.visible = not _lobby.visible)

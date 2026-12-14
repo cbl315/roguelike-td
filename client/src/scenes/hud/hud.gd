@@ -193,6 +193,13 @@ var _result_button: Button = null # 「再来一局」——触屏入口，键�
 var _ult_bar: ProgressBar = null  # 大招能量条
 var _ult_caption: Label = null    # 大招条左侧的小字标签（不然容易和血条看混）
 var _lobby_open: bool = false     # 大厅打开时整组 HUD 收起（Lobby 调 set_lobby_open）
+var _info_backdrop: Panel = null  # 左上战况信息的半透明底板（裸文字叠在地板上时保证可读）
+var _pause_open: bool = false     # 暂停菜单打开中（HUD 是 ALWAYS，自己管暂停/恢复）
+var _pause_root: Control = null
+var _pause_dim: ColorRect = null
+var _pause_panel: PanelContainer = null
+var _pause_resume_btn: Button = null
+var _pause_mute_btn: Button = null
 var _forecast_label: Label = null # 下一个 Boss debuff 预告
 var _forecast_desc: Label = null  # 预告条下方：debuff 效果说明
 const NumFmt := preload("res://src/core/num_fmt.gd")   # 大数缩写（结算 / 面板共用口径）
@@ -243,6 +250,7 @@ var _fb_breakthrough: FeedbackPlayerLite = null   # 金闪+顿帧
 @onready var _hp_bar: ProgressBar = $TopRight/CoreHPBar
 @onready var _hp_label: Label = $TopRight/CoreHPLabel
 @onready var _side_buttons: VBoxContainer = $SideButtons
+@onready var _pause_btn: Button = $PauseButton
 @onready var _bond_btn: Button = $SideButtons/BondButton
 var _bond_quota_label: Label = null   # 「羁绊」按钮下的小字：每波原价额度（抽卡每波节流的规则提示）
 @onready var _equip_btn: Button = $SideButtons/EquipButton
@@ -268,6 +276,7 @@ func _ready() -> void:
 	_bond_btn.get_parent().add_child(quota_box)
 	_bond_btn.get_parent().move_child(quota_box, _bond_btn.get_index() + 1)
 	_char_btn.pressed.connect(_on_char_btn)
+	_pause_btn.pressed.connect(_open_pause_menu)
 	# 创建 Toast 提示（突破境界）
 	_toast_label = Label.new()
 	_toast_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
@@ -284,6 +293,20 @@ func _ready() -> void:
 	EventBus.boss_defeated.connect(_on_boss_defeated)
 	# 方案 A：暗色魔幻主题（全 HUD 控件统一样式）
 	theme = GameTheme.build_theme()
+	# 左上战况底板：半透明暗底 + 细边，放在最底层（z=-2），不挡任何点击
+	_info_backdrop = Panel.new()
+	var bd: StyleBoxFlat = GameTheme.make_panel_style(Color(0.04, 0.05, 0.09), Color(0.45, 0.52, 0.7, 0.28), 1, 10)
+	bd.bg_color.a = 0.55
+	bd.shadow_size = 0
+	_info_backdrop.add_theme_stylebox_override("panel", bd)
+	_info_backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_info_backdrop.offset_left = 16.0
+	_info_backdrop.offset_top = 10.0
+	_info_backdrop.offset_right = 734.0   # 包住「暂停」按钮右缘（710）+ 24 边距
+	_info_backdrop.offset_bottom = 210.0
+	_info_backdrop.z_index = -2
+	add_child(_info_backdrop)
+	move_child(_info_backdrop, 0)
 	_setup_ult_ui()
 	_setup_breakthrough_ui()
 	_setup_boss_ui()   # Boss UI（依赖 _breakthrough_layer，须在其后）
@@ -696,7 +719,7 @@ func _on_bond_devoured(path_id: String, realm_idx: int, realm_name: String) -> v
 	var name_map := {"zhutian": "遮天", "xingchenbian": "星辰变", "chongmei": "宠魅", "doupo": "斗破",
 		"generic_phys": "符文·战魂", "generic_magic": "符文·奥术", "generic_summon": "符文·灵契"}
 	var pname: String = name_map.get(path_id, path_id)
-	_queue_big_banner("◆ %s · %s 圆满 ◆\n（%d 境）" % [pname, realm_name, realm_idx], Color(1.0, 0.9, 0.5), true)
+	_queue_big_banner("◆ %s · %s 圆满 ◆\n已突破 %d 境" % [pname, realm_name, realm_idx], Color(1.0, 0.9, 0.5), true)
 
 
 func _setup_ult_ui() -> void:
@@ -917,11 +940,19 @@ func _unhandled_input(event: InputEvent) -> void:
 			restart_requested.emit()
 			return
 		if event.keycode == KEY_TAB or event.keycode == KEY_C:
+			if _pause_open:
+				return
 			char_panel_toggled.emit()
 			get_viewport().set_input_as_handled()
 		elif event.keycode == KEY_ESCAPE:
 			if is_char_panel_open():
 				char_panel_toggled.emit()
+				get_viewport().set_input_as_handled()
+			elif _pause_open:
+				_close_pause_menu()
+				get_viewport().set_input_as_handled()
+			elif not _lobby_open and not _result_shown:
+				_open_pause_menu()
 				get_viewport().set_input_as_handled()
 
 
@@ -1031,6 +1062,10 @@ func _ensure_result_ui() -> void:
 
 func show_result(won: bool, wave: int = 1, stats: Dictionary = {}) -> void:
 	_result_shown = true
+	if _pause_open:
+		_pause_open = false
+		if _pause_root != null:
+			_pause_root.visible = false
 	_ensure_result_ui()
 	hide_challenge_offer()   # 结算画面上不留波内的挑战按钮 / 进度行
 	_synergy_bar_wanted = false            # 常驻联动条同理（之后开合角色面板也不会把它带回来）
@@ -1147,6 +1182,10 @@ func set_status_labels_visible(on: bool) -> void:
 			l.visible = show
 	if _top_right != null:
 		_top_right.visible = show
+	if _info_backdrop != null:
+		_info_backdrop.visible = show
+	if _pause_btn != null:
+		_pause_btn.visible = show
 	_info_hidden = not show
 	_sync_info_overlays()
 
@@ -1156,6 +1195,122 @@ func set_lobby_open(on: bool) -> void:
 	_lobby_open = on
 	if _side_buttons != null:
 		_side_buttons.visible = not on and not _result_shown
+
+
+## 暂停菜单：全屏压暗 + 居中面板（继续游戏 / 音效开关）。
+## 触屏没有键盘，左上「暂停」按钮和结算的「再来一局」一样是移动端入口；ESC 等价。
+func _ensure_pause_ui() -> void:
+	if _pause_root != null and is_instance_valid(_pause_root):
+		return
+	_pause_dim = ColorRect.new()
+	_pause_dim.color = Color(0.02, 0.02, 0.05, 0.78)
+	_pause_dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_pause_dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(_pause_dim)
+	_pause_root = CenterContainer.new()
+	_pause_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_pause_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_pause_root)
+	_pause_panel = PanelContainer.new()
+	_pause_panel.custom_minimum_size = Vector2(560, 0)
+	_pause_panel.add_theme_stylebox_override("panel", GameTheme.panel_style())
+	_pause_root.add_child(_pause_panel)
+	var margin := MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 28)
+	margin.add_theme_constant_override("margin_right", 28)
+	margin.add_theme_constant_override("margin_top", 24)
+	margin.add_theme_constant_override("margin_bottom", 24)
+	_pause_panel.add_child(margin)
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 12)
+	margin.add_child(vbox)
+	var title := Label.new()
+	title.text = "暂停"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", GameTheme.FS_TITLE)
+	title.add_theme_color_override("font_color", GameTheme.ACCENT)
+	GameTheme.make_bold(title)
+	vbox.add_child(title)
+	var tip := Label.new()
+	tip.text = "游戏已暂停"
+	tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	tip.add_theme_font_size_override("font_size", GameTheme.FS_BODY)
+	tip.add_theme_color_override("font_color", GameTheme.TEXT_DIM)
+	vbox.add_child(tip)
+	_pause_resume_btn = Button.new()
+	_pause_resume_btn.text = "继续游戏（ESC）"
+	_pause_resume_btn.custom_minimum_size = Vector2(420, 64)
+	_pause_resume_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_pause_resume_btn.add_theme_font_size_override("font_size", GameTheme.FS_XL)
+	_pause_resume_btn.focus_mode = Control.FOCUS_NONE
+	_pause_resume_btn.pressed.connect(_close_pause_menu)
+	vbox.add_child(_pause_resume_btn)
+	_pause_mute_btn = Button.new()
+	_pause_mute_btn.custom_minimum_size = Vector2(420, 56)
+	_pause_mute_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_pause_mute_btn.add_theme_font_size_override("font_size", GameTheme.FS_LG)
+	_pause_mute_btn.focus_mode = Control.FOCUS_NONE
+	_pause_mute_btn.pressed.connect(_toggle_pause_mute)
+	vbox.add_child(_pause_mute_btn)
+	var key_hint := Label.new()
+	key_hint.text = "M 键也可静音 · ESC 继续"
+	key_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	key_hint.add_theme_font_size_override("font_size", GameTheme.FS_SMALL)
+	key_hint.add_theme_color_override("font_color", GameTheme.TEXT_DIM)
+	vbox.add_child(key_hint)
+	_pause_root.visible = false
+
+
+func _sync_pause_mute() -> void:
+	if _pause_mute_btn != null:
+		_pause_mute_btn.text = "音效：%s" % ("关" if SoundManager.muted else "开")
+
+
+func _toggle_pause_mute() -> void:
+	SoundManager.set_muted(not SoundManager.muted)
+	if not SoundManager.muted:
+		SoundManager.play("ui_click", -6.0)
+	_sync_pause_mute()
+
+
+func _open_pause_menu() -> void:
+	if _pause_open or _result_shown or _lobby_open or is_char_panel_open():
+		return
+	if get_tree().paused:
+		return
+	_ensure_pause_ui()
+	_pause_open = true
+	_sync_pause_mute()
+	_pause_root.visible = true
+	_side_buttons.visible = false
+	_set_pool_bar_visible(false)
+	set_status_labels_visible(false)   # 同时收起左上 / 右上 / 暂停按钮 / 挑战 / 联动条
+	get_tree().paused = true
+
+
+func _close_pause_menu() -> void:
+	if not _pause_open:
+		return
+	_pause_open = false
+	if _pause_root != null:
+		_pause_root.visible = false
+	if not _result_shown:
+		get_tree().paused = false
+		set_status_labels_visible(true)
+		if _side_buttons != null:
+			_side_buttons.visible = not _lobby_open
+		_set_pool_bar_visible(true)
+
+
+## 底部羁绊池条挂在 GameManager 下（CanvasLayer 8），HUD 通过路径取一下显隐（暂停 / 恢复时用）。
+func _set_pool_bar_visible(on: bool) -> void:
+	var gm: Node = get_node_or_null("../../GameManager")
+	if gm != null and "_bond_pool_bar" in gm and gm._bond_pool_bar != null:
+		gm._bond_pool_bar.visible = on
+
+
+func is_pause_menu_open() -> bool:
+	return _pause_open
 
 
 func is_char_panel_open() -> bool:

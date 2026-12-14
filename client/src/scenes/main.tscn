@@ -100,6 +100,17 @@ offset_bottom = 132.0
 theme = SubResource("Theme_hud")
 text = "金币: 0"
 
+[node name="PauseButton" type="Button" parent="UILayer/HUD" unique_id=991001]
+layout_mode = 0
+offset_left = 600.0
+offset_top = 16.0
+offset_right = 710.0
+offset_bottom = 56.0
+focus_mode = 0
+theme = SubResource("Theme_hud")
+theme_override_font_sizes/font_size = 16
+text = "暂停"
+
 [node name="SideButtons" type="VBoxContainer" parent="UILayer/HUD" unique_id=1550863080]
 layout_mode = 1
 anchor_top = 1.0
