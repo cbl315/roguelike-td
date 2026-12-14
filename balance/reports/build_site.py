@@ -8,6 +8,7 @@
   site/intents.html      设计意图：targets.yaml × 实测读数（达标 / 偏离 / 挂起 / 待补）+ 历史变化
   site/rules.html        现行规则速览（数值从 yaml 读）
   site/curves.html       30 波曲线 + 图 + 数据表
+  site/builds.html       构筑：终局收敛 / 起始体系 / 词条影响 / 成型节奏 / 代表种子时间线
   site/run.html          通关模拟：两个画像 + 四起点矩阵
   site/economy.html      大厅购买（真实对局的逐波收入 / 操作 / 剩金）
   site/walkthrough.html  第 15 波公式走查 + 图
@@ -41,6 +42,7 @@ except ImportError:   # 直接运行 reports/build_site.py
 
 REPO = "https://github.com/cbl315/roguelike-td"
 PROFILE_LABEL = {"greedy": "贪心（会玩的）", "novice": "新手"}
+SHORT_PROFILE = {"greedy": "贪心", "novice": "新手"}
 PROFILE_NOTE = {
     "greedy": "追最优卡；装备词条只看输出（在满配构筑上按真实伤害公式实算），有输出词条一定拿，一张净正的都没有才按金币估值",
     "novice": "买得散、不追最优；会同时修几个体系；装备词条只按金币估值",
@@ -89,6 +91,12 @@ table.intents td{vertical-align:top}
 table.intents td.text,table.intents th.text{text-align:left}
 table.intents td:not(.text),table.intents th:not(.text){white-space:nowrap}
 .delta{font-family:'SF Mono',Consolas,monospace}
+.scroll{overflow-x:auto}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 12px}
+.chip{display:inline-block;padding:2px 9px;border:1px solid var(--border);border-radius:999px;font-size:.78rem;background:#1f2335;max-width:100%;line-height:1.5}
+.chip b{color:var(--accent);margin-right:4px}
+.chip.bad{border-color:#f7768e66;color:var(--bad)}
+.chip.good{border-color:#9ece6a66;color:var(--good)}
 .entries{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
 .entry{display:block;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:14px 16px;text-decoration:none;color:var(--txt)}
 .entry:hover{border-color:var(--accent)}
@@ -117,6 +125,7 @@ a{color:var(--accent)}
 NAV = [
     ("index", "index.html", "总览"),
     ("intents", "intents.html", "设计意图"),
+    ("builds", "builds.html", "构筑"),
     ("rules", "rules.html", "现行规则"),
     ("curves", "curves.html", "波次曲线"),
     ("run", "run.html", "通关模拟"),
@@ -196,6 +205,7 @@ def _tag(status: str) -> str:
 
 
 _INTENT_TAG_TEXT = {"ok": "达标", "edge": "贴线", "off": "偏离", "info": "观察", "no_data": "无读数", "suspended": "挂起"}
+TENDENCY_LABELS_TEXT = {"output": "输出流", "economy": "经济流", "mixed": "混合流", "none": "无词条"}
 _INTENT_TAG_MARK = {"ok": "✅", "edge": "≈", "off": "❌", "info": "·", "no_data": "❓", "suspended": "⏸"}
 
 
@@ -331,6 +341,7 @@ def render_index() -> str:
         f'<a class="entry" href="{href}"><b>{label}</b><br>{desc}</a>'
         for href, label, desc in [
             ("intents.html", "设计意图", "设计预期 → 指标 → 目标带：对照实测读数，看达标 / 偏离 / 挂起 + 历史变化"),
+            ("builds.html", "构筑", "终局收敛 / 起始体系 / 词条影响 / 成型节奏 / 代表种子时间线"),
             ("rules.html", "现行规则", "开局、升境、抽卡价格、收入与金币挑战、曲线结构——数值直接读 yaml"),
             ("curves.html", "波次曲线", "30 波血量 / 所需 DPS 表与图"),
             ("run.html", "通关模拟", "两个画像的通关率、死亡分布、购买节奏 + 四起点矩阵"),
@@ -373,6 +384,19 @@ def render_index() -> str:
   <p><a href="intents.html">看全部意图 · 观察指标 · 历史变化 →</a></p>
 </div>"""
 
+    build_html = ""
+    if run and run.get("builds") and "greedy" in run["builds"]:
+        gs = run["builds"]["greedy"]["summary"]
+        build_html = f"""
+<h2>构筑</h2>
+<div class="card">
+  <p>会玩的终局 <b>{_pct(gs['all_paths_maxed_share'], 0)}</b> 的局修满全部体系、<b>{_pct(gs['all_synergies_share'], 0)}</b> 触发全部联动——
+  构筑在终局几乎收敛成同一张脸；分化在<b>起始体系</b>、<b>词条</b>与<b>成型节奏</b>。
+  首条联动中位 <b>{_opt_wave(gs['median_first_synergy_wave'])}</b>、首条 EX 中位 <b>{_opt_wave(gs['median_first_ex_wave'])}</b>，
+  共 <b>{gs['distinct_affix_combos']}</b> 种词条组合，<b>{_pct(gs['curse_run_share'], 0)}</b> 的局带诅咒。</p>
+  <p><a href="builds.html">看构筑总览 / 词条影响 / 代表种子时间线 →</a></p>
+</div>"""
+
     # 「已知待决」里的读数：没有 run.json 时留白，不让首页整页报错
     win_g = _pct(g["win_rate"]) if run else "—"
     win_n = _pct(run["profiles"]["novice"]["win_rate"]) if run else "—"
@@ -387,6 +411,7 @@ def render_index() -> str:
 <p class="subtitle">数值验证报告 · 每次 push 到 main 由 GitHub Actions 重跑脚本、重建本页</p>
 <div class="card"><div class="grid">{''.join(stats)}</div></div>
 {intent_html}
+{build_html}
 <h2>一眼看现状</h2>
 {now_html}
 <h2>各页入口</h2>
@@ -748,6 +773,330 @@ def render_run() -> str:
     return _page("通关模拟", body, "run")
 
 
+# ── 构筑 ──
+
+
+def _opt_wave(x) -> str:
+    return "—" if x is None else f"w{x:g}"
+
+
+def _ratio(x) -> str:
+    if x is None:
+        return "—"
+    if x >= 1000:
+        return _sci(x, 2) + "×"
+    if x >= 100:
+        return f"{x:.0f}×"
+    return f"{x:.1f}×"
+
+
+def _lift(x) -> str:
+    if x is None:
+        return "—"
+    sign = "+" if x > 0 else "−" if x < 0 else ""
+    return f"{sign}{intents_mod.format_value(abs(x), 'pp')}"
+
+
+def _timeline_chips(tl: dict, meta: dict) -> str:
+    """把代表种子的关键事件按波次拼成 chips：体系解锁 / 修满、符文 2·4 境、词条 / 诅咒、联动、买完全部。"""
+    events: list[tuple[int, str]] = []
+    paths = meta.get("paths", {})
+    main_paths = set(meta.get("main_paths", []))
+    runes = set(meta.get("runes", []))
+    affixes = meta.get("affixes", {})
+    synergies = meta.get("synergies", {})
+    for wave, pid, lvl in tl.get("realm_events", []):
+        wave, lvl = int(wave), int(lvl)
+        info = paths.get(pid)
+        if not info:
+            continue
+        if lvl == 0 and pid in main_paths:
+            events.append((wave, f"解锁 {info['name']}"))
+        elif pid in main_paths and lvl >= info["n_realms"]:
+            events.append((wave, f"修满 {info['name']}"))
+        elif pid in runes and lvl == 2:
+            events.append((wave, f"{info['name']} 2 境"))
+    for wave, aid in tl.get("affix_events", []):
+        info = affixes.get(aid, {})
+        name = info.get("name", aid)
+        events.append((int(wave), ("诅咒 " if info.get("is_curse") else "词条 ") + name))
+    first_syn = tl.get("first_synergy_wave")
+    for wave, sid in tl.get("synergy_events", []):
+        info = synergies.get(sid, {})
+        if info.get("is_ex") or int(wave) == first_syn:
+            events.append((int(wave), info.get("name", sid)))
+    if tl.get("done_wave") and tl["done_wave"] != 99:
+        events.append((int(tl["done_wave"]), "买完全部内容"))
+    grouped: dict[int, list[str]] = {}
+    for wave, text in sorted(events, key=lambda x: x[0]):
+        grouped.setdefault(wave, [])
+        if text not in grouped[wave]:
+            grouped[wave].append(text)
+    chips = "".join(
+        f'<span class="chip"><b>w{w}</b>' + " · ".join(_esc(t) for t in grouped[w]) + "</span>"
+        for w in sorted(grouped))
+    result = ('<span class="chip good">通关</span>' if tl.get("won")
+              else f'<span class="chip bad">w{tl.get("death_wave")} 阵亡</span>')
+    return chips + result
+
+
+def _build_timeline_cards(builds: dict, prof: str, meta: dict) -> str:
+    cards = []
+    for tl in builds.get(prof, {}).get("timelines", []):
+        img = f"assets/build_timeline_{prof}_{tl.get('seed')}.png"
+        cards.append(f"""
+<div class="card">
+  <h3>{PROFILE_LABEL.get(prof, prof)} · {_esc(tl.get('start_name', ''))} · 种子 #{tl.get('seed')}
+  <span class="mut" style="font-size:.8rem;font-weight:400">首联动 {_opt_wave(tl.get('first_synergy_wave'))} ·
+  首 EX {_opt_wave(tl.get('first_ex_wave'))} · 装备 +{tl.get('equip_level', '—')}</span></h3>
+  <div class="chips">{_timeline_chips(tl, meta)}</div>
+  <img src="{img}" alt="代表种子 #{tl.get('seed')} 时间线">
+</div>""")
+    return "".join(cards) or '<p class="subtitle">没有可用的代表种子。</p>'
+
+
+def render_builds() -> str:
+    d = _try_load("run")
+    if not d:
+        return _page("构筑", _missing("通关模拟（run.json，构筑统计来自它）"), "builds")
+    builds = d.get("builds")
+    if not builds:
+        return _page("构筑", _missing("构筑统计（run.json 的 builds 段，重跑 build_all.py）"), "builds")
+    meta = builds.get("meta") or {}
+    profiles = [p for p in ("greedy", "novice") if p in builds]
+    role_label = {"output": "输出", "economy": "经济", "survival": "生存"}
+    label = lambda p: PROFILE_LABEL.get(p, p)
+
+    # 第一屏：两个画像的终局与成型摘要
+    kpi = ""
+    if "greedy" in builds:
+        gs, gp = builds["greedy"]["summary"], d["profiles"]["greedy"]
+        kpi = f"""
+<div class="card"><div class="grid">
+  <div class="stat"><div class="num">{_pct(gp['win_rate'])}</div><div class="lbl">会玩的通关率</div></div>
+  <div class="stat"><div class="num">{_pct(gs['all_paths_maxed_share'])}</div><div class="lbl">终局修满 7/7 体系</div></div>
+  <div class="stat"><div class="num">{_pct(gs['all_synergies_share'])}</div><div class="lbl">终局触发 11/11 联动</div></div>
+  <div class="stat"><div class="num">{_opt_wave(gs['median_first_synergy_wave'])}</div><div class="lbl">首条联动中位波次</div></div>
+  <div class="stat"><div class="num">{_pct(gs['curse_run_share'])}</div><div class="lbl">有诅咒的局</div></div>
+</div></div>"""
+
+    summary_rows = ""
+    for key, title, fn in (
+        ("win_rate", "通关率", lambda p: _pct(d["profiles"][p]["win_rate"])),
+        ("all_paths_maxed_share", "终局修满全部体系（7/7）", lambda p: _pct(builds[p]["summary"]["all_paths_maxed_share"])),
+        ("all_synergies_share", "终局触发全部联动（11/11）", lambda p: _pct(builds[p]["summary"]["all_synergies_share"])),
+        ("median_first_synergy_wave", "首条联动中位波次", lambda p: _opt_wave(builds[p]["summary"]["median_first_synergy_wave"])),
+        ("median_first_ex_wave", "首条 EX 中位波次", lambda p: _opt_wave(builds[p]["summary"]["median_first_ex_wave"])),
+        ("median_done_wave", "买完全部内容中位波次（只算买完的局）", lambda p: _opt_wave(builds[p]["summary"]["median_done_wave"])),
+        ("median_affixes", "每局词条数中位", lambda p: f"{builds[p]['summary']['median_affixes']:g}" if builds[p]['summary']['median_affixes'] is not None else "—"),
+        ("curse_run_share", "有诅咒的局占比", lambda p: _pct(builds[p]["summary"]["curse_run_share"])),
+        ("distinct_affix_combos", "出现过的词条组合数", lambda p: str(builds[p]["summary"]["distinct_affix_combos"])),
+        ("top_affix_combo_share", "最高频词条组合占比", lambda p: _pct(builds[p]["summary"]["top_affix_combo_share"])),
+    ):
+        summary_rows += (f"<tr><td class='text'>{title}</td>"
+                         + "".join(f"<td>{fn(p)}</td>" for p in profiles) + "</tr>")
+    summary_table = ("<div class='scroll'><table><thead><tr><th class='text'>指标</th>"
+                     + "".join(f"<th>{label(p)}</th>" for p in profiles)
+                     + f"</tr></thead><tbody>{summary_rows}</tbody></table></div>")
+
+    # 起始体系
+    start_rows = ""
+    for p in profiles:
+        for row in builds[p]["by_start"]:
+            hr = row["headroom"]
+            start_rows += (f"<tr><td>{label(p)}</td><td class='text'>{_esc(row['name'])}</td><td>{row['n_runs']}</td>"
+                           f"<td>{_pct(row['share'])}</td><td>{_pct(row['win_rate'])}</td>"
+                           f"<td>{_pct(row['formed_by_w20_share'])}</td>"
+                           f"<td>{_opt_wave(row['median_first_synergy_wave'])}</td>"
+                           f"<td>{_opt_wave(row['median_death_wave'])}</td>"
+                           f"<td>{_ratio(hr['w20']['median'])}</td><td>{_ratio(hr['w25']['median'])}</td>"
+                           f"<td>{_ratio(hr['w28']['median'])}</td></tr>")
+    start_table = f"""<div class="scroll"><table><thead><tr><th>画像</th><th class="text">起始体系</th><th>局数</th>
+<th>占比</th><th>胜率</th><th>w20 前已有联动</th><th>首联动中位</th><th>中位死波</th>
+<th>w20 余量</th><th>w25 余量</th><th>w28 余量</th></tr></thead><tbody>{start_rows}</tbody></table></div>"""
+
+    # 成型节奏
+    timing_buckets = builds.get("greedy", {}).get("timing", {}).get("buckets", [])
+    if not timing_buckets and builds.get("novice"):
+        timing_buckets = builds["novice"]["timing"]["buckets"]
+    timing_rows = ""
+    for i, b in enumerate(timing_buckets):
+        cells = f"<td class='text'>{_esc(b['label'])}</td>"
+        for p in profiles:
+            pb = builds[p]["timing"]["buckets"][i] if i < len(builds[p]["timing"]["buckets"]) else None
+            cells += (f"<td>{pb['n_runs']}</td><td>{_pct(pb['share'])}</td><td>{_pct(pb['win_rate'])}</td>"
+                      if pb else "<td>—</td><td>—</td><td>—</td>")
+        timing_rows += f"<tr>{cells}</tr>"
+    short = lambda p: SHORT_PROFILE.get(p, p)
+    timing_head = "<th class='text'>首条联动触发</th>" + "".join(
+        f"<th>{short(p)} 局数</th><th>{short(p)} 占比</th><th>{short(p)} 胜率</th>" for p in profiles)
+    timing_table = f"""<div class="scroll"><table><thead><tr>{timing_head}</tr></thead><tbody>{timing_rows}</tbody></table></div>"""
+
+    # 联动首次触发
+    syn_rows = ""
+    syn_by_prof = {p: {x["id"]: x for x in builds[p]["synergies"]} for p in profiles}
+    for sid, info in meta.get("synergies", {}).items():
+        cells = (f"<tr><td class='text'>{_esc(info['name'])}</td>"
+                 f"<td><span class='rarity-{_esc(info.get('rarity', 'N'))}'>{_esc(info.get('rarity', 'N'))}</span></td>")
+        for p in profiles:
+            r = syn_by_prof[p].get(sid)
+            cells += (f"<td>{_pct(r['trigger_rate'], 0)}</td><td>{_opt_wave(r['median_wave'])}</td>"
+                      if r else "<td>—</td><td>—</td>")
+        syn_rows += cells + "</tr>"
+    syn_head = "<th class='text'>联动</th><th>稀有度</th>" + "".join(
+        f"<th>{short(p)} 触发率</th><th>{short(p)} 首亮中位</th>" for p in profiles)
+    syn_table = f"<div class='scroll'><table><thead><tr>{syn_head}</tr></thead><tbody>{syn_rows}</tbody></table></div>"
+
+    # 词条影响表
+    affix_by_prof = {p: {a["id"]: a for a in builds[p]["affixes"]} for p in profiles}
+    all_affix_ids = [a["id"] for a in builds.get("greedy", builds[profiles[0]])["affixes"]]
+    all_affix_ids = sorted(all_affix_ids, key=lambda aid: (
+        -max(affix_by_prof[p].get(aid, {}).get("pick_rate", 0) or 0 for p in profiles),
+        all_affix_ids.index(aid)))
+    affix_rows = ""
+    for aid in all_affix_ids:
+        info = meta.get("affixes", {}).get(aid, {})
+        if not any((affix_by_prof[p].get(aid, {}).get("n_runs") or 0) > 0 for p in profiles):
+            continue
+        cells = (f"<tr><td class='text'>{_esc(info.get('name', aid))}</td>"
+                 f"<td class='text'>{role_label.get(info.get('role'), info.get('role'))}"
+                 + ("·诅咒" if info.get("is_curse") else "") + "</td>")
+        for p in profiles:
+            r = affix_by_prof[p].get(aid, {})
+            cells += (f"<td>{_pct(r.get('pick_rate'))}</td><td>{_pct(r.get('win_rate_with'))}</td>"
+                      f"<td>{_lift(r.get('lift'))}</td><td>{_opt_wave(r.get('median_pick_wave'))}</td>")
+        affix_rows += cells + "</tr>"
+    affix_head = "<th class='text'>词条</th><th class='text'>类型</th>" + "".join(
+        f"<th>{short(p)} 选择率</th><th>{short(p)} 拿胜率</th><th>{short(p)} 提升</th><th>{short(p)} 取得中位</th>"
+        for p in profiles)
+    affix_table = f"""<div class="scroll"><table><thead><tr>{affix_head}</tr></thead><tbody>{affix_rows}</tbody></table></div>"""
+
+    # 倾向 / 诅咒
+    tend_rows = ""
+    tend_by_prof = {p: {x["id"]: x for x in builds[p]["by_tendency"]} for p in profiles}
+    for key in ("output", "economy", "mixed", "none"):
+        cells = f"<tr><td class='text'>{TENDENCY_LABELS_TEXT[key]}</td>"
+        for p in profiles:
+            r = tend_by_prof[p].get(key)
+            cells += (f"<td>{r['n_runs']}</td><td>{_pct(r['share'])}</td><td>{_pct(r['win_rate'])}</td>"
+                      if r else "<td>—</td><td>—</td><td>—</td>")
+        tend_rows += cells + "</tr>"
+    tend_head = "<th class='text'>词条倾向</th>" + "".join(
+        f"<th>{short(p)} 局数</th><th>{short(p)} 占比</th><th>{short(p)} 胜率</th>" for p in profiles)
+    curse_rows = ""
+    curse_by_prof = {p: builds[p]["by_curse"] for p in profiles}
+    for i in range(3):
+        cells = f"<tr><td class='text'>{['0 张', '1 张', '2+ 张'][i]}</td>"
+        for p in profiles:
+            b = curse_by_prof[p][i] if i < len(curse_by_prof[p]) else None
+            cells += (f"<td>{b['n_runs']}</td><td>{_pct(b['share'])}</td><td>{_pct(b['win_rate'])}</td>"
+                      if b else "<td>—</td><td>—</td><td>—</td>")
+        curse_rows += cells + "</tr>"
+    curse_head = "<th class='text'>诅咒数量</th>" + "".join(
+        f"<th>{short(p)} 局数</th><th>{short(p)} 占比</th><th>{short(p)} 胜率</th>" for p in profiles)
+    tend_tables = f"""<div class="scroll"><table><thead><tr>{tend_head}</tr></thead><tbody>{tend_rows}</tbody></table></div>
+<div class="scroll"><table><thead><tr>{curse_head}</tr></thead><tbody>{curse_rows}</tbody></table></div>"""
+
+    combo_bits = []
+    for p in profiles:
+        s_ = builds[p]["summary"]
+        combo_bits.append(f"{label(p)} {s_['n_runs']} 局出现 {s_['distinct_affix_combos']} 种词条组合、"
+                          f"最高频组合只占 {_pct(s_['top_affix_combo_share'])}")
+    combo_html = (f"<p class='subtitle'>词条组合非常碎片化：{'；'.join(combo_bits)}。"
+                  "按单条词条和倾向角色看比背组合更有意义。</p>")
+
+    # 起始体系 × 词条倾向矩阵
+    matrix_parts = []
+    for p in profiles:
+        rows_st = builds[p].get("start_tendency", [])
+        if not rows_st:
+            continue
+        base_wr = d["profiles"][p]["win_rate"]
+        m_rows = ""
+        for row in rows_st:
+            cells = f"<tr><td class='text'><b>{_esc(row['name'])}</b></td>"
+            for key in ("output", "economy", "mixed", "none"):
+                c = row["cells"].get(key)
+                if not c:
+                    cells += "<td class='mut'>—</td>"
+                else:
+                    wr = c["win_rate"]
+                    cls = "good" if wr >= base_wr + 0.05 else "bad" if wr <= base_wr - 0.05 else ""
+                    cells += f"<td><b class='{cls}'>{_pct(wr, 0)}</b><div class='mut'>n={c['n_runs']}</div></td>"
+            m_rows += cells + "</tr>"
+        matrix_parts.append(
+            f"<h3>{label(p)} <span class='mut' style='font-size:.8rem;font-weight:400'>总通关率 {_pct(base_wr)}</span></h3>"
+            f"<div class='scroll'><table><thead><tr><th class='text'>起始体系</th>"
+            + "".join(f"<th>{TENDENCY_LABELS_TEXT[k]}</th>" for k in ("output", "economy", "mixed", "none"))
+            + f"</tr></thead><tbody>{m_rows}</tbody></table></div>")
+    matrix_html = "".join(matrix_parts) or "<p class='subtitle'>没有构筑矩阵数据。</p>"
+
+    # 代表种子时间线
+    greedy_tl = _build_timeline_cards(builds, "greedy", meta) if "greedy" in builds else ""
+    novice_tls = builds.get("novice", {}).get("timelines", [])
+    novice_tl = (_build_timeline_cards(builds, "novice", meta) if novice_tls else "")
+    novice_block = (f"<details><summary>新手画像的代表种子（{len(novice_tls)} 条：多在前中期倒下）</summary>"
+                    f"{novice_tl}</details>") if novice_tl else ""
+
+    body = f"""
+<p class="subtitle">构筑在这款游戏里<b>不是终局快照</b>：会玩的买完全部内容后 7 个体系全修满、11 条联动全触发，
+终局状态几乎收敛成同一个样子。真正分化的是<b>起始体系</b>（决定伤害类型与开局节奏）、<b>装备里程碑词条</b>
+（4 次三选一：输出 / 经济 / 生存 / 诅咒）和<b>成型节奏</b>（首条联动 / 首条 EX 在哪一波亮）。
+本页数据来自标准种子 400 局 × 两个画像；代表种子每个起始体系挑一局。</p>
+{kpi}
+
+<h2>两个画像对照</h2>
+<div class="card">{summary_table}
+<p class="note">「终局修满 7/7 体系」= 4 个主体系各 9 境 + 3 条符文各 4 境都修满；「全联动 11/11」= 触发 synergies.yaml 全部联动。
+这两个数很高本身就是构筑收敛的信号：想拉长 build 差异，得从这里入手。</p></div>
+
+<h2>起始体系</h2>
+<div class="card">
+<p class="subtitle">按本局第一个种子解锁的体系（= 起始体系，也决定弹道伤害类型）分组。
+「w20 前已有联动」= 首条联动在 w20 及以前触发的局占比；余量 = 玩家 DPS 中位 ÷ 该波所需 DPS（只算打到该波的局）。</p>
+{start_table}
+<p class="note">注：这是标准种子 0..399 里实际抽到的起始体系分布，不是上面的「四起点矩阵」（那是强制固定第一个种子）。</p></div>
+
+<h2>构筑矩阵：起始体系 × 词条倾向</h2>
+<div class="card">
+<p class="subtitle">词条倾向按本局拿到的 4 条装备里程碑词条分类（输出 / 经济 / 生存；诅咒另标）。
+每格是 胜率（小字：局数）。颜色相对该画像总通关率：高出 5 个点以上绿、低 5 个点以上红。</p>
+{matrix_html}
+<p class="note">贪心的「输出流」占 86%，新手「经济流」占 72.5%——倾向本身被画像策略强烈影响；
+新手侧「输出流」反而更弱（28%），因为新手拿输出词条往往意味着没拿成经济滚雪球，同时早死样本也多。别把倾向当因果。</p></div>
+
+<h2>成型节奏</h2>
+<div class="card">
+<img src="assets/builds_timing.png" alt="首条联动触发波次分布与胜率">
+{timing_table}
+<p class="note">首条联动一般在「起始体系修满」那一波触发（SSR 联动只要求修满体系）；EX 还要看对应符文是否到 2/4 境。
+越早成型胜率越高，但注意这是相关性：抽得顺的局通常也死得晚。</p></div>
+
+<h2>联动首次触发</h2>
+<div class="card">
+{syn_table}
+<p class="note">终局两条画像的多数通关局都会触发全部联动；这张表看的是<b>各条联动第一次亮起的波次</b>——EX 比 SSR 晚一步，因为要等符文。</p></div>
+
+<h2>词条构筑</h2>
+<div class="card">
+<img src="assets/builds_affix.png" alt="词条选择率与胜率提升">
+{affix_table}
+<p class="note">「提升」= 拿了该词条的局胜率 − 没拿的局胜率（百分点），是观察性口径：贪心画像会主动按输出估值拿输出词条，
+所以输出词条的提升还混着「会玩的更会选」；不要直接当因果。词条角色按机制归主角色，诅咒另标。</p>
+</div>
+<h3>词条倾向与诅咒</h3>
+<div class="card">{tend_tables}</div>
+<h3>词条组合分散度</h3>
+<div class="card">{combo_html}</div>
+
+<h2>代表种子时间线</h2>
+<p class="subtitle">每个起始体系挑一局：优先通关局里首条联动最接近组中位的；没有通关局就挑死波最接近组中位的。
+时间线上方是 DPS（本局 vs 所需，对数轴），下方是英雄血量%；虚线标首联动 / 首 EX / 买完全部 / 阵亡。</p>
+{greedy_tl}
+{novice_block}"""
+    return _page("构筑", body, "builds")
+
+
 # ── 大厅购买 ──
 
 
@@ -1060,6 +1409,7 @@ def build_site() -> Path:
     pages = {
         "index.html": render_index(),
         "intents.html": render_intents(),
+        "builds.html": render_builds(),
         "rules.html": render_rules(),
         "curves.html": render_curves(),
         "run.html": render_run(),

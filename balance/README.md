@@ -65,6 +65,7 @@ uv run python reports/history.py --record
   怪血曲线没动——会躲的英雄不吃怪血，难度只能从「每一下挨多痛」加。
 - **数值报告站点**（`reports/build_all.py` → `site/`，发布在 https://cbl315.github.io/roguelike-td/ ）：设计意图、现行规则、波次曲线、通关模拟、大厅购买、公式走查、数据表。
   - **设计意图**（`data/targets.yaml` + `reports/intents.py`）：把「预期 → 指标 → 目标带」写成数据，对照实测 JSON 判 `ok / edge / off / info / no_data / suspended`；`level: must` 出带且未挂起 → CI 门禁失败；`intents.py --step-summary` 写 Actions 摘要。
+  - **构筑**（`reports/build_report.py` → `run.json` 的 `builds` 段）：终局收敛度（会玩的 97.5% 修满 7/7 体系、触发 11/11 联动）、起始体系 × 词条倾向矩阵、词条选择率 / 胜率提升 / 诅咒影响、首条联动与首条 EX 的成型节奏、按起始体系挑代表种子的时间线（DPS / 血量 + 境界 / 词条 / 联动事件）。
   - **历史与变化**（`reports/history.py` + `history.jsonl`，入库）：main 构建自动追加本次指标 + 参数快照；站点展示「上一版 → 本版」的指标变化和 `waves.yaml` / `economy.yaml` 等参数 diff。
   - **CI 预览**：PR 上同样构建并上传 `site` 预览 artifact（不部署）；`run.json`（3200 局模拟）按数据 + 模拟器源码哈希缓存，未命中才重跑（`build_all.py --reuse-run`）。
 - **两端公式对拍**（`reports/gen_vectors.py` → `client/tests/fixtures/spec_vectors.json`）：Python SSOT 生成期望值，Python 侧 `tests/test_spec_vectors.py` 防过期，客户端 headless `client/tests/test_spec_vectors.gd` 逐项实算比对（30 波曲线 / 伤害主公式 / 经济公式）。
@@ -95,6 +96,7 @@ balance/
   validate.py          一键验证；run_report.py / diag_paths.py / scan_params.py 见上
   reports/             报告 + 站点生成器（build_all.py 一键；build_site.py 渲染 site/，charts.py 出图）
     intents.py           设计意图评估 + CI 门禁 + Markdown 摘要
+    build_report.py      构筑统计（起始体系 / 词条 / 成型节奏 / 联动首亮 / 代表种子时间线 → run.json 的 builds）
     history.py           指标历史记录 / 参数 diff
     gen_vectors.py       两端公式对拍向量生成（写 client/tests/fixtures/spec_vectors.json）
   tests/               单测（含 GDD §8 走查基线、两端效果键对照、对拍向量守卫、设计意图 / 历史 / 站点生成器回归）

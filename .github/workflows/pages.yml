@@ -40,7 +40,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: balance/reports/out/run.json
-          key: run-json-${{ runner.os }}-${{ hashFiles('balance/data/waves.yaml', 'balance/data/economy.yaml', 'balance/data/bonds.yaml', 'balance/data/equipment.yaml', 'balance/data/synergies.yaml', 'balance/data/boss_debuffs.yaml', 'balance/data/consumables.yaml', 'balance/data/skills.yaml', 'balance/td_balance/**/*.py', 'balance/reports/run_report.py') }}
+          key: run-json-${{ runner.os }}-${{ hashFiles('balance/data/waves.yaml', 'balance/data/economy.yaml', 'balance/data/bonds.yaml', 'balance/data/equipment.yaml', 'balance/data/synergies.yaml', 'balance/data/boss_debuffs.yaml', 'balance/data/consumables.yaml', 'balance/data/skills.yaml', 'balance/td_balance/**/*.py', 'balance/reports/run_report.py', 'balance/reports/build_report.py') }}
 
       - name: Install CJK fonts (中文图表渲染)
         run: sudo apt-get update && sudo apt-get install -y fonts-noto-cjk

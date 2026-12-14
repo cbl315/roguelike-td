@@ -338,4 +338,153 @@ def render_all(assets_dir: Path) -> list[Path]:
     if (REPORTS_OUT / "run.json").exists():
         out += [plot_run_dps(assets_dir), plot_run_death(assets_dir),
                 plot_lobby_ops(assets_dir), plot_lobby_gold(assets_dir), plot_challenge_win(assets_dir)]
+        run_data = _load("run")
+        if run_data.get("builds"):
+            out += [plot_builds_affix(assets_dir), plot_builds_timing(assets_dir)]
+            out += plot_build_timelines(assets_dir)
+    return out
+
+
+# ── 构筑页图表 ──
+
+
+def plot_builds_affix(out_dir: Path) -> Path:
+    """词条影响散点：x = 选择率，y = 胜率提升（拿了 − 没拿，百分点）；颜色 = 角色，▲ = 诅咒。
+    读 run.json 的 builds.greedy.affixes（只画有局选中过的词条）。"""
+    d = _load("run")
+    rows = [a for a in d["builds"]["greedy"]["affixes"] if a["n_runs"] > 0 and a.get("lift") is not None]
+    role_label = {"output": "输出", "economy": "经济", "survival": "生存"}
+    role_color = {"output": "#e0af68", "economy": "#7aa2f7", "survival": "#9ece6a"}
+    fig, ax = plt.subplots(figsize=(10, 5.8), dpi=120)
+    for role in ("output", "economy", "survival"):
+        pts = [a for a in rows if a["role"] == role and not a["is_curse"]]
+        if pts:
+            ax.scatter([a["pick_rate"] * 100 for a in pts], [a["lift"] * 100 for a in pts],
+                       s=[40 + a["n_runs"] * 1.2 for a in pts], color=role_color[role],
+                       alpha=0.85, edgecolor="#1a1b26", linewidth=0.8, label=role_label[role], zorder=3)
+    curse = [a for a in rows if a["is_curse"]]
+    if curse:
+        ax.scatter([a["pick_rate"] * 100 for a in curse], [a["lift"] * 100 for a in curse],
+                   s=[60 + a["n_runs"] * 1.2 for a in curse], color="#f7768e", marker="^",
+                   alpha=0.9, edgecolor="#1a1b26", linewidth=0.8, label="诅咒（▲）", zorder=4)
+    for a in rows:
+        if a["n_runs"] >= 2:
+            ax.annotate(a["name"], (a["pick_rate"] * 100, a["lift"] * 100), textcoords="offset points",
+                        xytext=(4, 4), fontsize=8, color="#c0caf5", alpha=0.9)
+    ax.axhline(0, color="#565f89", linewidth=1.0, linestyle="--")
+    ax.set_xlabel("选择率（拿过该词条的局占比，%）")
+    ax.set_ylabel("胜率提升（拿了 − 没拿，百分点）")
+    ax.set_title("词条影响（贪心画像；观察性口径，非因果）", fontsize=14, pad=12)
+    _legend(ax, "lower right")
+    fig.tight_layout()
+    path = out_dir / "builds_affix.png"
+    fig.savefig(path)
+    plt.close(fig)
+    return path
+
+
+def plot_builds_timing(out_dir: Path) -> Path:
+    """成型节奏：首条联动触发波次分桶的占比与胜率（两个画像并排）。"""
+    d = _load("run")
+    builds = d["builds"]
+    labels = [b["label"] for b in builds["greedy"]["timing"]["buckets"]]
+    fig, axes = plt.subplots(1, 2, figsize=(11, 4.5), dpi=120)
+    width = 0.36
+    for i, prof in enumerate(("greedy", "novice")):
+        buckets = builds.get(prof, {}).get("timing", {}).get("buckets", [])
+        pos = [j + (i - 0.5) * width for j in range(len(labels))]
+        shares = [b["share"] * 100 for b in buckets]
+        wins = [((b["win_rate"] or 0) * 100) if b["n_runs"] else float("nan") for b in buckets]
+        color = PROFILE_COLOR[prof]
+        axes[0].bar(pos, shares, width=width, color=color, edgecolor="#1a1b26", label=PROFILE_LABEL[prof])
+        axes[1].bar(pos, wins, width=width, color=color, edgecolor="#1a1b26", label=PROFILE_LABEL[prof])
+        for j, b in enumerate(buckets):
+            if b["n_runs"]:
+                axes[0].text(pos[j], shares[j] + 1.0, f"{shares[j]:.0f}%", ha="center", va="bottom",
+                             fontsize=7.5, color="#c0caf5")
+                if b["win_rate"] is not None:
+                    axes[1].text(pos[j], wins[j] + 1.5, f"{wins[j]:.0f}%", ha="center", va="bottom",
+                                 fontsize=7.5, color="#c0caf5")
+    for ax, title, ylabel in ((axes[0], "局数占比", "占比 %"), (axes[1], "胜率", "胜率 %")):
+        ax.set_xticks(range(len(labels)))
+        ax.set_xticklabels(labels, fontsize=9)
+        ax.set_ylim(0, 108)
+        ax.set_xlabel("首条联动触发波次")
+        ax.set_ylabel(ylabel)
+        ax.set_title(title, fontsize=12)
+    axes[0].set_title("成型节奏：局数占比", fontsize=12)
+    axes[1].set_title("成型节奏：胜率", fontsize=12)
+    _legend(axes[0])
+    fig.suptitle("首条联动触发波次（成型越早 / 未成型）", fontsize=14, y=1.02)
+    fig.tight_layout()
+    path = out_dir / "builds_timing.png"
+    fig.savefig(path, bbox_inches="tight")
+    plt.close(fig)
+    return path
+
+
+def _plot_one_timeline(tl: dict, meta: dict, required: list[float], out_dir: Path) -> Path:
+    prof = tl["profile"]
+    prof_label = PROFILE_LABEL.get(prof, prof)
+    waves = list(range(1, 31))
+    dps = tl.get("dps_per_wave", [])
+    hp = tl.get("hp_per_wave", [])
+    fig, axes = plt.subplots(2, 1, figsize=(10, 5.2), dpi=120, sharex=True,
+                             gridspec_kw={"height_ratios": [2.1, 1]})
+    ax, ax2 = axes
+    # 难度阶段底色
+    for x0, x1, color in ((0.5, 5.5, "#9ece6a"), (5.5, 12.5, "#7aa2f7"),
+                          (12.5, 20.5, "#e0af68"), (20.5, 30.5, "#f7768e")):
+        ax.axvspan(x0, x1, color=color, alpha=0.045, zorder=0)
+    ax.plot(waves, _positive(required), color="#f7768e", linewidth=2.0, label="所需 DPS")
+    ax.plot(waves[:len(dps)], _positive(dps), color="#7aa2f7", linewidth=2.0, marker="o", markersize=2.5,
+            label="本局 DPS")
+    top = ax.get_xaxis_transform()
+    fw = tl.get("first_synergy_wave")
+    if fw:
+        ax.axvline(fw, color="#bb9af7", linestyle=":", linewidth=1.4)
+        ax.text(fw + 0.2, 0.96, f"首联动 w{fw}", transform=top, fontsize=8.5, color="#bb9af7", va="top")
+    exw = tl.get("first_ex_wave")
+    if exw:
+        ax.axvline(exw, color="#e0af68", linestyle="--", linewidth=1.2)
+        ax.text(exw + 0.2, 0.88, f"首 EX w{exw}", transform=top, fontsize=8.5, color="#e0af68", va="top")
+    dw = tl.get("done_wave")
+    if dw and dw != 99:
+        ax.axvline(dw, color="#9ece6a", linestyle="-.", linewidth=1.1, alpha=0.8)
+        ax.text(dw - 0.2, 0.96, f"买完全部 w{dw}", transform=top, fontsize=8, color="#9ece6a",
+                va="top", ha="right")
+    if not tl.get("won"):
+        ax.axvline(tl["death_wave"], color="#f7768e", linestyle="-", linewidth=1.6)
+        ax.text(tl["death_wave"] - 0.2, 0.80, f"阵亡 w{tl['death_wave']}", transform=top,
+                fontsize=9, color="#f7768e", ha="right")
+    ax.set_yscale("log")
+    ax.yaxis.set_major_formatter(FuncFormatter(_fmt))
+    ax.set_ylabel("DPS（对数轴）")
+    ax.set_title(f"{prof_label} · {tl.get('start_name', '')} · 种子 #{tl.get('seed')} · "
+                 + ("通关" if tl.get("won") else f"倒在 w{tl.get('death_wave')}"), fontsize=13, pad=10)
+    _legend(ax, "lower right")
+    if hp:
+        ax2.plot(waves[:len(hp)], [v * 100 for v in hp], color="#9ece6a", linewidth=1.8)
+        ax2.fill_between(waves[:len(hp)], [v * 100 for v in hp], color="#9ece6a", alpha=0.12)
+    ax2.set_ylim(0, 105)
+    ax2.set_xlim(0.5, 30.5)
+    ax2.set_xlabel("波次")
+    ax2.set_ylabel("英雄血量 %")
+    fig.tight_layout()
+    path = out_dir / f"build_timeline_{prof}_{tl.get('seed')}.png"
+    fig.savefig(path)
+    plt.close(fig)
+    return path
+
+
+def plot_build_timelines(out_dir: Path) -> list[Path]:
+    """代表种子时间线：每个画像按起始体系各一张（DPS / 血量 + 关键事件线）。"""
+    d = _load("run")
+    builds = d.get("builds") or {}
+    required = d.get("required_dps_per_wave", [])
+    meta = builds.get("meta") or {}
+    out = []
+    for prof in ("greedy", "novice"):
+        for tl in builds.get(prof, {}).get("timelines", []):
+            out.append(_plot_one_timeline(tl, meta, required, out_dir))
     return out

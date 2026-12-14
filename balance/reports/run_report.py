@@ -36,6 +36,15 @@ from td_balance.player import ActionType
 from td_balance.run_sim import simulate_run
 from td_balance.strategy import NoviceStrategy, SimpleStrategy
 
+import sys
+_BALANCE_ROOT = Path(__file__).resolve().parent.parent
+if str(_BALANCE_ROOT) not in sys.path:   # 直接运行 reports/run_report.py 时能 import reports.build_report
+    sys.path.insert(0, str(_BALANCE_ROOT))
+try:
+    from . import build_report
+except ImportError:   # 直接运行 reports/run_report.py
+    from reports import build_report
+
 OUT_DIR = Path(__file__).resolve().parent / "out"
 N_RUNS = 400              # 每个画像的局数 = 标准种子 0..N-1（与 GDD 校准表同口径）
 PER_START_RUNS = 300      # 四起点矩阵每格局数
@@ -71,11 +80,24 @@ def _run_one(job):
     done = [NEVER]
     total = [None]
     lobby: list[Lobby] = []       # 每次大厅一条
+    realm_events: list[tuple[int, str, int]] = []   # (wave, path, new_level)：0 = 种子解锁，1.. = 完成境界
+    affix_events: list[tuple[int, str]] = []        # (wave, affix_id)：里程碑词条选择的波次（按取得顺序）
 
     def spend(state, pools, econ, wave=1, wave_params=None, reroll_delta=0):
         gold_in = state.gold
         full_on_entry = state.bond_pool_full      # 进这间大厅时池子已经满了（满着跨过了上一波）
+        before_realm = dict(state.path_realm)
+        before_affixes = len(state.equip_affix_ids)
         acts = base(state, pools, econ, wave, wave_params, reroll_delta)
+        for pid, lvl in state.path_realm.items():
+            old_lvl = before_realm.get(pid)
+            if old_lvl is None:
+                realm_events.append((wave, pid, 0))     # 种子解锁该体系
+                old_lvl = 0
+            for new_lvl in range(old_lvl + 1, lvl + 1):
+                realm_events.append((wave, pid, new_lvl))
+        for aid in state.equip_affix_ids[before_affixes:]:
+            affix_events.append((wave, aid))
         if total[0] is None:
             total[0] = sum(len(r.bonds) for p in pools.paths for r in p.realms)
         if done[0] == NEVER and len(state.devoured_bonds) >= total[0]:
@@ -91,18 +113,29 @@ def _run_one(job):
     strat.spend_lobby = spend
     r = simulate_run(seed=seed, strategy=strat)
     removed = sum(r.hp_removed_by_wave)
+    final_realm = r.final_path_realm
+    starting_path = strat.starting_path or next((p for p in final_realm if not p.startswith("generic_")), None)
     return {
+        "seed": seed,
         "won": r.won,
         "death_wave": r.death_wave,
         "min_hp_pct": min(r.hp_per_wave) if r.hp_per_wave else 0.0,     # 全程最低血量（每波波末记一次）
+        "hp_per_wave": r.hp_per_wave,
         "ult_share": (sum(r.ult_damage_by_wave) / removed) if removed > 0 else 0.0,
         "dps_per_wave": r.dps_per_wave,
         "final_gold": r.final_gold,
         "bonds_drawn": r.bonds_drawn,
         "devoured_realms": r.devoured_realms,
+        "maxed_paths": r.maxed_paths,
+        "final_path_realm": final_realm,
         "synergies": r.synergies_triggered,
+        "synergy_first_wave": r.synergy_first_wave,
+        "equip_affix_ids": list(r.equip_affix_ids),
+        "equip_level": r.equip_level,
+        "realm_events": realm_events,
+        "affix_events": affix_events,
         "challenge_by_wave": r.challenge_by_wave,
-        "starting_path": strat.starting_path,
+        "starting_path": starting_path,
         "done_wave": done[0],
         "lobby": lobby,
     }
@@ -198,11 +231,12 @@ def _challenge_stats(records: list[dict], starting_gold: float) -> dict:
         tried = [v for v in at(w) if v >= 0]
         return round(tried.count(1) / len(tried), 3) if tried else 0.0
     incomes = _incomes(records, starting_gold)
+    econ = load_economy_params()        # 只读一次：challenge_reward 每次不传 econ 会重新读 yaml（400 局 × 30 波很慢）
     gold, shares = [], []
     for run, x in zip(incomes, records):
         if len(x["challenge_by_wave"]) < 30:
             continue
-        earned = sum(challenge_reward(w) for w, ok in enumerate(x["challenge_by_wave"], start=1) if ok == 1)
+        earned = sum(challenge_reward(w, econ) for w, ok in enumerate(x["challenge_by_wave"], start=1) if ok == 1)
         gold.append(earned)
         shares.append(earned / sum(run) if sum(run) > 0 else 0.0)
     return {
@@ -269,11 +303,10 @@ def _aggregate(records: list[dict]) -> dict:
     }
 
 
-def simulate(n_runs: int = N_RUNS, per_start_runs: int = PER_START_RUNS, parallel: bool = True) -> dict:
-    """跑全部局并聚合。固定种子，结果可复现。"""
-    jobs = [(prof, None, s) for prof in PROFILES for s in range(n_runs)]
-    jobs += [(prof, path, s) for path in PATHS for prof in PROFILES for s in range(per_start_runs)]
-    records = _run_jobs(jobs, parallel)
+def aggregate_records(records: list[dict], n_runs: int = N_RUNS,
+                      per_start_runs: int = PER_START_RUNS) -> dict:
+    """把一批标准顺序的原始记录聚合成 run.json 的内容（simulate() 的纯函数部分；
+    开发时可直接拿缓存的 records 重算，不用重跑 3200 局模拟）。"""
     k = 0
     profiles = {}
     slices = {}
@@ -297,12 +330,19 @@ def simulate(n_runs: int = N_RUNS, per_start_runs: int = PER_START_RUNS, paralle
             k += per_start_runs
             per_start[path][prof] = {"n_runs": per_start_runs, "win_rate": round(sum(x["won"] for x in cell) / per_start_runs, 4)}
     p = load_wave_params()
+    required_dps = [round(curves.required_dps(w, p), 1) for w in range(1, p.main_quest_waves + 1)]
+    # 构筑统计（站点「构筑」页的数据源）：按起始体系 / 词条 / 成型节奏 / 代表种子时间线
+    meta = build_report.load_meta()
+    builds = {"meta": meta}
+    for prof in PROFILES:
+        builds[prof] = build_report.aggregate_builds(slices[prof], required_dps, meta, profile=prof)
     return {
         "n_runs": n_runs,
         "per_start_runs": per_start_runs,
         "profiles": profiles,
         "per_start": per_start,
-        "required_dps_per_wave": [round(curves.required_dps(w, p), 1) for w in range(1, p.main_quest_waves + 1)],
+        "required_dps_per_wave": required_dps,
+        "builds": builds,
         "targets": {k: list(v) for k, v in TARGETS.items()},
         "hero_kite": bool(run_sim_flags.HERO_KITE),        # 英雄打法：true = 会躲（默认），false = 站桩
         "target_status": {prof: band_status(profiles[prof]["win_rate"], TARGETS[prof]) for prof in PROFILES},
@@ -310,6 +350,14 @@ def simulate(n_runs: int = N_RUNS, per_start_runs: int = PER_START_RUNS, paralle
             f"{LABELS[prof]} {pct(profiles[prof]['win_rate'])}（目标带 {TARGETS[prof][0]*100:.0f}–{TARGETS[prof][1]*100:.0f}%）"
             for prof in PROFILES),
     }
+
+
+def simulate(n_runs: int = N_RUNS, per_start_runs: int = PER_START_RUNS, parallel: bool = True) -> dict:
+    """跑全部局并聚合。固定种子，结果可复现。"""
+    jobs = [(prof, None, s) for prof in PROFILES for s in range(n_runs)]
+    jobs += [(prof, path, s) for path in PATHS for prof in PROFILES for s in range(per_start_runs)]
+    records = _run_jobs(jobs, parallel)
+    return aggregate_records(records, n_runs, per_start_runs)
 
 
 def write_json(data: dict | None = None) -> Path:

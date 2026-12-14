@@ -82,6 +82,7 @@ class RunResult:
     challenge_wins: int = 0               # 金币挑战达成次数（最多 = 开过的波数）
     challenge_tries: int = 0              # 开启挑战的波数（手动开启：没开的波不算失败）
     challenge_by_wave: list[int] = field(default_factory=list)   # 逐波：1 达成 / 0 开了没成 / -1 没开
+    synergy_first_wave: dict[str, int] = field(default_factory=dict)   # 每条联动首次触发的波次（构筑时间线用）
 
 
 def _enemy_armor(wave: int) -> float:
@@ -335,6 +336,7 @@ def simulate_run(seed: int, strategy=None, n_waves: int | None = None,
     dps_per_wave: list[float] = []
     death_wave = n_waves + 1           # 默认通关
     synergies_final: list[str] = []
+    synergy_first_wave: dict[str, int] = {}
     death_max_hp = CORE_BASE_HP        # 死亡波的有效 max_hp（用于 death_hp_pct 归一化）
     ult_carry: float = 0.0             # 大招能量（满槽比例）跨波累积，与客户端一致不清零
     ult_damage_total = 0.0             # 大招诊断账本（见 RunResult）
@@ -368,6 +370,8 @@ def simulate_run(seed: int, strategy=None, n_waves: int | None = None,
         # 2) 解算 PlayerCombat（羁绊池 + 已吞噬 + 境界奖励 + 装备 + 联动）
         pc = resolve_player(state, pools)
         synergies_final = apply_synergies(pc, state, pools, engine)
+        for sid in synergies_final:
+            synergy_first_wave.setdefault(sid, wave)
         # 三伤害类型：主体系决定弹道类型（物伤卡只乘物理，法伤卡只乘法术）
         pc.offense.damage_type = _PATH_DAMAGE_TYPE.get(main_path_of(state), "physical")
         # 属性类 Boss Debuff（暴伤/暴率/穿甲/弹数/羁绊压制/禁疗）——与客户端 modify_stats 一致
@@ -447,4 +451,5 @@ def simulate_run(seed: int, strategy=None, n_waves: int | None = None,
         challenge_wins=challenge_wins,
         challenge_tries=challenge_tries,
         challenge_by_wave=challenge_by_wave,
+        synergy_first_wave=synergy_first_wave,
     )
