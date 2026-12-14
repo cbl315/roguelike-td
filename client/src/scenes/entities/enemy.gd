@@ -143,7 +143,9 @@ func setup(hp: float, boss: bool, elite: bool, hero: Node2D, room_rect: Rect2) -
 	# 击杀奖励/接触伤害随类型递增（与 balance/data/economy.yaml 同步：普通 5.70 / 精英 7.45 / Boss 11.45。
 	# 2026-12-12 击杀即得：原清波奖励摊进击杀金币，2.25 / 4 / 8 各 +3.45）
 	kill_reward = 11.45 if boss else (7.45 if elite else 5.70)
-	leak_damage = (60.0 + 10.0 * WaveCurves._current_wave) if boss else (40.0 + 5.0 * WaveCurves._current_wave) if elite else (30.0 + 5.0 * WaveCurves._current_wave)
+	# 接触伤害 = (30 + 5×波次)，精英 / Boss 另算；第 21 波起再乘这一波的 enemy_damage 倍率（2026-12-14）。
+	# 吐弹 / 弹幕 / 召唤物都按 leak_damage 折算，所以这里乘一处全乘。
+	leak_damage = ((60.0 + 10.0 * WaveCurves._current_wave) if boss else (40.0 + 5.0 * WaveCurves._current_wave) if elite else (30.0 + 5.0 * WaveCurves._current_wave)) * WaveCurves.enemy_damage_mult(WaveCurves._current_wave)
 	contact_dist = 36.0 if boss else (32.0 if elite else 28.0)
 	_juice.play_spawn()   # 生成弹出动画
 	_prev_pos = global_position

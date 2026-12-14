@@ -151,7 +151,7 @@ func apply_raw_damage(amount: float) -> void:
 		destroyed.emit()
 
 
-## 吸血回血（projectile 命中时调用）
+## 回血（生命节拍 / 击杀回血；夹在最大生命）。调用方负责乘禁疗之印的倍率。
 func heal(amount: float) -> void:
 	if amount <= 0.0:
 		return

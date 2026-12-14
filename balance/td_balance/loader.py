@@ -41,6 +41,12 @@ def _load(name: str) -> dict:
 
 # ── waves ──（B-1 核心：curves.py 需要）
 
+def _int_key_table(section: dict, key: str) -> dict[int, float] | None:
+    """waves.yaml 里的逐波表（键是波次）。没有这一段 / 这张表 = None（用 WaveParams 的默认值）。"""
+    table = (section or {}).get(key)
+    return {int(k): float(v) for k, v in table.items()} if table else None
+
+
 def load_wave_params() -> WaveParams:
     """从 data/waves.yaml 构造 WaveParams。"""
     d = _load("waves")
@@ -59,6 +65,7 @@ def load_wave_params() -> WaveParams:
         late_peak_wave=int(late.get("peak_wave", 0)),
         late_growth_table=({int(k): float(v) for k, v in late["growth_table"].items()}
                            if late.get("growth_table") else None),
+        late_damage_mult_table=_int_key_table((d.get("enemy_damage") or {}).get("late", {}), "mult_table"),
         count_base=cnt["base"],
         count_per_wave=cnt["per_wave"],
         duration_base=dur["base_seconds"],

@@ -138,6 +138,31 @@ func _init():
 			", ".join(late_bad), f16, f20, f21, worst, climb, f28])
 		failed += 1
 
+	# ── 测试 6：后段敌人伤害倍率（enemy_damage.late.mult_table，2026-12-14 重新校准）──
+	print("\n[测试6] 后段敌人伤害：w1–20 ×1；第 21 波起逐波放大，相邻两波 ×1.2446，第 30 波 10.75")
+	var dmg_table: Dictionary = params.get("enemy_damage", {}).get("late", {}).get("mult_table", {})
+	var dmg_bad: Array = []
+	for w in range(1, 31):
+		var expect_mult: float = float(dmg_table.get(str(w), 1.0))
+		if absf(WaveCurves.enemy_damage_mult(w) - expect_mult) > 1.0e-9:
+			dmg_bad.append("w%d" % w)
+	if dmg_table.size() != 10:
+		dmg_bad.append("表项 %d 个（应为 10）" % dmg_table.size())
+	for w in range(21, 30):
+		if absf(WaveCurves.enemy_damage_mult(w + 1) / WaveCurves.enemy_damage_mult(w) - 1.2446) > 5e-4:
+			dmg_bad.append("w%d→%d 非等比" % [w, w + 1])
+	if dmg_bad.is_empty() and is_equal_approx(WaveCurves.enemy_damage_mult(1), 1.0) \
+			and is_equal_approx(WaveCurves.enemy_damage_mult(20), 1.0) \
+			and is_equal_approx(WaveCurves.enemy_damage_mult(21), 1.5) \
+			and is_equal_approx(WaveCurves.enemy_damage_mult(30), 10.75):
+		print("  ✅ PASS: w20 ×%.2f，w21 ×%.2f，w25 ×%.2f，w30 ×%.2f" % [
+			WaveCurves.enemy_damage_mult(20), WaveCurves.enemy_damage_mult(21),
+			WaveCurves.enemy_damage_mult(25), WaveCurves.enemy_damage_mult(30)])
+		passed += 1
+	else:
+		print("  ❌ FAIL: %s" % [", ".join(dmg_bad)])
+		failed += 1
+
 	# ── 总结 ──
 	print("\n========================================")
 	print("  结果: %d passed, %d failed" % [passed, failed])

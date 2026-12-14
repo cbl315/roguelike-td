@@ -21,13 +21,17 @@ from dataclasses import dataclass, field
 from .combat.damage import CombatStats
 
 
+# 英雄自带的节拍回复：波内每 5 秒回复最大生命的 1%（客户端 CombatStats.BASE_REGEN_PCT_PER_5S）。
+# 2026-12-14 取代吸血（GDD §14.19）：按最大生命算、不随伤害膨胀。诅咒「焚天」每 5 秒流失 1%，正好抵掉它。
+BASE_REGEN_PCT_PER_5S: float = 0.01
+
+
 @dataclass
 class Survival:
     """生存属性（CombatStats 不含的部分）。"""
     max_hp: float = 1000.0          # 核心初始血量
     damage_reduction: float = 0.0   # 减伤 0..0.75（封顶）
-    lifesteal_pct: float = 0.0      # 吸血（造成伤害的比例回血）
-    regen_per_5s: float = 0.0       # 每 5s 回血（占 max_hp 比例）
+    regen_per_5s: float = BASE_REGEN_PCT_PER_5S   # 每 5s 回血（占 max_hp 比例；含英雄自带的基线）
     # 装备词条引入的生存项（与客户端 CombatStats 同名字段一致）
     dmg_taken_mult: float = 0.0     # 受伤倍率（诅咒「血祭」+25% → ×1.25，与减伤相乘）
     core_hp_loss_per_5s: float = 0.0  # 每 5s 流失生命（占 max_hp 比例；诅咒「焚天」）
@@ -139,8 +143,6 @@ class PlayerCombat:
             s._hp_pct_bonus += val
         elif key == "damage_reduction_delta":
             s.damage_reduction = min(0.75, s.damage_reduction + val)  # 封顶 75%
-        elif key == "lifesteal_pct":
-            s.lifesteal_pct += val
         elif key == "pet_atk_pct_delta":
             # 召唤系符文：宠物攻击%（本体不吃，resolve_pets 读取）
             o._pet_atk_pct = getattr(o, "_pet_atk_pct", 0.0) + val

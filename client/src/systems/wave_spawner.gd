@@ -29,6 +29,7 @@ var _rng := RandomNumberGenerator.new()
 ## Boss Debuff 系统（game_manager 注入；急行之令/不灭之躯/回春之核作用于怪）
 var boss_debuffs: BossDebuffs = null
 var _boss_pending: bool = false   # Boss 波：待生成唯一大 Boss（第一只；其余为普通怪）
+var _wave_boss: Enemy = null      # 本波刷出来的那只 Boss（主线最后一波杀掉它 = 通关；突破守关者不在此列）
 # ── 金币挑战怪（模拟端 economy.py challenge_* / wave_sim 同式；balance/tests 校验两端同值）──
 ## 挑战怪总血量 = 本波曲线总血量 ×（BASE + PER_LEVEL × 挑战等级）；挑战等级 = 波次
 const CHALLENGE_HP_SHARE_BASE := 0.08
@@ -79,6 +80,7 @@ func start_wave(wave: int) -> void:
 	_enemies_to_spawn = count
 	_spawning = true
 	_boss_pending = WaveCurves.is_boss_wave(wave)
+	_wave_boss = null
 	# 金币挑战怪：本波提供一个可选的挑战，等玩家手动开启（start_challenge）；过了上限的波只数为 0 = 没有挑战
 	_challenge_total = challenge_count(wave)
 	_challenge_killed = 0
@@ -126,6 +128,8 @@ func _spawn_one() -> void:
 	else:
 		hp = WaveCurves.enemy_hp(_wave)
 	enemy.setup(hp, is_boss, is_elite, _hero, _room_rect)
+	if is_boss:
+		_wave_boss = enemy
 	# Boss Debuff：急行之令（全怪移速）/ 不灭之躯（Boss 血量）/ 回春之核（Boss 回血）
 	if boss_debuffs != null:
 		boss_debuffs.modify_enemy(enemy, is_boss)
@@ -447,6 +451,11 @@ func _remove_enemy(enemy: Enemy) -> void:
 
 func active_enemies() -> Array:
 	return _active_enemies
+
+
+## 本波刷出来的那只 Boss（没有 / 已释放 = null）。突破守关者虽然也是 Boss 待遇，但不是它。
+func wave_boss() -> Enemy:
+	return _wave_boss if is_instance_valid(_wave_boss) else null
 
 
 ## 强制停止刷怪（波次超时时调用，剩余待刷的不刷了）；开着的挑战同时结账（没杀完 → 逃跑 + 失败）

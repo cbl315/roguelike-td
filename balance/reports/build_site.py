@@ -30,6 +30,7 @@ SITE_DIR = BALANCE.parent / "site"
 
 if str(BALANCE) not in sys.path:   # 读挑战怪只数 / 血量 / 奖励：和模拟器、客户端同一个公式
     sys.path.insert(0, str(BALANCE))
+from td_balance.curves import enemy_damage_mult  # noqa: E402
 from td_balance.economy import challenge_count, challenge_reward, challenge_unit_hp  # noqa: E402
 
 REPO = "https://github.com/cbl315/roguelike-td"
@@ -39,6 +40,7 @@ PROFILE_NOTE = {
     "novice": "买得散、不追最优；会同时修几个体系；装备词条只按金币估值",
 }
 KEY_WAVES = [1, 2, 4, 6, 8, 10, 13, 16, 19, 22, 25, 28, 30]
+_KITE_LABEL = {True: "会躲（run_sim_flags.HERO_KITE，默认）", False: "站桩不躲（对照）"}
 CHALLENGE_MAX_WAVE = max(w for w in range(1, 31) if challenge_count(w))   # 金币挑战只到第几波（economy.yaml challenge.max_wave）
 
 DATA_TITLES = {
@@ -169,6 +171,11 @@ def _pct(x, digits: int = 1) -> str:
     return run_report.pct(x, digits)
 
 
+def _death_bands(a: dict) -> str:
+    """一个画像的死亡波段压成一句话：「w12 及以前 1 · w13–20 3 · …」（没死的波段也列出来，免得读成「没有这一段」）。"""
+    return " · ".join(f"{v['label']} {v['deaths']}" for v in a["death_bands"].values())
+
+
 def _tag(status: str) -> str:
     text = {"ok": "在目标带内", "edge": "贴线（差一个抽样误差）", "off": "偏离目标带"}.get(status, status)
     return f'<span class="tag {status}">{text}</span>'
@@ -279,6 +286,10 @@ def render_index() -> str:
     win_n = _pct(run["profiles"]["novice"]["win_rate"]) if run else "—"
     starts = [v["novice"]["win_rate"] for v in (run.get("per_start") or {}).values()] if run else []
     n_min, n_max = (f"{min(starts) * 100:.0f}", f"{max(starts) * 100:.0f}") if starts else ("?", "?")
+    n = run["profiles"]["novice"] if run else None
+    lost_g = g["n_runs"] - g["wins"] if run else 0
+    lost_n = (n["n_runs"] - n["wins"]) if n else 0
+    low_g = g["low_hp_buckets"] if run else None
 
     body = f"""
 <p class="subtitle">数值验证报告 · 每次 push 到 main 由 GitHub Actions 重跑脚本、重建本页</p>
@@ -308,14 +319,17 @@ def render_index() -> str:
   <p>✅ <b>核心玩法闭环</b>：开局 180 金、无体系 → 抽到种子解锁体系 → 羁绊三选一（集齐当前境界的全部羁绊才升境，池满要取舍）
   → 装备 / 里程碑词条（守关者考核）→ Boss Debuff 应对（换 / 删）→ 手动大招，共 30 波。</p>
   <p>✅ Web 导出 + 虚拟摇杆。iOS / Android 打包与服务端在 TODO。</p>
-  <p>⏳ <b>已知待决</b>（2026-12-14 难度重定档之后）：「会玩的」{win_g}、新手 {win_n}——新手在目标带（30–40%）里；
-  会玩的目标带 2026-12-14 定为 50–65%（原 40–55%），现行离带很远——模拟器里把会玩的压进带，新手只剩 1–5%；
-  等后半程的致死规则定了再校准。
-  <b>更要紧的是实机对照</b>：带吸血的构筑在后半程不致命——英雄受的伤害全走 0.3 秒全局无敌帧，加上减伤和吸血，满配打第 28–30 波
-  波末各剩约 20 只、血量不低于 97%；只有所需 13% 的弱构筑被 154 只怪围着照样通关（测了两种；没吸血的没测）。
-  这一页的通关率和死亡分布里 w21 以后的部分多半是模拟器承压抽象的产物（客户端没有「漏怪多了就掉血」这条规则）。另：大招伤害占比回到 8.8%（验收带 5–15%）；
-  「联动增幅」下调到 +10%（满配上 +64%）；四个起点的强度差（新手 {n_min}–{n_max}%）。
-  详见 {_doc('README', 'README.md')}、{_doc('TODO', 'docs/TODO.md')}、{_doc('GDD', 'docs/GAME_DESIGN.md')} §14.17。</p>
+  <p>✅ <b>难度落进目标带</b>（2026-12-14，GDD §14.19）：吸血机制删除、换成<b>波内每 5 秒回 1% 最大生命</b>，
+  怪血曲线没动，新加一张<b>后段敌人伤害倍率表</b>（第 21 波 1.5 倍 → 第 30 波 10.75 倍）——「会玩的」{win_g}、新手 {win_n}
+  （英雄会躲；目标带 50–65% / 30–40%），两条都进。会玩的没过的 {lost_g} 局（{_death_bands(g) if run else '—'}）几乎全在终局；
+  新手没过的 {lost_n} 局（{_death_bands(n) if n else '—'}）三分之二在中段的磨。活下来的局里 {low_g['under_20'] if low_g else '—'} 局
+  中途掉到过 20% 血以下。
+  模拟器的承压按客户端规则逐拍结算（二维场地、0.3 秒全局无敌帧、节拍回复 / 击杀回血、血量归零才死），默认打法「会躲」；
+  站桩不躲是另一个读数（会玩的 6.5% / 新手 0%，重校准前的旧读数）。
+  另：大招伤害占比中位 22.3%（验收带 5–15%，中位那条挂起；「任何一局不扛三成」已回到带内，最高 27.9%；大招没动）；
+  「联动增幅」+10%（满配上 +64%）；四个起点的强度差（新手 {n_min}–{n_max}%）。主线最后一波是<b>杀掉 Boss 当场通关</b>
+  （参考土豆兄弟；活到计时结束也算，两种都散场，GDD §14.18）。
+  详见 {_doc('README', 'README.md')}、{_doc('TODO', 'docs/TODO.md')}、{_doc('GDD', 'docs/GAME_DESIGN.md')} §14.19。</p>
 </div>"""
     return _page("数值验证总览", body, "index")
 
@@ -435,8 +449,11 @@ def render_curves() -> str:
     for r in rows:
         step = "—" if prev is None else "×" + (f"{r['enemy_hp'] / prev:.3g}" if r['enemy_hp'] / prev < 1000 else _sci(r['enemy_hp'] / prev, 3))
         prev = r["enemy_hp"]
+        dmg = enemy_damage_mult(r['wave'])
+        dmg_cell = "×1" if dmg == 1.0 else f"×{dmg:g}"
         table_rows += (f"<tr><td>{r['wave']}</td><td>{step}</td><td>{_num(r['enemy_hp'])}</td><td>{r['enemy_count']}</td>"
                        f"<td>{_num(r['total_hp'])}</td><td>{r['duration']:.0f}s</td><td>{_num(r['required_dps'])}</td>"
+                       f"<td>{dmg_cell}</td>"
                        f"<td>{boss_badge if r['boss'] else elite_badge if r['elite'] else ''}</td></tr>")
     body = f"""
 <p class="subtitle">前 16 波纯指数；w17–20 逐波放大去追玩家的滚雪球；w21–30 每一波的系数直接写在
@@ -444,13 +461,17 @@ def render_curves() -> str:
 规则速览见 <a href="rules.html">现行规则</a>，校准过程见 GDD §14.7–14.9、§14.17。</p>
 <h2>所需 DPS 曲线</h2>{img}
 <h2>30 波数据表</h2>
-<table><thead><tr><th>波次</th><th>相对上一波</th><th>单怪血量</th><th>怪物数</th><th>总血量</th><th>时长</th><th>所需 DPS</th><th>类型</th></tr></thead>
+<table><thead><tr><th>波次</th><th>相对上一波</th><th>单怪血量</th><th>怪物数</th><th>总血量</th><th>时长</th><th>所需 DPS</th><th>敌人伤害</th><th>类型</th></tr></thead>
 <tbody>{table_rows}</tbody></table>
 <p class="note">2026-12-14 重定档（第五版，GDD §14.17）：四体系和三条符文修满的构筑约 4.7×10¹³，而且任何修满的构筑都四条 EX 全亮，
 所以终局三行（w28–30）按「无词条满配刚能过」定档：所需 2.0 / 2.2 / 2.42×10¹³ = 满配的 1/2.4 → 1/1.9；
-w21–24 按慢构筑排，w25–27 追滚雪球（最大一步 w26 ×285）。模拟器里会玩的 93.5% / 新手 37.3%。
-新手的终局 DPS 挤在满配附近，终局三行整体动 4%、通关率就动 33 个点（刀锋）。
-实机上这一段不致命——残怪围着英雄也不掉血（见总览）。</p>"""
+w21–24 按慢构筑排，w25–27 追滚雪球（最大一步 w26 ×285）。定档当时的读数是会玩的 93.5% / 新手 37.3%。
+新手的终局 DPS 挤在满配附近，终局三行整体动 4%、通关率就动 33 个点（刀锋）。</p>
+<p class="note"><b>「敌人伤害」是 2026-12-14 晚新加的一列</b>（GDD §14.19）：这一波敌人的贴身伤害倍率
+（<code>waves.yaml</code> 的 <code>enemy_damage.late.mult_table</code>；远程吐弹 ×0.8、Boss 弹幕 ×0.35、召唤物 ×0.25 都按它折算），表里没有的波 = ×1。
+模拟器的承压按实机规则重写之后，会躲的英雄后期只有「每一下挨多痛」伤得到他——怪血抬到 ×4.5、场上一度 200 只，会玩的后期一局都没死；
+把这张表从 1.5 加到 10.75（第 30 波贴身一下 1935、满配挨一下约 9.5% 血），才把两个画像压进目标带。
+怪血曲线一个字没动；不对这张表的话删掉它即回到 97.5% / 52.5%。现行读数见 <a href="run.html">通关模拟</a>。</p>"""
     return _page("波次曲线", body, "curves")
 
 
@@ -468,7 +489,7 @@ def render_run() -> str:
                             for w, c in dist.items()) or "<tr><td colspan=3>没有死亡局</td></tr>"
         band_rows = "".join(f"<tr><td>{v['label']}</td><td>{v['deaths']}</td><td>{_pct(v['deaths'] / a['n_runs'])}</td></tr>"
                             for v in a["death_bands"].values())
-        hp = a["death_hp_buckets"]
+        low, med_low = a["low_hp_buckets"], a["survivor_min_hp_median"]
         b = a["buy_done_wave"]
         sections += f"""
 <h2>{PROFILE_LABEL[prof]} <span class="mut" style="font-size:.75rem;font-weight:400">{_pct(a['win_rate'])} · 目标带 {_pct(d['targets'][prof][0], 0).replace('%', '')}–{_pct(d['targets'][prof][1], 0)}</span></h2>
@@ -481,8 +502,9 @@ def render_run() -> str:
     <div class="stat"><div class="num">{a['devoured_realms_median']:g}</div><div class="lbl">已吞噬境界数（中位）</div></div>
   </div>
   <table><thead><tr><th>死亡波段</th><th>局数</th><th>占比</th></tr></thead><tbody>{band_rows}</tbody></table>
-  <details><summary>死时血量分桶（near-miss 分析）</summary>
-  <p>0–5%（惜败）<b>{hp['0-5%']}</b> · 5–20% <b>{hp['5-20%']}</b> · 20–50% <b>{hp['20-50%']}</b> · 50–100%（碾压死）<b>{hp['50-100%']}</b></p></details>
+  <details open><summary>全程最低血量（波末口径；血量归零才死，「死时血量」恒为 0，看的是有多少局中途濒死）</summary>
+  <p>活下来的局里：掉到过 20% 以下 <b>{low['under_20']}</b> · 最低 20–50% <b>{low['20_to_50']}</b> · 一直在 50% 以上 <b>{low['50_plus']}</b>；
+  最低血量的中位 <b>{_pct(med_low or 0.0, 0)}</b></p></details>
   <details><summary>逐波死亡局数</summary><table><thead><tr><th>死亡波次</th><th>局数</th><th>占比</th></tr></thead><tbody>{dist_rows}</tbody></table></details>
 </div>"""
     matrix_rows = "".join(
@@ -490,19 +512,23 @@ def render_run() -> str:
         for path, cells in d["per_start"].items())
     matrix_head = "".join(f"<th>{PROFILE_LABEL[p]}</th>" for p in d["profiles"])
     body = f"""
-<p class="subtitle">标准种子 0..{d['n_runs'] - 1} × 两个画像，构建时实测。和 GDD 的校准表同一组种子：对不上说明改了数值没更新文档。</p>
+<p class="subtitle">标准种子 0..{d['n_runs'] - 1} × 两个画像，构建时实测。和 GDD 的校准表同一组种子：对不上说明改了数值没更新文档。
+英雄打法：{_KITE_LABEL.get(d.get('hero_kite'), '会躲（默认）')}。</p>
 <img src="assets/run_dps.png" alt="玩家 DPS vs 所需 DPS">
 <img src="assets/run_death.png" alt="死亡波次分布">
 {sections}
 <h2>四起点矩阵</h2>
 <p class="subtitle">固定第一个种子 = 指定体系，每格 {d['per_start_runs']} 局。差距来自每个境界的羁绊张数：境界越大，升境越慢。</p>
 <div class="card"><table><thead><tr><th>起点</th>{matrix_head}</tr></thead><tbody>{matrix_rows}</tbody></table></div>
-<p class="note">2026-12-14 难度重定档（GDD §14.17）：会玩的没过的局大多在 w30；新手 w21–27 死 31 局、w28–30 死 137 局——
-活到第 27 波的构筑 DPS 中位是所需的 6.6 倍，到第 28 波只剩 2.3 倍（曲线在这里追平无词条满配）。会玩的会拿输出词条
-（联动增幅 / 吞噬共鸣 / 断舍离 / 玻璃大炮 / 时之刃 / 焚天），终局 DPS 是新手的 1.5 倍；新手不认战斗词条，读数全靠体系和符文本身。
-大招伤害占比回到 8.8%（验收带 5–15%，GDD §11；大招没动）。
-⚠️ 实机上带吸血的构筑后半程不致命：模拟器里「漏到 12 只就残血、再漏一次就死」在客户端没有对应规则（0.3 秒全局无敌帧 + 吸血），
-这张图里 w21 以后的死亡在实机上多半不会照样发生。「每波买多少、剩多少金币」见 <a href="economy.html">大厅购买</a>。</p>"""
+<p class="note">2026-12-14 的两次改动（GDD §14.18 / §14.19）：① 承压按实机规则重写——英雄在二维场地上按客户端规则逐拍挨打，
+贴身各按 1 秒冷却、全局 0.3 秒无敌帧、远程和 Boss 的弹道，血量归零才死、计时器归零不清场；② 吸血删除、换成节拍回复
+（波内每 5 秒回 1% 最大生命 + 词条 / 联动的回复来源），并给第 21–30 波加了敌人伤害倍率（1.5→10.75 倍）。
+这一页的英雄会躲（run_sim_flags.HERO_KITE，默认），每 0.1 秒挑一个离怪最远的方向走；校准按会躲——真人挨打只会更多。
+会玩的死亡 {_death_bands(d['profiles']['greedy']) if 'greedy' in d['profiles'] else ''}，几乎全在 w28–30；
+新手三分之二在 w9–16 被磨死（进第 12–14 波时血量只剩 35–53%）。重校准之前的读数是 81.3% / 10.8%（承压重写后）和
+93.5% / 37.3%（旧抽象的产物，不再可比）。
+大招伤害占比中位 22.3%（验收带 5–15%，中位那条挂起；「任何一局不扛三成」最高 27.9%，已回到带内；GDD §11，大招没动）。
+「每波买多少、剩多少金币」见 <a href="economy.html">大厅购买</a>。</p>"""
     return _page("通关模拟", body, "run")
 
 

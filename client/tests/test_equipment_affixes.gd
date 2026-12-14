@@ -250,7 +250,8 @@ func _check(id: String, b: BuildState) -> bool:
 		"holy_spring":
 			return is_equal_approx(s.heal_on_kill_pct, 0.01)
 		"vitality_core":
-			return is_equal_approx(s.hp_pct_bonus, 0.10) and is_equal_approx(s.regen_per_5s, 0.01)
+			# 生机核心的 1% 叠在英雄自带的基线回复上（2026-12-14 取代吸血）
+			return is_equal_approx(s.hp_pct_bonus, 0.10) and is_equal_approx(s.regen_per_5s, CombatStats.BASE_REGEN_PCT_PER_5S + 0.01)
 		"blood_pact":   # 血祭：受伤 +25% / 金币 +60%
 			return is_equal_approx(s.dmg_taken_mult, 0.25) and is_equal_approx(b.gold_multiplier(), 1.60)
 		"burn_heaven":   # 焚天：每 5s 流失 1% 生命 / 最终伤害 +20%

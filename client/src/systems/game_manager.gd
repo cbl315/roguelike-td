@@ -322,6 +322,31 @@ func _start_next_wave() -> void:
 	_announce_challenge_end()
 
 
+## 主线最后一波到头了（_on_wave_finished）：Boss 被杀、活到计时结束，两种都算通关，剩下的怪散场。
+## 散场的怪不结算击杀——不给金币、不算击杀；在途的敌方弹道一并清掉。
+## 计时结束那一条原先不散场：怪留在结算画面后面接着打英雄，而 _on_hero_destroyed 不看状态，赢了还能被翻成失败
+## （2026-12-14 Godot MCP 实测：通关后血量 676 → 640，HUD 敌人数停在 25）。
+func _scatter_final_wave() -> void:
+	if _spawner == null or not is_instance_valid(_spawner):
+		return
+	_spawner.stop_spawning()
+	for e in _spawner.active_enemies().duplicate():
+		if is_instance_valid(e) and not (e as Enemy)._dead:
+			_spawner.unregister_enemy(e)
+			e.queue_free()
+	for c in _spawner.get_children():
+		if c is Projectile and c._enemy_linear:
+			c.queue_free()
+	if _hud:
+		_hud.update_enemy_count(0)   # 散场之后没人再每帧刷这个数（_process 只在波内刷）
+
+
+## 主线最后一波杀掉 Boss（_on_enemy_killed）：这一波立刻结束 → 走正常的清场流程进结算
+## （波间 1.5s 后 _start_next_wave 判通关）；场上剩的怪由 _on_wave_finished 散场。
+func _finish_final_wave() -> void:
+	_on_wave_finished(true)
+
+
 ## 波结束：全清（wave_finished 信号，无参）或计时器归零（game_manager 传 false）。
 ## 2026-12-12 起没有清波奖励 / 时间奖励——击杀即得：那份钱摊进了击杀金币，漏掉的怪以后补杀照常给钱；
 ## 额外收入改由金币挑战怪给（_on_challenge_completed）。起因：出生点在房间边缘、末只怪在计时结束前
@@ -329,6 +354,8 @@ func _start_next_wave() -> void:
 func _on_wave_finished(cleared: bool = true) -> void:
 	if state != State.WAVE_IN_PROGRESS:
 		return   # 防重复（超时 + 全清可能同时触发）
+	if current_wave >= WaveCurves.main_quest_waves():
+		_scatter_final_wave()   # 最后一波到头了：这一局就此结束，没有「带进下一波」
 	state = State.WAVE_CLEARED
 	_breakthrough.withdraw()   # 守关者活到波末 → 撤退（pending 保留）
 	# 清场判定：场上没有活着的敌人。计时器归零那一瞬怪正好死光、或只剩被撤走的守关者，也算清场
@@ -542,7 +569,9 @@ func _on_enemy_reached_hero(enemy: Node, dmg: float) -> void:
 		_fb_hit.play()
 
 
-## 词条生命节拍（波内每 5s）：按最大血量比例回复 / 流失。
+## 生命节拍（波内每 5s）：按最大血量比例回复 / 流失。
+## 回复 = 英雄自带的基线（CombatStats.BASE_REGEN_PCT_PER_5S）+ 词条「生机核心」+ 原先给吸血的联动 / 吞噬奖励；
+## 2026-12-14 取代吸血（GDD §14.19）：按最大生命算，有上限，吃禁疗之印。
 ## 流失走 apply_raw_damage（绕过无敌帧与减伤）——与模拟端"诅咒代价无视减伤"一致。
 func _apply_hp_tick() -> void:
 	if not is_instance_valid(_hero):
@@ -609,6 +638,11 @@ func _on_enemy_killed(enemy: Node) -> void:
 		_fb_kill_boss.play()
 		_stats_boss_kills += 1
 		_boss_defeat_performance(e)
+		# 主线最后一波杀掉 Boss：这一波立刻结束、直接通关（土豆兄弟的规则，GDD §14.18）。
+		# 没杀掉、活到计时结束也算通关（_start_next_wave）。只认本波刷出来的那只——突破守关者也是 Boss 待遇。
+		if (current_wave >= WaveCurves.main_quest_waves() and state == State.WAVE_IN_PROGRESS
+				and _spawner != null and e == _spawner.wave_boss()):
+			_finish_final_wave()
 	elif _fb_kill != null:
 		_fb_kill.play()
 	_stats_kills += 1
@@ -830,7 +864,6 @@ func _spawn_volley(from: Vector2, target: Node2D, dmg: float, is_crit: bool, cou
 			var reach: float = sqrt(ring)                    # 外扩幅度按圈数开方（横向摆幅 ≈ 20/41/61px）
 			launch = from + perp * side * VOLLEY_GAP * ring
 			spread = perp * side * SPREAD_SPEED * reach
-		# 吸血：projectile 命中时按 lifesteal_pct 回血
 		var proj := Projectile.new()
 		add_child(proj)
 		proj.setup(launch, t, d, is_crit, spread)
@@ -858,11 +891,8 @@ func _on_projectile_hit(target: Node, damage: float, is_crit: bool) -> void:
 		return
 	if _hero.build == null:
 		return
-	var stats: CombatStats = _hero.build.assemble_stats()
-	var lifesteal: float = stats.lifesteal_pct
-	if lifesteal > 0.0:
-		_hero.heal(damage * lifesteal * _boss_debuffs.healing_mult())   # 禁疗之印
 	# Boss Debuff：镜面之甲（按命中次数扣最大生命 %，任意 1 秒内合计封顶；绕过无敌帧直接扣血）
+	# （2026-12-14 起弹道命中不再回血：吸血机制删除，换成按最大生命算的节拍回复，见 _apply_hp_tick）
 	if _boss_debuffs.is_active():
 		_apply_mirror_drain()
 
@@ -1121,7 +1151,7 @@ func _refresh_summon_stats() -> void:
 		su.refresh_stats(pet_stats[uid])
 
 
-## 召唤单位发射弹道（复用 _on_hero_fired 的逻辑，吸血也走 hero.heal）。
+## 召唤单位发射弹道（复用 _on_hero_fired 的逻辑）。
 ## 信号 fired_projectile 自带 (target, dmg, is_crit)；bind 追加 source → (target, dmg, is_crit, source)。
 func _on_summon_fired(target: Node, dmg: float, is_crit: bool, source: Node) -> void:
 	if not is_instance_valid(source):

@@ -209,7 +209,7 @@ func _init() -> void:
 			bd.on_wave_started(10)
 			if eid == "heal_seal":
 				var hm: float = bd.healing_mult()
-				fails += _check(is_equal_approx(hm, 0.3), "禁疗之印：回血倍率 ×%.1f（弹道吸血 / 节拍回复 / 击杀回血）" % hm,
+				fails += _check(is_equal_approx(hm, 0.3), "禁疗之印：回血倍率 ×%.1f（节拍回复 / 击杀回血）" % hm,
 					"禁疗之印倍率不对（%.2f）" % hm)
 			elif eid == "greed_devour":
 				# 2026-12-12 击杀即得后击杀金币是整波收入：-50% → -20%（与 boss_debuffs.yaml 同值）

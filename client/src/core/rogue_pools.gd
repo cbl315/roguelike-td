@@ -540,7 +540,6 @@ const _EFFECT_LABELS := {
 	"all_stats_pct_delta": "全属性 %s",
 	"pet_atk_pct_delta": "宠物攻击 %s",
 	"hp_pct_delta": "生命 %s",
-	"lifesteal_pct": "吸血 %s",
 	"damage_reduction_delta": "减伤 %s",
 	"gold_mult": "金币掉落 %s",
 	"gold_per_sec_delta": "每秒金币 %s",

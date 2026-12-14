@@ -126,9 +126,10 @@ def test_challenge_stops_after_max_wave():
         assert wave_income(w, e)["challenge"] == 0, w
     # 公式本身没变（只是过了上限没有挑战可领）
     assert challenge_reward(30, e) == 98 and challenge_hp_share(30, e) > challenge_hp_share(cap, e)
-    r = simulate_run(seed=0, strategy=NoviceStrategy())
+    # 找一局打到上限之后的（2026-12-14 承压按实机规则重写后新手不是每局都打得过第 20 波，不能指定种子）
+    r = next(r for s in range(200) if len((r := simulate_run(seed=s, strategy=NoviceStrategy())).challenge_by_wave) > cap)
     played = r.challenge_by_wave
-    assert len(played) > cap and played[cap - 1] >= 0        # 标准种子 0 打过了上限那一波，那一波照开
+    assert len(played) > cap and played[cap - 1] >= 0        # 打过了上限那一波，那一波照开
     assert played[cap:] == [-1] * (len(played) - cap) and r.challenge_tries <= cap
 
 

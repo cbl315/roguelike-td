@@ -1,9 +1,9 @@
 # bonds.yaml — 羁绊数据（SSOT）
 # 体系：zhutian 遮天 / xingchenbian 星辰变 / chongmei 宠魅 / doupo 斗破
-#       generic 符文三系：战魂·物理 / 奥术·魔法 / 灵契·召唤（各4级，吞噬奖励 弹+1/2/3、究极吸血）。
+#       generic 符文三系：战魂·物理 / 奥术·魔法 / 灵契·召唤（各4级，吞噬奖励 弹+1/2/3、究极回血 0.5%/5秒）。
 #       第三魂宠三选一（千年境 realm7）：小蛰龙(物理)/善恶花王(控制)/缚风灵(法术)——
 #       专属卡 cm_third_* 选中即得（不占境界吞噬需求，另两张永不出现）。
-#       全池吸血唯一来源 = 符文究极吞噬。
+#       究极奖励原是吸血 3%（2026-12-14 吸血机制删除，换成节拍回复，GDD §14.19）。
 bond_pool: {capacity: 10}
 bonds:
 - {id: seed_zhutian, name: 遮天·道经种子, set: seed, rarity: SR, is_seed: true, seed_path: zhutian, seed_gold: 30, note: 选择后解锁遮天羁绊池，+30金币（不加属性）}
@@ -1077,8 +1077,8 @@ paths:
     note: 符文·战魂（物理） 高级（吞噬奖励：弹数+3）
   - name: 究极
     bonds: [rw_p8, rw_p9, rw_p10]
-    reward: &id004 {lifesteal_pct: 0.03}
-    note: 符文·战魂（物理） 究极（吞噬奖励：吸血）
+    reward: &id004 {hp_regen_pct_per_5s: 0.005}
+    note: 符文·战魂（物理） 究极（吞噬奖励：回血 0.5%/5秒）
 - id: generic_magic
   name: 符文·奥术（魔法）
   realms:
@@ -1097,7 +1097,7 @@ paths:
   - name: 究极
     bonds: [rw_m8, rw_m9, rw_m10]
     reward: *id004
-    note: 符文·奥术（魔法） 究极（吞噬奖励：吸血）
+    note: 符文·奥术（魔法） 究极（吞噬奖励：回血 0.5%/5秒）
 - id: generic_summon
   name: 符文·灵契（召唤）
   realms:
@@ -1116,4 +1116,4 @@ paths:
   - name: 究极
     bonds: [rw_s8, rw_s9, rw_s10]
     reward: *id004
-    note: 符文·灵契（召唤） 究极（吞噬奖励：吸血）
+    note: 符文·灵契（召唤） 究极（吞噬奖励：回血 0.5%/5秒）

@@ -1,6 +1,9 @@
 """PlayerCombat + effect resolver 单测。"""
 from __future__ import annotations
 
+from pathlib import Path
+
+from td_balance import combat_stats
 from td_balance.combat.damage import CombatStats
 from td_balance.combat_stats import PlayerCombat, Survival
 
@@ -21,12 +24,24 @@ def test_accumulate_final_dmg_mult_into_list():
 
 def test_accumulate_survival_keys():
     pc = PlayerCombat()
-    pc.accumulate({"hp_pct_delta": 0.30, "damage_reduction_delta": 0.15, "lifesteal_pct": 0.03})
+    pc.accumulate({"hp_pct_delta": 0.30, "damage_reduction_delta": 0.15, "hp_regen_pct_per_5s": 0.03})
     assert abs(pc.survival._hp_pct_bonus - 0.30) < 1e-9
     assert abs(pc.survival.damage_reduction - 0.15) < 1e-9
-    assert abs(pc.survival.lifesteal_pct - 0.03) < 1e-9
+    assert abs(pc.survival.regen_per_5s - 0.04) < 1e-9     # 英雄自带的 1% + 生机核心 3%（叠在基线上）
     # effective_max_hp 受 hp_pct 加成
     assert abs(pc.survival.effective_max_hp - 1000 * 1.30) < 1e-6
+
+
+def test_base_regen_matches_client_constant():
+    """英雄自带的节拍回复（2026-12-14 取代吸血，GDD §14.19）：模拟器 combat_stats.BASE_REGEN_PCT_PER_5S =
+    客户端 CombatStats.BASE_REGEN_PCT_PER_5S（写死在源码里，不走数据）；吸血字段两端都删干净了。"""
+    root = Path(__file__).resolve().parents[2]
+    src = (root / "client/src/core/combat_stats.gd").read_text(encoding="utf-8")
+    assert f"const BASE_REGEN_PCT_PER_5S := {combat_stats.BASE_REGEN_PCT_PER_5S}" in src
+    assert combat_stats.BASE_REGEN_PCT_PER_5S == 0.01 and PlayerCombat().survival.regen_per_5s == 0.01
+    assert not hasattr(Survival, "lifesteal_pct")
+    for rel in ("src/core/combat_stats.gd", "src/core/effect_resolver.gd", "src/systems/game_manager.gd"):
+        assert "lifesteal" not in (root / "client" / rel).read_text(encoding="utf-8"), rel
 
 
 def test_damage_reduction_capped_at_75():

@@ -61,6 +61,15 @@ static func late_hp_multiplier(wave: int) -> float:
 	return mult
 
 
+## 这一波敌人伤害的额外倍率（waves.json 的 enemy_damage.late.mult_table，2026-12-14；与 Python curves.enemy_damage_mult 同式）。
+## 贴身伤害 (30 + 5×波次) / 精英 / Boss 再乘它；远程吐弹、Boss 弹幕、召唤物都按贴身伤害折算。表里没有的波 = 1.0。
+## 2026-12-14 之前没有这张表：后期减伤 68%、一下贴身只占最大生命 0.9%，会躲的玩家在后 10 波死不了。
+static func enemy_damage_mult(wave: int) -> float:
+	_ensure_loaded()
+	var late: Dictionary = (_params.get("enemy_damage", {}) as Dictionary).get("late", {})
+	return float((late.get("mult_table", {}) as Dictionary).get(str(wave), 1.0))   # JSON 的键是字符串
+
+
 ## 怪物数量 = round(base + per_wave × wave)
 ## 取整对齐 Python（SSOT 端 curves.enemy_count 用的 round 是"半数取偶"）：per_wave=1.5 时奇数波
 ## 恰为 .5，roundi 的"半数进位"会多刷 1 只（w3/7/11/15/19/23/27），与模拟/GDD §3.3 对不上。

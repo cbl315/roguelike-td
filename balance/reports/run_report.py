@@ -1,18 +1,21 @@
 """完整 Run 蒙特卡洛报告 — 标准种子 × 两个画像的通关率 / 死亡分布 / 购买节奏 → JSON。
 
 数据与展示分离：simulate() 返回结构化 dict，write_json() 落盘；build_site / charts 只读 JSON。
-GDD 的校准表用的是同一组种子（0..N-1）：站点上的数字应当与 GDD §14.17 一致——
+GDD 的校准表用的是同一组种子（0..N-1）：站点上的数字应当与 GDD §14.19 一致——
 对不上，说明有人改了数值没更新文档（或反之）。
 
 画像（td_balance.strategy）：
   greedy  SimpleStrategy  会玩的：追最优卡；里程碑词条只看输出（在「这一局打到满配」的构筑上按真实伤害公式实算提升多少，
                         有输出词条一定拿，一张净正的都没有才按金币估值）——2026-12-13 起认战斗词条（GDD §14.16）
   novice  NoviceStrategy  新手：买得散、不追最优；词条只按金币估值
-目标带（GDD §10）：会玩的 50–65%（2026-12-14 由 40–55% 改定）、新手 30–40%。难度重定档（GDD §14.17）之后是 93.5% / 37.3%：
-新手在带内；会玩的在带的上方——一条曲线落不进两条带（模拟器里把会玩的压进带，新手只剩 1–5%），
-站点上照实标「偏离」，等后半程的致死规则定了、承压模型对齐实机之后重新校准。
-⚠️ 死亡分布里 w21 以后的部分多半只存在于模拟器：客户端的英雄受伤害走 0.3 秒全局无敌帧，加上减伤和吸血，带吸血的构筑
-后半程不致命（GDD §14.17 七，Godot MCP 实测两种；没吸血的没测）。承压模型（run_sim 的 STRAGGLER_FREE / SWARM_AT / NEAR_MISS_TOP）待按实机规则重写。
+目标带（GDD §10）：会玩的 50–65%（2026-12-14 由 40–55% 改定）、新手 30–40%。
+英雄打法（run_sim_flags.HERO_KITE，GDD §14.18）：这里的每一局英雄都「会躲」——2026-12-14 承压按实机规则重写之后的默认，
+也是重新校准的口径（GDD §14.19）。二维场地上按客户端规则逐拍结算（贴身冷却、0.3 秒全局无敌帧、怪的被击退、
+节拍回复 / 击杀回血夹上限；吸血 2026-12-14 晚删除）。同一套数值站桩不躲是另一个读数（把 HERO_KITE 关掉重跑）。
+后段敌人伤害按 waves.yaml 的 enemy_damage.late.mult_table 逐波放大（第 21 波 1.5 倍 → 第 30 波 10.75 倍，GDD §14.19）。
+重校准之前的两版读数（81.3% / 10.8% 承压重写后、93.5% / 37.3% 旧抽象）不再可比。
+低血量分桶（low_hp_buckets）记的是每一局打完 / 倒下之前的全程最低血量：血量归零才死，所以「死时血量」恒为 0，
+能说明难度手感的是「有多少局曾经濒死」。
 四起点矩阵：固定第一个种子 = 指定体系（fixed_path），每格 PER_START_RUNS 局。
 """
 from __future__ import annotations
@@ -26,7 +29,7 @@ from pathlib import Path
 from statistics import mean, median
 from typing import NamedTuple
 
-from td_balance import curves
+from td_balance import curves, run_sim_flags
 from td_balance.economy import challenge_count, challenge_reward, load_economy_params
 from td_balance.loader import load_wave_params
 from td_balance.player import ActionType
@@ -90,7 +93,7 @@ def _run_one(job):
     return {
         "won": r.won,
         "death_wave": r.death_wave,
-        "death_hp_pct": r.death_hp_pct,
+        "min_hp_pct": min(r.hp_per_wave) if r.hp_per_wave else 0.0,     # 全程最低血量（每波波末记一次）
         "dps_per_wave": r.dps_per_wave,
         "final_gold": r.final_gold,
         "bonds_drawn": r.bonds_drawn,
@@ -219,11 +222,11 @@ def _aggregate(records: list[dict]) -> dict:
     death_counter = Counter(x["death_wave"] for x in losses)
     med_death = median(x["death_wave"] for x in losses) if losses else 31
 
-    hp_buckets = {"0-5%": 0, "5-20%": 0, "20-50%": 0, "50-100%": 0}
-    for x in losses:
-        hp = x["death_hp_pct"]
-        key = "0-5%" if hp < 0.05 else "5-20%" if hp < 0.20 else "20-50%" if hp < 0.50 else "50-100%"
-        hp_buckets[key] += 1
+    # 全程最低血量（波末口径）：阵亡的单独一桶，活下来的按「这一局最险的时候剩几成血」分
+    low = {"died": len(losses), "under_20": 0, "20_to_50": 0, "50_plus": 0}
+    for x in wins:
+        hp = x["min_hp_pct"]
+        low["under_20" if hp < 0.20 else "20_to_50" if hp < 0.50 else "50_plus"] += 1
 
     dps_median = []
     for w in range(1, 31):
@@ -244,7 +247,8 @@ def _aggregate(records: list[dict]) -> dict:
         "death_bands": {
             key: {"label": label, "deaths": sum(c for w, c in death_counter.items() if lo <= w <= hi)}
             for key, label, lo, hi in DEATH_BANDS},
-        "death_hp_buckets": hp_buckets,
+        "low_hp_buckets": low,
+        "survivor_min_hp_median": round(median(x["min_hp_pct"] for x in wins), 4) if wins else None,
         "dps_median_per_wave": dps_median,
         "buy_done_wave": {"p10": _pct(done, .1), "median": _pct(done, .5), "p90": _pct(done, .9),
                           "never": sum(1 for d in done if d == NEVER)},
@@ -284,6 +288,7 @@ def simulate(n_runs: int = N_RUNS, per_start_runs: int = PER_START_RUNS, paralle
         "per_start": per_start,
         "required_dps_per_wave": [round(curves.required_dps(w, p), 1) for w in range(1, p.main_quest_waves + 1)],
         "targets": {k: list(v) for k, v in TARGETS.items()},
+        "hero_kite": bool(run_sim_flags.HERO_KITE),        # 英雄打法：true = 会躲（默认），false = 站桩
         "target_status": {prof: band_status(profiles[prof]["win_rate"], TARGETS[prof]) for prof in PROFILES},
         "verdict": "；".join(
             f"{LABELS[prof]} {pct(profiles[prof]['win_rate'])}（目标带 {TARGETS[prof][0]*100:.0f}–{TARGETS[prof][1]*100:.0f}%）"
@@ -315,6 +320,9 @@ def main() -> dict:
         share_pct = lambda share: f"{share * 100:.2f}".rstrip("0").rstrip(".")
         bands = "  ".join(f"{v['label']} {share_pct(v['deaths'] / a['n_runs'])}%" for v in a["death_bands"].values())
         print(f"          死亡分布：{bands}")
+        lo_hp = a["low_hp_buckets"]
+        print(f"          全程最低血量（活下来的局）：低于 20% {lo_hp['under_20']} 局、20–50% {lo_hp['20_to_50']} 局、"
+              f"50% 以上 {lo_hp['50_plus']} 局；中位 {pct(a['survivor_min_hp_median'] or 0.0)}")
         rep, entry = a["lobby"]["pool_full_replace_per_run"], a["lobby"]["pool_full_at_lobby_entry"]
         first = entry["median_first_wave"]
         print(f"          池满抉择：{share_pct(rep['runs_with_any'])}% 的局替换过（每局中位 {rep['median']:g} 次）；"

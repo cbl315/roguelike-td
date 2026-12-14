@@ -136,7 +136,7 @@ func _ready() -> void:
 		"crit_dmg_delta": "skill_crit_dmg", "attack_speed_delta": "skill_attack_speed",
 		"magic_dmg_pct_delta": "skill_magic_dmg", "physical_dmg_pct_delta": "skill_phys_dmg",
 		"final_dmg_mult": "skill_final_dmg", "armor_pen_delta": "skill_armor_pen",
-		"true_dmg_pct_delta": "skill_true_dmg", "lifesteal_pct": "skill_lifesteal",
+		"true_dmg_pct_delta": "skill_true_dmg", "hp_regen_pct_per_5s": "skill_lifesteal",
 		"damage_reduction_delta": "skill_dmg_reduce", "hp_pct_delta": "skill_hp",
 		"pet_atk_pct_delta": "skill_pet_atk", "projectile_delta": "skill_multishot",
 		"all_stats_pct_delta": "skill_final_dmg",

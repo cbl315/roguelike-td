@@ -1099,7 +1099,7 @@ func _render_char_panel(build: BuildState, pools: RoguePools) -> void:
 	# 大数走 NumFmt（后中期攻击 / 生命 / DPS 都是十几位数字，原样读不出来）
 	var stat_lines: Array = [
 		"生命: %s" % NumFmt.short(stats.effective_max_hp(), 1000.0),
-		"吸血: %.0f%%" % (stats.lifesteal_pct * 100.0),
+		"回血: %.1f%%/5秒" % (stats.regen_per_5s * 100.0),
 		"减伤: %.0f%%" % (stats.damage_reduction * 100.0),
 		"攻击力: %s" % NumFmt.short(stats.atk, 1000.0),
 		"技能倍率: ×%.2f" % stats.atk_ratio,

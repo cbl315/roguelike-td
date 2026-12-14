@@ -113,7 +113,7 @@ balance/data/*.yaml ──(python3 balance/export_json.py)──▶ client/data/
   - `balance/tests/test_effect_key_parity.py` 与 `client/tests/test_effect_keys.gd` 成对：两端处理的 key 集合一致、每个战斗类 key 喂进去属性必须变化、解析器不留没人用的分支、每个 key 都有中文显示模板、`client/data/*.json` 与 yaml 逐项一致。
   - 背景：UR 羁绊「兵字秘」把键写错成 `armor_pen`，两端静默忽略，两个多月没人发现。
 - **effect key 落在哪**：
-  - 战斗类 → `CombatStats`（客户端 `effect_resolver.gd` / Python `combat_stats.PlayerCombat`）：攻击、暴击、攻速、物 / 法 / 元素伤、最终伤害、真伤、穿甲、弹数、连锁弹射、吸血等，现行 26 个分支。
+  - 战斗类 → `CombatStats`（客户端 `effect_resolver.gd` / Python `combat_stats.PlayerCombat`）：攻击、暴击、攻速、物 / 法 / 元素伤、最终伤害、真伤、穿甲、弹数、连锁弹射、节拍回复等，现行 26 个分支（吸血 2026-12-14 删除，`lifesteal_pct` 两端都已移除）。
   - 经济 / 结构类 → `BuildState`（Python `PlayerState`）：抽卡价格、升级价格、刷新次数、池上限、抽卡倍率、传说概率、一次性金币。
 - **现行内容量**：技能 4（每体系 1 个起点技能，未接线——现行开局不选体系、抽到种子才解锁）、羁绊 170、装备词条 27（19 正面 + 8 诅咒）、联动 11、Boss Debuff 17、应对道具（换 / 删各 3 档）。
 
@@ -221,9 +221,9 @@ res://
 - **DPS/经济曲线工具**：从数据计算理论 DPS 与所需 DPS 曲线（可做成一个独立小脚本/表格），playtest 前先做静态校验。
 
 > **现状（2026-12-06）**
-> - 单元测试没用 GUT：客户端是 `client/tests/test_*.gd` 一次性 headless 脚本（21 套，`tools/run_headless_tests.sh` 一键跑，第一项是整工程启动 20 帧抓解析错误——`game_manager.gd` / `hud.gd` 引用 autoload，`-s` 单测编译不到它们）；Python 端 `cd balance && uv run pytest`（241 用例）。两端各有一份效果键守卫互相对照。
+> - 单元测试没用 GUT：客户端是 `client/tests/test_*.gd` 一次性 headless 脚本（25 套，`tools/run_headless_tests.sh` 一键跑，第一项是整工程启动 20 帧抓解析错误——`game_manager.gd` / `hud.gd` 引用 autoload，`-s` 单测编译不到它们）；Python 端 `cd balance && uv run pytest`（250 用例）。两端各有一份效果键守卫互相对照。
 > - 调试面板已实现（`client/src/ui/debug_panel.gd`；调试键 G=+500 金 / B=跳 Boss 波 / N=秒杀 / Q=大招 / R=重开 / M=静音）。
-> - DPS / 经济曲线工具已实现：`balance/validate.py` 曲线表、`run_report.py` 蒙特卡洛、`diag_paths.py` 分体系诊断、`scan_params.py` 扫参；理论 DPS 之外还有按客户端机制逐拍模拟的 `wave_sim.py`（承压 / 回血 / 大招）。
+> - DPS / 经济曲线工具已实现：`balance/validate.py` 曲线表、`run_report.py` 蒙特卡洛、`diag_paths.py` 分体系诊断、`scan_params.py` 扫参；理论 DPS 之外还有按客户端机制逐拍模拟的 `wave_sim.py`（2026-12-14 起是二维场地：英雄会躲或站桩、贴身冷却、全局无敌帧、节拍回复 / 击杀回血、大招；后段敌人伤害按 `curves.enemy_damage_mult()` 逐波放大）。
 > - 数值报告站点：`balance/reports/build_all.py` 生成 JSON 报告并渲染 `site/`（现行规则 / 波次曲线 / 通关模拟 / 大厅购买 / 公式走查 / 数据表），`.github/workflows/pages.yml` 在 push 到 main 时重建并发布到 GitHub Pages（https://cbl315.github.io/roguelike-td/ ）。`tests/test_reports.py` 锁住生成器（数据页清单 = `data/*.yaml`、只有基础报告时也能出页面）。
 > - 真机实测走 MCP：`godot_run_project` + `godot_exec` 注入 GDScript 读运行态（§9.2）。
 
@@ -258,7 +258,7 @@ res://
 | 层 | 文件 | 职责 |
 |---|---|---|
 | Core | `combat_stats.gd` | Master Damage Pipeline（移植自 Python，常量一致：ATK=50/暴击5%/暴伤1.5/攻速1.0/护甲K=100）；`expected_dps` = 满场 DPS（含多重射的额外弹），`single_target_dps` = 单体 DPS（不随弹数增加） |
-| Core | `effect_resolver.gd` | 26 个战斗类 effect key → CombatStats（攻击 / 暴击 / 攻速 / 物法元素伤 / 最终 / 真伤 / 穿甲 / 弹数 / 连锁弹射 / 吸血 + atk_ratio_delta）；经济类 key 不在这里处理 |
+| Core | `effect_resolver.gd` | 26 个战斗类 effect key → CombatStats（攻击 / 暴击 / 攻速 / 物法元素伤 / 最终 / 真伤 / 穿甲 / 弹数 / 连锁弹射 / 节拍回复 / 击杀回血 + atk_ratio_delta）；经济类 key 不在这里处理 |
 | Core | `rogue_pools.gd` | 羁绊抽取（170 张，严格阶梯：已选体系当前境界里还没拿到的（升境要集齐整个境界，3–6 张；升过的境界不再出卡）；+ 符文各系已解锁档位；已拥有 / 已吞噬不重复；当前境界所需羁绊加权 ×4；无体系时候选 = 4 张种子 + 初级符文）+ 装备词条池（27 条）与里程碑三选一；加载 bonds / equipment JSON。技能不抽取（4 个起点技能是未接线的占位） |
 | Core | `wave_curves.gd` | 读 waves.json，算 hp/count/duration（每波 ×1.11；w17–20 逐波放大；w21–30 逐波表 `late.growth_table`，与 Python `curves.py` 同式） |
 | Systems | `game_manager.gd` | 波次状态机（WAVE_IN_PROGRESS→WAVE_CLEARED→WON/LOST），连接 spawner/hero/hud/lobby；传 room_rect；另管大招充能 / 释放、Boss Debuff 挂接、金币挑战的开启（E 键 / HUD 按钮）与结算、左上挑战提示（`_update_challenge_hint` 每帧：本局的挑战到头了 → 收掉按钮；否则三选一：可开 / 进行中 / 冷却；进上限后第一波由 `_announce_challenge_end` 提示一次）、多重射齐射（`_spawn_volley`：纯 AoE——主弹 + 每根额外弹打一个别的敌人，没有别的敌人就不多发）、联动演出（演出卡 / 常驻条 / 弹道着色）；左下角三个按钮的点击判定（`_input` 问 `HUD.side_button_at()`：按按钮的真实布局，按下即触发，§9.7） |
@@ -294,7 +294,10 @@ res://
 **#2 波次倒计时**
 - 每波有倒计时（`WaveCurves.wave_duration(wave)`：base 25 + per_wave 1 秒）。
 - HUD 显示 `第 3 波 | 剩余 28s | 敌人 12`。
-- **超时 = 过关**（撑住就算赢，土豆兄弟式）；清完怪也提前结束。2026-12-12 起没有剩余时间奖励：收入是击杀即得 + 金币挑战怪，场上只剩挑战怪时波次不提前结束（等它出结果，见 GDD §14.10）；挑战由玩家手动开启（同日由自动登场改过来，见 GDD §14.11）。
+- **超时 = 过关**（撑住就算赢，土豆兄弟式）；清完怪也提前结束。**主线最后一波（第 30 波）杀掉本波的 Boss 当场通关**（2026-12-14，
+  参考土豆兄弟；`game_manager._finish_final_wave` → `_on_wave_finished(true)`），活到计时结束也算——两种都走 `_scatter_final_wave`：
+  场上剩的怪散场、不结算击杀、敌方弹道清掉、HUD 敌人数清零（GDD §14.18）。只认 `wave_spawner.wave_boss()`，突破守关者不算。
+  2026-12-12 起没有剩余时间奖励：收入是击杀即得 + 金币挑战怪，场上只剩挑战怪时波次不提前结束（等它出结果，见 GDD §14.10）；挑战由玩家手动开启（同日由自动登场改过来，见 GDD §14.11）。
 - 改动：`game_manager.gd`（WAVE_IN_PROCESS 减计时）、`hud.gd`（TimerLabel）、`main.tscn`。
 
 **#3 弹道/击杀特效**
@@ -344,7 +347,7 @@ res://
 | 元素过载 | A | 羁绊(吞噬苍炎) × 路径境界 | 元素伤害 +30% + 连锁 +2 |
 | 铁壁荆棘 | B | 羁绊(吞噬铁壁) × 装备(反伤) | 反伤 50% + 减伤 10% |
 | 黄金帝国 | B | 羁绊(吞噬淘金) × 装备(金币倍增) | 金币 +50% + ATK +15% |
-| 兽群狂猎 | B | 羁绊(吞噬兽魂) × 路径境界 | 攻速 +30% + 吸血 3% |
+| 兽群狂猎 | B | 羁绊(吞噬兽魂) × 路径境界 | 攻速 +30% + 每 5 秒回血 0.5% |
 
 #### 触发条件类型
 
@@ -359,7 +362,7 @@ res://
 #### 效果类型（3 类）
 
 **A. 数值加成**（直接走 EffectResolver → CombatStats）
-- `final_dmg_mult`、`crit_dmg_delta`、`true_dmg_pct_delta`、`atk_pct_delta`、`attack_speed_delta`、`elemental_dmg_mult`、`gold_mult`、`lifesteal_pct`、`reflect_pct`、`damage_reduction_delta`
+- `final_dmg_mult`、`crit_dmg_delta`、`true_dmg_pct_delta`、`atk_pct_delta`、`attack_speed_delta`、`elemental_dmg_mult`、`gold_mult`、`hp_regen_pct_per_5s`、`reflect_pct`、`damage_reduction_delta`
 - 实现：联动 effect 当作普通 effect dict 累加到 `build.accumulated_effects`
 
 **B. 连锁弹射（chain）** — 命中后额外弹射
@@ -676,9 +679,8 @@ balance/data/*.yaml ─┬─ export_json.py ──▶ client/data/*.json ──
 - **两个超大脚本**：`game_manager.gd`（约 1200 行）同时管状态机、输入、大招、挑战、齐射、特效生成、召唤、演出；
   `hud.gd` 同理。没有拆分的硬需求前不动，新增功能时优先往新文件放（`bond_pool_bar.gd` / `target_priority.gd` 是先例）。
 - **界面没有端到端的自动化**：headless 只能喂 `_input()` 和调入口，叠字、遮挡、真实鼠标命中要靠探针起真实窗口 + 人眼看截图。
-- **模拟器与实机的已知差**：**承压 / 致死性**（最大的一条：英雄的伤害全走 0.3 秒全局无敌帧，加上减伤和吸血，带吸血的构筑后半程在实机上
-  死不了——满配打 w28–30 波末各剩约 20 只、血量不低于 97%，所需 13% 的弱构筑被 154 只围着照样通关；模拟器「漏到 12 只就残血、
-  再漏一次就死」让它自己的终局死亡只存在于模拟器里，GDD §14.17 七）、终局集火模型（实机最近优先 + 320px 散射，模拟器按入射程顺序）、
-  金币弹承压系数是假设、新手策略会「卡池」、承伤几乎不决定生死（所以贪心选词条时只看输出——真人会不会为了生存放弃输出没验证，
+- **模拟器与实机的已知差**：承压 / 致死性 2026-12-14 已经对齐（模拟器改成二维场地逐拍结算，站桩 / 会躲 / 后期满配 / 后期弱构筑
+  四组和 Godot 实机对上，GDD §14.18；回血机制与后段伤害倍率 2026-12-14 晚换成节拍回复 + `enemy_damage.late.mult_table`，GDD §14.19），剩下的是：**英雄的打法只有两档**（`run_sim_flags.HERO_KITE`：会躲 = 默认、站桩；读数差一个数量级，
+  真人介于其间、校准按会躲所以真人大概率低于 61.3%）、金币弹承压系数是假设、新手策略会「卡池」、承伤几乎不决定生死（所以贪心选词条时只看输出——真人会不会为了生存放弃输出没验证，
   GDD §14.16）——都在 `TODO.md` 各自的小节里。
 - **发布前要清的**：`addons/godot_mcp` + autoload `MCPGameBridge`；`game_manager` 里两处 `../UILayer/...` 相对路径。

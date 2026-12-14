@@ -36,12 +36,14 @@ var chain_extra_bounces: int = 0          # 连锁弹射次数（联动）
 
 # 生存属性
 const BASE_MAX_HP := 1000.0
+## 英雄自带的节拍回复：波内每 5 秒回复最大生命的 1%（2026-12-14 取代吸血，GDD §14.19）。诅咒「焚天」每 5 秒流失 1%，
+## 正好抵掉它；词条「生机核心」再加 1%。回复按最大生命算、不随伤害膨胀——吸血曾是「一下回满」，后期就死不了。
+const BASE_REGEN_PCT_PER_5S := 0.01
 var hp_pct_bonus: float = 0.0             # Σ hp% 加成（effective_max_hp 时乘 base）
-var lifesteal_pct: float = 0.0            # 吸血（造成伤害的比例回血）
 var pet_atk_pct: float = 0.0   # 召唤系加成（宠物组装时读取）
 var damage_reduction: float = 0.0         # 减伤（受伤百分比减少；可为负=诅咒「易碎」）
 var dmg_taken_mult: float = 0.0           # 受伤倍率（诅咒：受伤 +25% → ×1.25）
-var regen_per_5s: float = 0.0             # 每 5s 回血（占最大血量比例）
+var regen_per_5s: float = BASE_REGEN_PCT_PER_5S   # 每 5s 回血（占最大血量比例；含英雄自带的基线）
 var heal_on_kill_pct: float = 0.0         # 击杀回血（占最大血量比例）
 var core_hp_loss_per_5s: float = 0.0      # 每 5s 流失生命（诅咒「焚天」）
 var final_dmg_per_devour: float = 0.0     # 词条「吞噬共鸣」：每个已吞噬境界的最终伤害加成（assemble 时按境数折算）

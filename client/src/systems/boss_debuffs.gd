@@ -250,7 +250,7 @@ func extra_core_loss(max_hp: float) -> float:
 	return max_hp * p
 
 
-## 禁疗之印：回血效果倍率（客户端里所有走 Hero.heal 的回血都乘：弹道吸血 / 生机核心节拍回复 / 圣泉击杀回血）
+## 禁疗之印：回血效果倍率（客户端里所有走 Hero.heal 的回血都乘：节拍回复（基线 / 生机核心 / 联动）/ 圣泉击杀回血）
 func healing_mult() -> float:
 	return _d("healing_mult", 1.0)
 
