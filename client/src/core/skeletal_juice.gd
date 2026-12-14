@@ -238,6 +238,7 @@ const BAND_LEGS  := Vector2(0.66, 0.34)   # 腿部：66%-100%
 ## 拆分绘制：预创建 AtlasTexture 部件 → draw_texture 简单绘制
 ## 每个部件是独立的 AtlasTexture（贴图裁剪），draw 时只设 transform + draw_texture
 var _parts: Dictionary = {}   # "head"/"torso"/"legs" → AtlasTexture
+var _parts_tex: Texture2D = null   # _parts 是从哪张贴图拆的：进化换装 / 狂暴换了贴图，部件要跟着重拆
 
 
 ## 预拆贴图为三个 AtlasTexture（头/躯干/腿）——set_sprite 后调用一次
@@ -245,6 +246,7 @@ func split_texture(tex: Texture2D) -> void:
 	if tex == null:
 		return
 	_parts.clear()
+	_parts_tex = tex
 	var tw: int = tex.get_width()
 	var th: int = tex.get_height()
 	# 头：顶部 30%
@@ -265,7 +267,7 @@ func split_texture(tex: Texture2D) -> void:
 func draw_split(tex: Texture2D, canvas: CanvasItem, flash: float = 0.0) -> void:
 	if tex == null:
 		return
-	if _parts.is_empty():
+	if _parts.is_empty() or tex != _parts_tex:
 		split_texture(tex)
 	var th: float = tex.get_height()
 	var tw: float = tex.get_width()

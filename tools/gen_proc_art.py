@@ -52,7 +52,7 @@ def out_path(rel: str) -> Path:
 # 原地处理的步骤必须幂等：比如回春之核的提对比，每跑一次叠一次。原件在 git 历史里，要重来先 git checkout。
 PROC_TAG = "proc_art"
 # 原地处理的算法版本：调了 clean1 / cutout 的算法就 bump，已处理的文件会自动重跑。
-PROC_VER = {"clean1": 2, "cutout": 1}
+PROC_VER = {"clean1": 2, "cutout": 1, "chroma": 1}
 
 
 def save(im: Image.Image, rel: str, proc: str = "") -> None:
@@ -312,12 +312,18 @@ def clean_batch1(rel: str, green=None, boost: float = 1.0) -> None:
 
 
 # 白底/黑底 RGB 立绘 → 抠图（文件名 → 是否绿幕）
+# 白魇魔两张没换：候选里它的深青身体和绿幕撞色，抠出来是空的
 CUTOUT_CHARS = [
-    "baiyanmeng_awakened", "baiyanmeng_perfect", "hero_banmo_form",
-    "hero_sword_cultivator_v2", "hero_sword_cultivator_v3",
-    "moxie_ninetail_fire", "moxie_sevensin", "moxie_sixtail_evil", "moxie_zidi_purple",
+    "baiyanmeng_awakened", "baiyanmeng_perfect",
     "summon_dragonlet", "summon_flower_king", "summon_wind_binder",
 ]
+
+# 绿幕 RGB 立绘 → 抠图 → 再放大的倍数（进化形态，白毛 / 白袍放白底上抠不出来，见 chroma_cutout）。
+# 倍数按「和基础形态在游戏里个头相当」逐张看出来的：候选是整身带飞剑的，不放大就比基础形态小一圈
+FORM_CHARS = {
+    "moxie_sixtail_evil": 1.0, "moxie_ninetail_fire": 1.0, "moxie_sevensin": 1.0, "moxie_zidi_purple": 1.0,
+    "hero_sword_cultivator_v2": 1.2, "hero_sword_cultivator_v3": 1.0, "hero_banmo_form": 1.0,
+}
 
 
 def cmd_cutout() -> None:
@@ -330,6 +336,13 @@ def cmd_cutout() -> None:
         else:
             save(cutout(Image.open(ASSETS / rel)), rel, proc_tag("cutout"))
             print(f"  ✓ {rel}")
+    for name, zoom in FORM_CHARS.items():
+        rel = f"characters/{name}.png"
+        if processed(rel, "chroma"):
+            print(f"  = {rel}（已处理，跳过）")
+        else:
+            save(chroma_cutout(Image.open(ASSETS / rel), zoom=zoom), rel, proc_tag("chroma"))
+            print(f"  ✓ {rel}（绿幕抠图）")
     # 第一批（已带 alpha）清理。clean() 返回是否真的处理了——跳过的不打 ✓
     def clean(rel: str, note: str = "去薄雾 + 水印残留", **kw) -> None:
         if clean_batch1(rel, **kw):
@@ -368,6 +381,130 @@ def cutout_baiyanmeng(im: Image.Image) -> Image.Image:
     fade_x = np.clip((xs - 0.02) / 0.14, 0.0, 1.0) * np.clip((0.98 - xs) / 0.14, 0.0, 1.0)
     a[..., 3] = (a[..., 3] * fade_y[:, None] * fade_x[None, :]).astype(np.int16)
     return Image.fromarray(a.astype(np.uint8))
+
+
+def _big_components(mask: np.ndarray, min_px: int) -> np.ndarray:
+    """mask 里面积 ≥ min_px 的连通块（4 邻域）。"""
+    keep = np.zeros_like(mask)
+    seen = np.zeros_like(mask)
+    while True:
+        rest = mask & ~seen
+        ys, xs = np.nonzero(rest)
+        if ys.size == 0:
+            return keep
+        seed = np.zeros_like(mask)
+        seed[ys[0], xs[0]] = True
+        comp = _flood(mask, seed)
+        seen |= comp
+        if comp.sum() >= min_px:
+            keep |= comp
+
+
+def _bg_color_near(bg: np.ndarray, rgb: np.ndarray, k: int = 41):
+    """只拿背景像素做盒式均值：每个像素附近的背景色 loc，以及窗口里背景的占比 wb。
+
+    主体深处附近没有背景像素，loc 在那里没有意义——只在背景边缘带内用。
+    """
+    fbg = bg.astype(np.float32)
+    wb = _box(_box(fbg, k, 0), k, 1)
+    loc = np.stack([_box(_box(fbg * rgb[..., c], k, 0), k, 1) / np.maximum(wb, 1e-3) for c in range(3)], axis=2)
+    return loc, wb
+
+
+def chroma_cutout(im: Image.Image, size: int = 256, zoom: float = 1.0) -> Image.Image:
+    """绿幕立绘（进化形态）→ 透明 PNG。
+
+    白毛 / 白袍放白底上抠不出来（cutout 的「浅色低饱和」第二遍会把它们当背景吃掉），所以进化形态一律绿幕出图。
+    模型画的绿幕不是纯色：偏暗、带渐变和暗角，中间常常发青黑，只按「绿主导度」取不全——背景是从边界出发、
+    沿「和附近背景色相近」的像素一路长出来的，长不到的圈内背景（剑阵、火焰圈住的）按「背景色板」补上，
+    边缘按附近背景色解混。
+    最后裁到主体外接框、取正方形等比放进 size²：模型留白忽多忽少，不裁的话游戏里个头忽大忽小。
+    zoom > 1 再放大主体（外围的火焰会被画框切掉）。
+    """
+    rgb = np.asarray(im.convert("RGB")).astype(np.float32)
+    h, w = rgb.shape[:2]
+    s = rgb[..., 1] - np.maximum(rgb[..., 0], rgb[..., 2])     # 绿主导度：白 / 黑 / 灰 / 青的 s ≈ 0
+    # ① 背景：1/4 分辨率从四边往里长（每步先估附近背景色，再并入颜色相近 / 强绿主导的邻像素），回原分辨率精修
+    sc = 256.0 / max(h, w)
+    sw, sh = max(1, int(w * sc)), max(1, int(h * sc))
+    sm = np.asarray(Image.fromarray(rgb.astype(np.uint8)).resize((sw, sh), Image.BOX)).astype(np.float32)
+    ss = sm[..., 1] - np.maximum(sm[..., 0], sm[..., 2])
+    bg = np.zeros((sh, sw), bool)
+    bg[0, :] = bg[-1, :] = bg[:, 0] = bg[:, -1] = True
+    for _ in range(400):                                       # 256 宽的图，背景最宽也就 256 步
+        loc, wb = _bg_color_near(bg, sm)
+        d = np.abs(sm - loc).max(axis=2)
+        grow = _dilate(bg) & ((d < 26) | (ss > 60)) & (wb > 0.05)
+        if not (grow & ~bg).any():
+            break
+        bg = grow
+    # 被剑阵 / 火焰圈住的背景长不到：颜色落在「背景色板」里、面积够大的块也算背景。色板只收偏绿 / 偏青的中暗色——
+    # 背景上的浅色光斑不能进色板，否则白袍会被当成背景吃掉
+    qb = (sm // 16).astype(np.int32)
+    codes, inv = np.unique(((qb[..., 0] << 8) | (qb[..., 1] << 4) | qb[..., 2])[bg], return_inverse=True)
+    cnt = np.bincount(inv)
+    pal = np.stack([np.bincount(inv, weights=sm[..., c][bg]) / cnt for c in range(3)], axis=1)
+    pal = pal[(pal[:, 1] > pal[:, 0] + 12) & (pal.max(axis=1) < 200)]
+    like = np.zeros((sh, sw), bool)
+    if len(pal):
+        for y0 in range(0, sh, 16):
+            part = sm[y0:y0 + 16]
+            like[y0:y0 + 16] = (np.abs(part.reshape(-1, 1, 3) - pal[None]).max(axis=2).min(axis=1) < 22).reshape(part.shape[:2])
+        like &= ~bg
+        like = np.asarray(Image.fromarray(like.astype(np.uint8) * 255).filter(ImageFilter.MinFilter(3)).filter(ImageFilter.MaxFilter(3))) > 127
+        bg |= _big_components(like, 80)
+    bg = np.asarray(Image.fromarray(bg.astype(np.uint8)).resize((w, h), Image.NEAREST)) > 0
+    loc, _wb = _bg_color_near(bg, rgb)
+    d = np.abs(rgb - loc).max(axis=2)
+    for _ in range(6):
+        bg = _dilate(bg) & ((d < 26) | (s > 60))
+    # ② 边缘 6px 带：按「离附近背景色多远」定 alpha，再把背景色解混掉
+    band = bg.copy()
+    for _ in range(6):
+        band = _dilate(band)
+    band &= ~bg
+    a = np.ones((h, w), np.float32)
+    a[bg] = 0.0
+    a[band] = np.clip((d - 10.0) / 24.0, 0.0, 1.0)[band]
+    # 水印补丁（gen_art.remove_watermark 把右下角涂成了左侧取色的横涂抹）：紧挨补丁左边是主体的那些行，
+    # 换成左侧等宽区域的镜像——接缝处颜色连续，袍摆 / 火焰能自然延续过去；左边是背景的行就是背景
+    px0, py0 = int(w * 0.775), int(h * 0.895)
+    subj = (a[py0:, px0 - 6:px0] > 0.5).any(axis=1)
+    a[py0:, px0:] = np.where(subj[:, None], a[py0:, 2 * px0 - w:px0][:, ::-1], 0.0)
+    rgb[py0:, px0:] = np.where(subj[:, None, None], rgb[py0:, 2 * px0 - w:px0][:, ::-1], rgb[py0:, px0:])
+    # 补丁上方是背景的那些列，顶端 24px 渐隐；补丁里是背景的那些列，上方 24px 也渐隐——
+    # 不然镜像出来、或者伸进补丁的剑尖 / 火焰被截断的地方，都是一条硬边
+    ramp = np.clip((np.arange(py0, h) - py0) / 24.0, 0.0, 1.0)[:, None]
+    a[py0:, px0:] = np.where((a[py0 - 1, px0:] < 0.5)[None, :], a[py0:, px0:] * ramp, a[py0:, px0:])
+    up = np.clip((py0 - np.arange(py0 - 24, py0)) / 24.0, 0.0, 1.0)[:, None]
+    a[py0 - 24:py0, px0:] = np.where((a[py0, px0:] < 0.5)[None, :], a[py0 - 24:py0, px0:] * up, a[py0 - 24:py0, px0:])
+    aa = np.clip(a, 0.02, 1.0)                                 # 解混：C = αF + (1 - α)B
+    for c in range(3):
+        rgb[..., c] = np.where(band, (rgb[..., c] - (1.0 - aa) * loc[..., c]) / aa, rgb[..., c])
+    rgb = np.clip(rgb, 0.0, 255.0)
+    # 去绿溢：被绿幕反光染绿的白色（白毛 / 白袍），G 压到不超过 max(R, B)
+    rgb[..., 1] = np.minimum(rgb[..., 1], np.maximum(rgb[..., 0], rgb[..., 2]))
+    # ③ 脚下的投影：同 cutout，只在底部 8% 做竖向开运算
+    solid = a > 0.2
+    cut = int(h * 0.92)
+    solid[cut:] = _vopen(solid[cut:], k=12)
+    a[cut:] = np.where(solid[cut:], a[cut:], 0.0)
+    arr = np.asarray(resize_premul(Image.fromarray(np.dstack([rgb, a * 255.0]).astype(np.uint8)), size)).astype(np.int16).copy()
+    arr = _drop_small(arr, 0.004)
+    al = Image.fromarray(arr[..., 3].astype(np.uint8)).filter(ImageFilter.MinFilter(3)).filter(ImageFilter.GaussianBlur(0.7))
+    arr[..., 3] = np.asarray(al)
+    # ④ 裁到主体外接框（留 3% 边），取正方形；画框不够大就垫一圈再裁
+    src = Image.fromarray(arr.astype(np.uint8))
+    bb = src.getchannel("A").point(lambda v: 255 if v > 48 else 0).getbbox()
+    if bb:
+        cx, cy = (bb[0] + bb[2]) / 2.0, (bb[1] + bb[3]) / 2.0
+        side = max(bb[2] - bb[0], bb[3] - bb[1]) * 1.03 / zoom
+        o = size                                        # 垫一圈：外接框比画框大时不切掉主体
+        canvas = Image.new("RGBA", (size * 2, size * 2))
+        canvas.paste(src, (o, o))
+        src = canvas.crop((int(o + cx - side / 2), int(o + cy - side / 2), int(o + cx + side / 2), int(o + cy + side / 2)))
+        return resize_premul(src, size)
+    return src
 
 
 # ══════════════════════════════════════════════════════════════════════

@@ -56,7 +56,9 @@ client/src/assets/
 └── bg/           场景背景（3 张）
 ```
 
-> VFX 计划（羁绊视觉升级 + 打击感）的 66 张资源设计见 [`docs/ART_VFX_PLAN.md`](../docs/ART_VFX_PLAN.md)；其中状态帧/进化链条目需以现有立绘为参考图用 Seedream 图生图精修，CogView 直出仅作占位。
+> VFX 计划（羁绊视觉升级 + 打击感）的 66 张资源设计见 [`docs/ART_VFX_PLAN.md`](../docs/ART_VFX_PLAN.md)。
+> 其中莫邪 / 剑修的 7 张进化形态已用「身份锚点」提示词重出（见下面 `gen_proc_art` 的「进化形态」）；
+> 状态帧需以现有立绘为参考图、用带参考图的模型生成，CogView 直出仅作占位。
 
 ## 推荐工作流
 
@@ -96,7 +98,7 @@ uv run tools/gen_proc_art.py ui --out /tmp/preview   # 输出到别处先看效�
 
 | 步骤 | 做什么 | 产物 |
 |---|---|---|
-| `cutout` | 白底立绘抠图（底色洪水填充 + 水印修补 + 地线剔除）、首批小图去薄雾 / 去绿幕 | `characters/` `enemies/` 原地覆盖成 256² RGBA |
+| `cutout` | 白底立绘抠图（底色洪水填充 + 水印修补 + 地线剔除）、首批小图去薄雾 / 去绿幕；7 张进化形态走绿幕抠图（见下） | `characters/` `enemies/` 原地覆盖成 256² RGBA |
 | `vfx` | 光环、境界徽章、弹道、大招法阵、粒子、命中火花 | `auras/` `effects/` `particles/` |
 | `portraits` | 现有 Boss 立绘裁头肩 + 徽章底，出常态 / 狂暴两张 | `enemy_states/boss_*_portrait.png` `*_enraged.png` |
 | `icons` | 词条 / Debuff 图标（统一底座 + 矢量图形） | `skills/` `debuffs/` |
@@ -113,6 +115,30 @@ uv run tools/gen_proc_art.py ui --out /tmp/preview   # 输出到别处先看效�
 - 卡面原图有 3 张没进 `CARD_ART_STEMS`（乱码英文 / 手机白边裁不干净），不要加回去
 - 程序化图标是占位水平：要更好的图标走下面的 `gen_icons`
 - `bg/bg_*.png` 三张整幅场景插画、`enemy_states/*_hit|_death.png` 十张状态帧还在仓库里但已不加载
+
+### 进化形态（绿幕）
+
+莫邪 4 张、剑修 3 张进化形态要求「还是同一个角色」。cogview-3-flash 是纯文生图，
+接口没有参考图参数，靠两件事保住身份：
+
+- 提示词写成「身份锚点」：每条把基础形态的固定长相原样写一遍，只改这一级新增的东西
+  （`art_prompts.yaml` 的进化链一节）。原先写的「参考上一形态」模型看不到
+- 每个形态多出几张候选，挑最像基础形态的那张。重出某一张：
+
+  ```bash
+  uv run tools/gen_art.py gen --id moxie_sevensin --force   # 直接把原图盖进 assets（记得之后跑 cutout）
+  uv run tools/gen_proc_art.py cutout
+  ```
+
+  手里有挑好的图就用 `gen_art.py sync --id moxie_sevensin --ref <图>` 替换，同样要跑 `cutout`
+
+白毛 / 白袍放白底上抠不出来（`cutout` 的「浅色低饱和」第二遍会把它们当背景吃掉），所以这 7 条的背景写的是绿幕，
+入库前跑 `cutout` 走绿幕抠图（`chroma_cutout`）：按附近背景色取背景、边缘解混、去绿溢，再裁到主体外接框等比放进 256²
+（模型留白忽多忽少，不裁的话游戏里个头忽大忽小）。右下角的水印块换成左侧的镜像（接缝连续，袍摆 / 火焰能延续过去）。
+两处要留意：
+
+- 绿幕抠图只认「和背景一个颜色」，角色本身是大片深绿 / 青黑的别用绿幕，否则会被抠掉。
+  白魇魔两张就卡在这（深青色的身体），所以没换
 
 ---
 
