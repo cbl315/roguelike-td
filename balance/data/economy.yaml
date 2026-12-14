@@ -62,6 +62,16 @@ challenge:
   # → w20 42.8% / 30.8% → w15 42.8% / 32.0%（贪心 / 新手，400 局，差异都在抽样误差内）。
   # 按波次封顶、不按开启次数：前面跳过的不补，否则攒着次数留到后期开，等于没封。
   max_wave: 20
+  # 交互参数（2026-12-14 从客户端常量搬进 yaml；「现行规则」页原先手写的几个数在这里）。
+  # 客户端对应：wave_spawner.gd CHALLENGE_TELEGRAPH / game_manager.gd CHALLENGE_MIN_TIME_LEFT /
+  #             enemy.gd CHALLENGE_FIRE_CD / CHALLENGE_PROJ_DMG_MULT / wave_spawner 金币弹基数；
+  #             tests/test_economy.py 锁同值。
+  telegraph_sec: 0.7       # 按下开启 → 金圈预告 → 挑战怪登场
+  fire_cd_sec: 2.6         # 挑战怪朝英雄扔金币弹的间隔（秒）
+  proj_dmg_mult: 0.8       # 金币弹单发 = 基数 × 这个（基数与精英漏怪同式）
+  min_time_left_sec: 3.0   # 本波剩余时间不足这个数不能开
+  proj_dmg_base: 40        # 金币弹基数 = base + per_level × 波次
+  proj_dmg_per_level: 5
   # 达成门槛 ≈ 比「刚好清完」快这么多：占比 ÷（1 + 占比）→ w1 约 8%、w10 约 12%、w20 约 17%（公式到 w30 约 21%，但只到第 20 波）。
   # 起步压低到 0.08（曾试 0.15 起步：前 6 波连贪心画像的达成率都只有 28–36%，开局连续失败）；
   # 现行读数（标准种子 400 局，2026-12-13）：贪心「打得完才开」w1 33%、w4 49%、w7 74%、w10 起波波达成；

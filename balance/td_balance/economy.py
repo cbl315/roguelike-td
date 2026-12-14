@@ -40,6 +40,13 @@ class EconomyParams:
     challenge_reward_base: float        # 全部击杀的奖励 = base + per_level × 挑战等级
     challenge_reward_per_level: float
     challenge_max_wave: int             # 金币挑战只到第几波；过了没有挑战（2026-12-13）
+    # 交互参数（2026-12-14 从客户端常量搬进 economy.yaml；规则页与客户端同值）
+    challenge_telegraph_sec: float
+    challenge_fire_cd_sec: float
+    challenge_proj_dmg_mult: float
+    challenge_min_time_left_sec: float
+    challenge_proj_dmg_base: float
+    challenge_proj_dmg_per_level: float
     # 支出
     draw_bond: float
     bond_draw_increment: float

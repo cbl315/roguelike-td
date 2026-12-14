@@ -128,6 +128,12 @@ class IncomeDef:
     challenge_hp_share_per_level: float = 0.006
     challenge_reward_base: float = 8.0
     challenge_reward_per_level: float = 3.0
+    challenge_telegraph_sec: float = 0.7
+    challenge_fire_cd_sec: float = 2.6
+    challenge_proj_dmg_mult: float = 0.8
+    challenge_min_time_left_sec: float = 3.0
+    challenge_proj_dmg_base: float = 40.0
+    challenge_proj_dmg_per_level: float = 5.0
 
 
 @dataclass(frozen=True)

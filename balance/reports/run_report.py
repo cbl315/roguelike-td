@@ -90,10 +90,12 @@ def _run_one(job):
 
     strat.spend_lobby = spend
     r = simulate_run(seed=seed, strategy=strat)
+    removed = sum(r.hp_removed_by_wave)
     return {
         "won": r.won,
         "death_wave": r.death_wave,
         "min_hp_pct": min(r.hp_per_wave) if r.hp_per_wave else 0.0,     # 全程最低血量（每波波末记一次）
+        "ult_share": (sum(r.ult_damage_by_wave) / removed) if removed > 0 else 0.0,
         "dps_per_wave": r.dps_per_wave,
         "final_gold": r.final_gold,
         "bonds_drawn": r.bonds_drawn,
@@ -238,6 +240,7 @@ def _aggregate(records: list[dict]) -> dict:
     notrig = [x for x in records if not x["synergies"]]
     gold = [x["final_gold"] for x in records if x["won"] or x["death_wave"] > 20]
     start_gold = load_economy_params().starting_gold
+    ult = [x["ult_share"] for x in records if x.get("ult_share") is not None]
     return {
         "n_runs": n,
         "wins": len(wins),
@@ -260,6 +263,9 @@ def _aggregate(records: list[dict]) -> dict:
         "win_rate_without_synergy": round(sum(x["won"] for x in notrig) / len(notrig), 3) if notrig else None,
         "lobby": _lobby_stats(records, start_gold),
         "challenge": _challenge_stats(records, start_gold),
+        # 大招伤害占比（整组画像的分布；GDD §11 的验收口径取 greedy 前 60 个标准种子，在 simulate() 里另写 ult_share_60）
+        "ult_share": ({"n": len(ult), "median": round(median(ult), 4), "max": round(max(ult), 4),
+                       "p10": round(_pct(ult, .1), 4), "p90": round(_pct(ult, .9), 4)} if ult else None),
     }
 
 
@@ -270,9 +276,19 @@ def simulate(n_runs: int = N_RUNS, per_start_runs: int = PER_START_RUNS, paralle
     records = _run_jobs(jobs, parallel)
     k = 0
     profiles = {}
+    slices = {}
     for prof in PROFILES:
-        profiles[prof] = _aggregate(records[k:k + n_runs])
+        slices[prof] = records[k:k + n_runs]
+        profiles[prof] = _aggregate(slices[prof])
         k += n_runs
+    # 大招验收（GDD §11）：标准种子 60 局（greedy, seed 0..59）的伤害占比中位 / 单局最高 / p10 / p90。
+    # 与 tests/test_ult_share.py 同一批种子与口径。
+    ult60 = [x["ult_share"] for x in slices["greedy"][:60] if x.get("ult_share") is not None]
+    if ult60:
+        profiles["greedy"]["ult_share_60"] = {
+            "n": len(ult60), "median": round(median(ult60), 4), "max": round(max(ult60), 4),
+            "p10": round(_pct(ult60, .1), 4), "p90": round(_pct(ult60, .9), 4),
+        }
     per_start = {}
     for path in PATHS:
         per_start[path] = {}
@@ -323,6 +339,10 @@ def main() -> dict:
         lo_hp = a["low_hp_buckets"]
         print(f"          全程最低血量（活下来的局）：低于 20% {lo_hp['under_20']} 局、20–50% {lo_hp['20_to_50']} 局、"
               f"50% 以上 {lo_hp['50_plus']} 局；中位 {pct(a['survivor_min_hp_median'] or 0.0)}")
+        if prof == "greedy" and a.get("ult_share_60"):
+            u = a["ult_share_60"]
+            print(f"          大招伤害占比（标准种子 {u['n']} 局）：中位 {pct(u['median'])}"
+                  f"（p10 {pct(u['p10'])}、p90 {pct(u['p90'])}），最高 {pct(u['max'])}")
         rep, entry = a["lobby"]["pool_full_replace_per_run"], a["lobby"]["pool_full_at_lobby_entry"]
         first = entry["median_first_wave"]
         print(f"          池满抉择：{share_pct(rep['runs_with_any'])}% 的局替换过（每局中位 {rep['median']:g} 次）；"

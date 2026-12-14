@@ -21,8 +21,9 @@ Python 数值模拟双端同步（同一套数据 SSOT）。
 - **模拟器 = 实机**（2026-12-14）：承压按客户端规则逐拍结算（二维场地、贴身冷却、全局无敌帧、节拍回复 / 击杀回血），弱构筑站桩 / 会躲、
   后期满配、后期弱构筑四组和 Godot MCP 实机对上；默认打法「会躲」。实机对过五组回血读数（基线 500 → 510、焚天净 0、禁疗 503 / 493、
   弹道命中不回血）和第 21 / 30 波的敌人伤害（普通怪 202.5、Boss 3870）
-- **测试**：Python 250 用例（249 过 + 1 条预期失败：大招占比中位 22.3% 出带）+ Godot headless 25 套（`tools/run_headless_tests.sh`），全绿；两端各有一份效果键守卫互相对照
-- **数值报告**：[GitHub Pages](https://cbl315.github.io/roguelike-td/)——push 到 main 自动重建。现行规则、30 波曲线、通关模拟（贪心 / 新手两个画像 + 四起点矩阵，与 GDD 校准表同口径）、大厅购买、公式走查、数据表
+- **测试**：Python 267 用例（266 过 + 1 条预期失败：大招占比中位 22.3% 出带）+ Godot headless 25 套（`tools/run_headless_tests.sh`），全绿；两端各有一份效果键守卫互相对照
+- **数值报告**：[GitHub Pages](https://cbl315.github.io/roguelike-td/)——push 到 main 自动重建；PR 也构建并上传预览 artifact（不部署）。
+  页面：**设计意图**（`balance/data/targets.yaml` 的预期 × 实测读数：达标 / 偏离 / 挂起 / 待补 + 历史差异；`must` 项出带 CI 失败）、现行规则、30 波曲线、通关模拟（贪心 / 新手两个画像 + 四起点矩阵，与 GDD 校准表同口径）、大厅购买、公式走查、数据表
 - 已完成 Web 导出 + 虚拟摇杆；iOS/Android 打包与服务端在 TODO
 - **已知待决**（一页盘点 + 建议顺序见 [TODO](docs/TODO.md) 顶部）：**后段敌人伤害倍率表是新加的设计维度**（不认就删掉整张表，
   回到 97.5% / 52.5%）；**中段的磨**（新手三分之二死在 w9–16）没动；**会玩的画像拿焚天是盲拿的**（只看输出，400 局里 84 局拿了）；
@@ -49,10 +50,13 @@ tools/run_headless_tests.sh
 
 # 数值端：
 cd balance
-uv run pytest -q                    # 全部单测（250）
+uv run pytest -q                    # 全部单测（267，含 1 条预期失败）
 uv run python validate.py           # 全部单测 + 30 波曲线表 + build 走查
 uv run python run_report.py -n 1000 # 蒙特卡洛胜率报告（默认画像，可关 Debuff / 大招做消融）
 uv run python reports/run_report.py # 标准种子通关模拟：61.3% / 34.3% 与 GDD 校准表的出处；换成 reports/build_all.py 则连报告站点一起生成
+uv run python reports/build_all.py  # 导出 JSON + 全部报告 + 站点（已有 run.json 时加 --reuse-run 跳过 3200 局模拟）
+uv run python reports/intents.py    # 设计意图评估：targets.yaml × 实测读数（--gate 做 CI 门禁，--step-summary 出 Markdown）
+uv run python reports/gen_vectors.py # 改了数据/公式后重新生成两端对拍向量（client/tests/fixtures/spec_vectors.json）
 uv run python diag_paths.py -n 300  # 分体系胜率诊断
 python3 export_json.py              # yaml → client/data/*.json 同步（改了 data/*.yaml 必跑）
 ```

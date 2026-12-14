@@ -222,6 +222,14 @@ def test_client_kill_reward_and_challenge_match_economy_yaml():
     tiers = re.search(r"const CHALLENGE_COUNT_TIERS := \[\[(.*?)\]\]", spawner).group(1)
     assert [tuple(map(int, m)) for m in re.findall(r"(\d+), (\d+)", tiers)] == list(e.challenge_count_tiers)
     assert "const CHALLENGE_MAX_WAVE := %d" % e.challenge_max_wave in spawner   # 波数上限（2026-12-13）
+    # 交互参数（2026-12-14 搬进 economy.yaml）与客户端常量同值
+    enemy_src = _client_src("src/scenes/entities/enemy.gd")
+    gm_src = _client_src("src/systems/game_manager.gd")
+    assert "const CHALLENGE_TELEGRAPH := %.1f" % e.challenge_telegraph_sec in spawner
+    assert "const CHALLENGE_FIRE_CD := %.1f" % e.challenge_fire_cd_sec in enemy_src
+    assert "const CHALLENGE_PROJ_DMG_MULT := %.1f" % e.challenge_proj_dmg_mult in enemy_src
+    assert "const CHALLENGE_MIN_TIME_LEFT := %.1f" % e.challenge_min_time_left_sec in gm_src
+    assert "e.leak_damage = %.1f + %.1f * wave" % (e.challenge_proj_dmg_base, e.challenge_proj_dmg_per_level) in spawner
     # 挑战怪是「补刀目标」：自己不掉金币，索敌排在所有普通怪后面（模拟端 wave_sim 同口径）
     assert "e.is_challenge = true" in spawner and "e.kill_reward = 0.0" in spawner
     assert "regulars_first" in _client_src("src/systems/target_priority.gd")

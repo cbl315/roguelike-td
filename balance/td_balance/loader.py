@@ -95,7 +95,9 @@ def load_wave_config() -> WaveConfig:
 
 # ── economy ──
 
-_CHALLENGE_SCALARS = ("hp_share_base", "hp_share_per_level", "reward_base", "reward_per_level")
+_CHALLENGE_SCALARS = ("hp_share_base", "hp_share_per_level", "reward_base", "reward_per_level",
+                      "telegraph_sec", "fire_cd_sec", "proj_dmg_mult", "min_time_left_sec",
+                      "proj_dmg_base", "proj_dmg_per_level")
 
 
 def load_income() -> IncomeDef:

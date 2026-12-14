@@ -1,8 +1,10 @@
 name: Build & Deploy Pages
 
 # 把 balance/ 的数据可视化 + 验证结论发布到 GitHub Pages。
-# 改数据(YAML)或脚本后，push 自动重跑脚本、重建站点、发布。
-# 主要是通关模拟 3200 局，整个构建约 7–11 分钟。
+# - push 到 main：重跑脚本、重建站点、检查设计意图门禁、发布，并把本次读数记进 balance/history.jsonl。
+# - pull_request：同样构建，但只上传 site 预览 artifact（不部署），合并前就能 review 数值/意图。
+# - 通关模拟 3200 局是大头（7–11 分钟）：按数据 + 模拟器源码哈希缓存 reports/out/run.json，
+#   只改文档 / 页面模板时命中缓存直接跳过模拟（--reuse-run）。
 #
 # 前置：GitHub 仓库 Settings → Pages → Source = "GitHub Actions"（已开启）
 
@@ -12,15 +14,19 @@ on:
     paths:
       - "balance/**"
       - ".github/workflows/pages.yml"
+  pull_request:
+    paths:
+      - "balance/**"
+      - ".github/workflows/pages.yml"
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write      # main 构建后把 history.jsonl 提交回仓库（PR 自动降为只读）
   pages: write
   id-token: write
 
 concurrency:
-  group: pages
+  group: pages-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -28,6 +34,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Restore cached run.json (按数据 + 模拟器源码哈希)
+        id: run-cache
+        uses: actions/cache@v4
+        with:
+          path: balance/reports/out/run.json
+          key: run-json-${{ runner.os }}-${{ hashFiles('balance/data/waves.yaml', 'balance/data/economy.yaml', 'balance/data/bonds.yaml', 'balance/data/equipment.yaml', 'balance/data/synergies.yaml', 'balance/data/boss_debuffs.yaml', 'balance/data/consumables.yaml', 'balance/data/skills.yaml', 'balance/td_balance/**/*.py', 'balance/reports/run_report.py') }}
 
       - name: Install CJK fonts (中文图表渲染)
         run: sudo apt-get update && sudo apt-get install -y fonts-noto-cjk
@@ -50,18 +63,50 @@ jobs:
 
       - name: Generate JSON reports + build site
         working-directory: balance
-        run: uv run python reports/build_all.py
+        env:
+          RECORD_HISTORY: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && '--record-history' || '' }}
+        run: uv run python reports/build_all.py --reuse-run $RECORD_HISTORY
 
-      - name: Setup Pages
+      - name: Setup Pages (main only)
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: actions/configure-pages@v5
 
-      - name: Upload Pages artifact
+      - name: Upload Pages artifact (main only)
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@v3
         with:
           path: site
 
+      - name: Upload preview artifact (PR / non-main)
+        if: github.event_name == 'pull_request' || github.ref != 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: site-preview-${{ github.run_id }}
+          path: site
+          retention-days: 14
+
+      - name: Design intent gate + step summary
+        working-directory: balance
+        run: uv run python reports/intents.py --gate --step-summary
+
+      - name: Commit history.jsonl (main only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        run: |
+          git add balance/history.jsonl
+          if git diff --cached --quiet; then
+            echo "history 无变化"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore(balance): record metrics [skip ci]"
+          git pull --rebase origin main
+          git push origin HEAD:main
+
   deploy:
     needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -78,7 +123,7 @@ jobs:
   # deploy 失败时自动重试（最多 2 次额外尝试，共 3 次）
   redeploy:
     needs: deploy
-    if: failure()
+    if: needs.deploy.result == 'failure'
     runs-on: ubuntu-latest
     environment:
       name: github-pages

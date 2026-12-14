@@ -23,6 +23,12 @@
       }
     ],
     "max_wave": 20,
+    "telegraph_sec": 0.7,
+    "fire_cd_sec": 2.6,
+    "proj_dmg_mult": 0.8,
+    "min_time_left_sec": 3.0,
+    "proj_dmg_base": 40,
+    "proj_dmg_per_level": 5,
     "hp_share_base": 0.08,
     "hp_share_per_level": 0.006,
     "reward_base": 8,

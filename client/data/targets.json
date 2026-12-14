@@ -1,0 +1,198 @@
+{
+  "intents": [
+    {
+      "id": "win_rate.greedy",
+      "title": "会玩的通关率",
+      "group": "通关目标",
+      "intent": "会玩的玩家（追最优卡、认战斗词条）通关率落在目标带内",
+      "metric": "win_rate.greedy",
+      "band": [
+        0.5,
+        0.65
+      ],
+      "edge": 0.015,
+      "format": "pct",
+      "level": "must",
+      "gdd": "§10 Q8 / §14.19",
+      "note": "2026-12-14 由 40–55% 改定为 50–65%（决策 36 / Q8）；标准种子 400 局，英雄会躲。"
+    },
+    {
+      "id": "win_rate.novice",
+      "title": "新手通关率",
+      "group": "通关目标",
+      "intent": "新手（买得散、不追最优）通关率落在目标带内",
+      "metric": "win_rate.novice",
+      "band": [
+        0.3,
+        0.4
+      ],
+      "edge": 0.015,
+      "format": "pct",
+      "level": "must",
+      "gdd": "§10 / §14.19",
+      "note": "标准种子 400 局，英雄会躲。"
+    },
+    {
+      "id": "ult.share_median",
+      "title": "大招伤害占比（中位）",
+      "group": "大招验收",
+      "intent": "大招是「收尾」不是「主炮」——标准种子 60 局的伤害占比中位数",
+      "metric": "ult.share_median",
+      "band": [
+        0.05,
+        0.15
+      ],
+      "edge": 0.0,
+      "format": "pct",
+      "level": "must",
+      "suspended": true,
+      "gdd": "§11",
+      "note": "2026-12-14 重校准后中位 22.3%，高于 15% 上沿；按「大招先不动」挂起（tests/test_ult_share.py 标 strict xfail）。"
+    },
+    {
+      "id": "ult.share_max",
+      "title": "大招单局最高占比",
+      "group": "大招验收",
+      "intent": "任何一局大招都不该扛走三成以上的输出",
+      "metric": "ult.share_max",
+      "band": [
+        0.0,
+        0.3
+      ],
+      "edge": 0.0,
+      "format": "pct",
+      "level": "must",
+      "gdd": "§11 / §14.19",
+      "note": "2026-12-14 回到带内并摘掉 strict xfail 的那条验收。"
+    },
+    {
+      "id": "buy_done_median.greedy",
+      "title": "会玩的买完全部内容波次",
+      "group": "观察指标",
+      "intent": "会玩的购买节奏被抽卡节流摊开，不是开局就买空",
+      "metric": "buy_done_median.greedy",
+      "band": null,
+      "format": "wave",
+      "level": "info",
+      "gdd": "§14.8 / §14.9",
+      "note": "目标带未定（历史读数 w23–25）；只做趋势观察。"
+    },
+    {
+      "id": "buy_done_median.novice",
+      "title": "新手的买完全部内容波次",
+      "group": "观察指标",
+      "intent": "启动慢的构筑在后期才买完，留出追赶通道",
+      "metric": "buy_done_median.novice",
+      "band": null,
+      "format": "wave",
+      "level": "info",
+      "gdd": "§14.8 / §14.9",
+      "note": "99 = 这一批里多数局没买完（中位数落在没买完的局）。"
+    },
+    {
+      "id": "pool_full_replace.novice",
+      "title": "新手池满替换率",
+      "group": "观察指标",
+      "intent": "「先修哪个境界 / 哪张让位」的池满抉择，买得散的构筑应当常碰到",
+      "metric": "pool_full_replace.novice",
+      "band": null,
+      "format": "pct",
+      "level": "info",
+      "gdd": "§6.2 / §14.9",
+      "note": "做过至少一次池满替换的局占比；目标带未定（会玩的一直很低）。"
+    },
+    {
+      "id": "challenge_gold_share.greedy",
+      "title": "金币挑战奖励占整局收入（会玩的）",
+      "group": "观察指标",
+      "intent": "金币挑战是额外收入，不是收入大头",
+      "metric": "challenge_gold_share.greedy",
+      "band": null,
+      "format": "pct",
+      "level": "info",
+      "gdd": "§3.4 / §14.11",
+      "note": "只算打满 30 波的局；目标带未定。"
+    },
+    {
+      "id": "synergy_trigger_rate.greedy",
+      "title": "会玩的联动触发率",
+      "group": "观察指标",
+      "intent": "联动是构筑成型后的主要乘区，会玩的应当大多能触发",
+      "metric": "synergy_trigger_rate.greedy",
+      "band": null,
+      "format": "pct",
+      "level": "info",
+      "gdd": "§7",
+      "note": "触发过至少一条联动的局占比。"
+    },
+    {
+      "id": "start.spread.novice",
+      "title": "四起点强度差（新手）",
+      "group": "观察指标",
+      "intent": "固定第一个种子 = 指定体系时，四个起点的新手通关率不该拉开太大",
+      "metric": "start.spread.novice",
+      "band": null,
+      "format": "pp",
+      "level": "info",
+      "gdd": "§10 Q7 / §14.19",
+      "note": "开放问题 Q7（遮天最弱）；目标带待定，当前读数 = 最高 − 最低。"
+    },
+    {
+      "id": "start.spread.greedy",
+      "title": "四起点强度差（会玩的）",
+      "group": "观察指标",
+      "intent": "会玩的四个起点强度更接近",
+      "metric": "start.spread.greedy",
+      "band": null,
+      "format": "pp",
+      "level": "info",
+      "gdd": "§10 Q7 / §14.19",
+      "note": "开放问题 Q7；目标带待定。"
+    },
+    {
+      "id": "debuff.reroll_use_rate",
+      "title": "Boss Debuff「换」使用率",
+      "group": "待补读数",
+      "intent": "「换」是穷人选项（赌一把），应当有人用但不到半数",
+      "metric": "debuff.reroll_use_rate",
+      "band": [
+        0.3,
+        0.5
+      ],
+      "format": "pct",
+      "level": "want",
+      "gdd": "§13",
+      "note": "模拟器目前没有建模「换 / 删」决策（只有规则实现），读数待补。"
+    },
+    {
+      "id": "debuff.remove_use_rate",
+      "title": "Boss Debuff「删」使用率",
+      "group": "待补读数",
+      "intent": "「删」是富人选项（稳过），应该比「换」少",
+      "metric": "debuff.remove_use_rate",
+      "band": [
+        0.15,
+        0.3
+      ],
+      "format": "pct",
+      "level": "want",
+      "gdd": "§13",
+      "note": "模拟器目前没有建模「换 / 删」决策，读数待补。"
+    },
+    {
+      "id": "debuff.winrate_gap",
+      "title": "带 Debuff vs 不带的通关率差",
+      "group": "待补读数",
+      "intent": "Boss Debuff 有压力，但差距不该超过 15 个百分点",
+      "metric": "debuff.winrate_gap",
+      "band": [
+        0.0,
+        0.15
+      ],
+      "format": "pp",
+      "level": "want",
+      "gdd": "§13",
+      "note": "需要消融读数（ENABLE_DEBUFF 开 / 关对比）；尚未纳入标准报告。"
+    }
+  ]
+}

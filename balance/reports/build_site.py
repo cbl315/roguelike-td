@@ -4,13 +4,14 @@
 少量说明文字。改了数值 push 到 main，CI 重跑脚本、重建站点（.github/workflows/pages.yml）。
 
 产出：
-  site/index.html        总览（关键读数 + 各页入口 + 里程碑现状）
+  site/index.html        总览（设计意图摘要 + 关键读数 + 各页入口 + 里程碑现状）
+  site/intents.html      设计意图：targets.yaml × 实测读数（达标 / 偏离 / 挂起 / 待补）+ 历史变化
   site/rules.html        现行规则速览（数值从 yaml 读）
   site/curves.html       30 波曲线 + 图 + 数据表
   site/run.html          通关模拟：两个画像 + 四起点矩阵
   site/economy.html      大厅购买（真实对局的逐波收入 / 操作 / 剩金）
   site/walkthrough.html  第 15 波公式走查 + 图
-  site/data.html         8 张 YAML 数据表 + 原文
+  site/data.html         9 张 YAML 数据表 + 原文（含 targets.yaml）
   site/assets/           style.css + PNG（charts.py）
 """
 from __future__ import annotations
@@ -33,6 +34,11 @@ if str(BALANCE) not in sys.path:   # 读挑战怪只数 / 血量 / 奖励：和�
 from td_balance.curves import enemy_damage_mult  # noqa: E402
 from td_balance.economy import challenge_count, challenge_reward, challenge_unit_hp  # noqa: E402
 
+try:
+    from . import history as history_mod, intents as intents_mod
+except ImportError:   # 直接运行 reports/build_site.py
+    from reports import history as history_mod, intents as intents_mod
+
 REPO = "https://github.com/cbl315/roguelike-td"
 PROFILE_LABEL = {"greedy": "贪心（会玩的）", "novice": "新手"}
 PROFILE_NOTE = {
@@ -52,6 +58,7 @@ DATA_TITLES = {
     "synergies": "联动规则（synergies.yaml）",
     "boss_debuffs": "Boss Debuff（boss_debuffs.yaml）",
     "consumables": "应对道具：换 / 删（consumables.yaml）",
+    "targets": "设计意图与目标带（targets.yaml）",
 }
 
 CSS = """
@@ -74,8 +81,14 @@ nav a.active{color:var(--txt);background:#2f334d}
 .stat .num{font-size:1.7rem;font-weight:700}
 .stat .lbl{color:var(--mut);font-size:.8rem;text-transform:uppercase;letter-spacing:.03em}
 .good{color:var(--good)}.warn{color:var(--warn)}.bad{color:var(--bad)}.mut{color:var(--mut)}
-.tag{display:inline-block;padding:1px 8px;border-radius:4px;font-size:.78rem;font-weight:600;border:1px solid var(--border)}
+.tag{display:inline-block;padding:1px 8px;border-radius:4px;font-size:.78rem;font-weight:600;border:1px solid var(--border);white-space:nowrap}
 .tag.ok{color:var(--good)}.tag.edge{color:var(--warn)}.tag.off{color:var(--bad)}
+.tag.info{color:var(--accent)}.tag.suspended{color:var(--warn);background:#e0af6822;border-color:#e0af6866}
+.tag.no_data{color:var(--mut);border-style:dashed}
+table.intents td{vertical-align:top}
+table.intents td.text,table.intents th.text{text-align:left}
+table.intents td:not(.text),table.intents th:not(.text){white-space:nowrap}
+.delta{font-family:'SF Mono',Consolas,monospace}
 .entries{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
 .entry{display:block;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:14px 16px;text-decoration:none;color:var(--txt)}
 .entry:hover{border-color:var(--accent)}
@@ -103,6 +116,7 @@ a{color:var(--accent)}
 
 NAV = [
     ("index", "index.html", "总览"),
+    ("intents", "intents.html", "设计意图"),
     ("rules", "rules.html", "现行规则"),
     ("curves", "curves.html", "波次曲线"),
     ("run", "run.html", "通关模拟"),
@@ -181,6 +195,65 @@ def _tag(status: str) -> str:
     return f'<span class="tag {status}">{text}</span>'
 
 
+_INTENT_TAG_TEXT = {"ok": "达标", "edge": "贴线", "off": "偏离", "info": "观察", "no_data": "无读数", "suspended": "挂起"}
+_INTENT_TAG_MARK = {"ok": "✅", "edge": "≈", "off": "❌", "info": "·", "no_data": "❓", "suspended": "⏸"}
+
+
+def _intent_tag(status: str) -> str:
+    text = _INTENT_TAG_TEXT.get(status, status)
+    mark = _INTENT_TAG_MARK.get(status, "")
+    return f'<span class="tag {_esc(status)}">{_esc(mark)} {_esc(text)}</span>'
+
+
+def _intents_data() -> dict:
+    """targets.yaml × 当前 reports/out 的实测读数（不读可能过期的 intents.json）。"""
+    return intents_mod.evaluate_reports(REPORTS_OUT, DATA_DIR / "targets.yaml")
+
+
+def _fmt_intent_value(r: dict) -> str:
+    return _esc(intents_mod.format_value(r.get("value"), r.get("format", "pct")))
+
+
+def _fmt_intent_band(r: dict) -> str:
+    return _esc(intents_mod.format_band(r.get("band"), r.get("format", "pct")))
+
+
+def _fmt_param(v) -> str:
+    """参数快照里的值；被删除 / 新增的键有一侧是 None → 显示「—」。"""
+    return "—" if v is None else _esc(v)
+
+
+def _fmt_delta(delta, fmt: str) -> str:
+    if delta is None:
+        return "—"
+    sign = "+" if delta > 0 else "−" if delta < 0 else ""
+    if fmt in ("pct", "pp"):
+        return f'<span class="delta">{sign}{_esc(intents_mod.format_value(abs(delta), "pp"))}</span>'
+    return f'<span class="delta">{sign}{abs(delta):g}</span>'
+
+
+_BUILD_META: dict | None = None
+
+
+def _build_meta() -> dict:
+    global _BUILD_META
+    if _BUILD_META is None:
+        commit = history_mod.current_commit()
+        short = commit[:7] if commit and commit != "unknown" else ""
+        _BUILD_META = {"commit": commit if short else "", "short": short,
+                       "dirty": history_mod.is_dirty()}
+    return _BUILD_META
+
+
+def _footer() -> str:
+    meta = _build_meta()
+    commit_html = (f' · commit <a href="{REPO}/commit/{meta["commit"]}"><code>{meta["short"]}</code></a>'
+                   + ("（工作区有未提交改动）" if meta["dirty"] else "")
+                   if meta["short"] else "")
+    return (f"构建时由 <code>balance/reports/</code> 实测生成 · {datetime.now().strftime('%Y-%m-%d %H:%M')}"
+            f"{commit_html} · 数值的 single source of truth 是 <code>balance/data/*.yaml</code>")
+
+
 def _page(title: str, body: str, active: str = "") -> str:
     nav = "".join(
         f'<a href="{href}"{" class=active" if key == active else ""}>{label}</a>'
@@ -195,8 +268,7 @@ def _page(title: str, body: str, active: str = "") -> str:
 <h1>{title}</h1>
 <nav>{nav}</nav>
 {body}
-<footer>构建时由 <code>balance/reports/</code> 实测生成 · {datetime.now().strftime('%Y-%m-%d %H:%M')} ·
-数值的 single source of truth 是 <code>balance/data/*.yaml</code></footer>
+<footer>{_footer()}</footer>
 </div></body></html>"""
 
 
@@ -252,18 +324,19 @@ def render_index() -> str:
   贪心 {_pct(g['challenge']['gold_share_median'], 0)}、新手 {_pct(n['challenge']['gold_share_median'], 0)}。</p>
   <p class="note">按法是建模假设：贪心按「开了能打完才开」（打不完就不开、不挨金币弹），新手按「看到按钮就按」——每波都开，
   整波都要躲金币弹。真人玩家的「开不开」判断在两者之间。</p>
-  <p class="note">与 GDD §14.17 的校准表同一组种子（历史各节同口径）；对不上说明改了数值没更新文档。细节见通关模拟页。</p>
+  <p class="note">与 GDD §14.19 的校准表同一组种子（历史各节同口径）；对不上说明改了数值没更新文档。细节见通关模拟页。</p>
 </div>"""
 
     entries = "".join(
         f'<a class="entry" href="{href}"><b>{label}</b><br>{desc}</a>'
         for href, label, desc in [
+            ("intents.html", "设计意图", "设计预期 → 指标 → 目标带：对照实测读数，看达标 / 偏离 / 挂起 + 历史变化"),
             ("rules.html", "现行规则", "开局、升境、抽卡价格、收入与金币挑战、曲线结构——数值直接读 yaml"),
             ("curves.html", "波次曲线", "30 波血量 / 所需 DPS 表与图"),
             ("run.html", "通关模拟", "两个画像的通关率、死亡分布、购买节奏 + 四起点矩阵"),
             ("economy.html", "大厅购买", "真实对局里每波收入、操作数、剩金 + 金币挑战逐波达成率"),
             ("walkthrough.html", "公式走查", "第 15 波：示例 build 的乘区逐步展开"),
-            ("data.html", "数据表", "8 张 YAML 的可读表 + 原文"),
+            ("data.html", "数据表", f"{len(DATA_TITLES)} 张 YAML 的可读表 + 原文"),
         ])
 
     syn = _yaml("synergies")["synergies"]
@@ -281,6 +354,25 @@ def render_index() -> str:
             syn_effect = (f"<p>贪心画像的联动触发率 {_pct(g['synergy_trigger_rate'], 0)}——"
                           f"几乎没有没触发的局，没法拿两者对比。</p>")
 
+    ints = _intents_data()
+    isum = ints["summary"]
+    gate_cls = "good" if isum["gate_ok"] else "bad"
+    must_rows = "".join(
+        f"<tr><td>{_intent_tag(r['status'])}</td><td class='text'>{_esc(r['title'])}</td>"
+        f"<td><b>{_fmt_intent_value(r)}</b></td><td>{_fmt_intent_band(r)}</td>"
+        f"<td class='text'>{_esc(r['gdd'])}</td></tr>"
+        for r in ints["intents"] if r["level"] == "must"
+    )
+    intent_html = f"""
+<h2>设计意图（review 入口）</h2>
+<div class="card">
+  <p><b class="{gate_cls}">{_esc(isum['headline'])}</b>
+  <span class="mut">· 观察指标 {isum['info']} 项 · 待补读数 {isum['no_data']} 项</span></p>
+  <table class="intents"><thead><tr><th>状态</th><th class="text">必须守住的意图</th><th>当前读数</th>
+  <th>目标带</th><th class="text">出处</th></tr></thead><tbody>{must_rows}</tbody></table>
+  <p><a href="intents.html">看全部意图 · 观察指标 · 历史变化 →</a></p>
+</div>"""
+
     # 「已知待决」里的读数：没有 run.json 时留白，不让首页整页报错
     win_g = _pct(g["win_rate"]) if run else "—"
     win_n = _pct(run["profiles"]["novice"]["win_rate"]) if run else "—"
@@ -294,6 +386,7 @@ def render_index() -> str:
     body = f"""
 <p class="subtitle">数值验证报告 · 每次 push 到 main 由 GitHub Actions 重跑脚本、重建本页</p>
 <div class="card"><div class="grid">{''.join(stats)}</div></div>
+{intent_html}
 <h2>一眼看现状</h2>
 {now_html}
 <h2>各页入口</h2>
@@ -332,6 +425,129 @@ def render_index() -> str:
   详见 {_doc('README', 'README.md')}、{_doc('TODO', 'docs/TODO.md')}、{_doc('GDD', 'docs/GAME_DESIGN.md')} §14.19。</p>
 </div>"""
     return _page("数值验证总览", body, "index")
+
+
+# ── 设计意图 ──
+
+
+def _history_section(results: list[dict]) -> str:
+    entries = history_mod.load_history(history_mod.HISTORY_PATH)
+    head = "<h2>历史与变化</h2>"
+    if not entries:
+        return head + """
+<div class="card"><p class="subtitle">还没有历史记录。CI 在 main 构建后会把读数追加到
+<code>balance/history.jsonl</code>；本地可用 <code>uv run python reports/build_all.py --record-history</code> 生成。</p></div>"""
+    prev, cur = history_mod.latest_pair(entries)
+    fmt_by_id = {r["id"]: r.get("format", "pct") for r in results}
+    title_by_id = {r["id"]: r.get("title", r["id"]) for r in results}
+    parts = [head]
+    if prev and cur:
+        pm, cm = prev.get("metrics") or {}, cur.get("metrics") or {}
+        changed = [k for k in cm if k in pm and pm[k] != cm[k]]
+        if changed:
+            delta_rows = "".join(
+                f"<tr><td class='text'>{_esc(title_by_id.get(k, k))}</td>"
+                f"<td>{_esc(intents_mod.format_value(pm[k], fmt_by_id.get(k, 'pct')))}</td>"
+                f"<td><b>{_esc(intents_mod.format_value(cm[k], fmt_by_id.get(k, 'pct')))}</b></td>"
+                f"<td>{_fmt_delta(cm[k] - pm[k], fmt_by_id.get(k, 'pct'))}</td>"
+                f"<td>{_intent_tag((cur.get('statuses') or {}).get(k, 'info'))}</td></tr>"
+                for k in changed)
+            delta_html = ("""<table class="intents"><thead><tr><th class="text">指标</th><th>上一版</th><th>本版</th>
+<th>变化</th><th>状态</th></tr></thead>""" + f"<tbody>{delta_rows}</tbody></table>")
+        else:
+            delta_html = '<p class="subtitle">指标读数与上一版相同。</p>'
+        param_changes = history_mod.diff_params(prev.get("params") or {}, cur.get("params") or {})
+        if param_changes:
+            p_rows = "".join(
+                f"<tr><td class='text'><code>{_esc(c['key'])}</code></td>"
+                f"<td>{_fmt_param(c['old'])}</td><td>{_fmt_param(c['new'])}</td></tr>"
+                for c in param_changes[:40])
+            more = (f"<p class='note'>还有 {len(param_changes) - 40} 项参数变化未列出。</p>"
+                    if len(param_changes) > 40 else "")
+            param_html = (f"<details><summary>参数变化（{len(param_changes)} 项）</summary>"
+                          """<table class="intents"><thead><tr><th class="text">参数</th><th>上一版</th><th>本版</th></tr></thead>"""
+                          f"<tbody>{p_rows}</tbody></table>{more}</details>")
+        else:
+            param_html = '<p class="subtitle">参数快照无变化（只改了代码 / 文档时会出现）。</p>'
+        parts.append(f"""
+<div class="card">
+  <p><b>{_esc(prev.get('short', '?'))} → {_esc(cur.get('short', '?'))}</b>
+  <span class="mut">（{_esc(str(prev.get('date', ''))[:16])} → {_esc(str(cur.get('date', ''))[:16])}）</span></p>
+  {delta_html}
+  {param_html}
+</div>""")
+    elif cur:
+        parts.append(f"""<div class="card"><p class="subtitle">第一条历史记录（{_esc(cur.get('short', '?'))}）；
+下一版构建后这里会出现指标 / 参数的差异。</p></div>""")
+
+    rows = ""
+    for e in reversed(entries[-10:]):
+        sm = e.get("summary") or {}
+        me = e.get("metrics") or {}
+        commit = e.get("short") or "?"
+        dirty = "*" if e.get("dirty") else ""
+        date = str(e.get("date", ""))[:16]
+        gate_cls = "good" if sm.get("gate_ok", True) else "bad"
+        commit_html = (f"<a href='{REPO}/commit/{_esc(e.get('commit', ''))}'>{_esc(commit)}</a>{dirty}"
+                       if e.get("commit") and e.get("commit") != "unknown" else _esc(commit) + dirty)
+        rows += (f"<tr><td class='text'>{commit_html}</td><td class='text'>{_esc(date)}</td>"
+                 f"<td class='{gate_cls}'>{sm.get('must_ok', '—')}/{sm.get('must_total', '—')}</td>"
+                 f"<td>{_esc(intents_mod.format_value(me.get('win_rate.greedy'), 'pct'))}</td>"
+                 f"<td>{_esc(intents_mod.format_value(me.get('win_rate.novice'), 'pct'))}</td>"
+                 f"<td>{sm.get('suspended', 0)}</td></tr>")
+    parts.append(f"""<h3>全部记录（最近 {min(len(entries), 10)} / {len(entries)} 条，* = 记录于脏工作区）</h3>
+<div class="card"><table class="intents"><thead><tr><th class="text">版本</th><th class="text">时间</th>
+<th>必须项达标</th><th>会玩的</th><th>新手</th><th>挂起</th></tr></thead><tbody>{rows}</tbody></table></div>""")
+    return "".join(parts)
+
+
+def render_intents() -> str:
+    data = _intents_data()
+    s = data["summary"]
+    results = data["intents"]
+    gate_cls = "good" if s["gate_ok"] else "bad"
+    failure_html = ""
+    if s["gate_failures"]:
+        failure_html = (f"<p class='bad'>❌ 必须守住的设计意图偏离："
+                        f"{_esc('、'.join(s['gate_failures']))}（CI 门禁会失败）</p>")
+    stats = [
+        f'<div class="stat"><div class="num {gate_cls}">{s["must_ok"]}/{s["must_total"]}</div><div class="lbl">必须项达标</div></div>',
+        f'<div class="stat"><div class="num {"warn" if s["suspended"] else "good"}">{s["suspended"]}</div><div class="lbl">已知挂起</div></div>',
+        f'<div class="stat"><div class="num">{s["info"]}</div><div class="lbl">观察指标</div></div>',
+        f'<div class="stat"><div class="num">{s["no_data"]}</div><div class="lbl">待补读数</div></div>',
+    ]
+    groups: list[str] = []
+    for r in results:
+        g = r.get("group") or "其他"
+        if g not in groups:
+            groups.append(g)
+    sections = ""
+    for g in groups:
+        rows = ""
+        for r in results:
+            if (r.get("group") or "其他") != g:
+                continue
+            note = f'<div class="note">{_esc(r["note"])}</div>' if r.get("note") else ""
+            rows += (f"<tr><td>{_intent_tag(r['status'])}</td>"
+                     f"<td class='text'><b>{_esc(r['title'])}</b><br><span class='mut'>{_esc(r['intent'])}</span>{note}</td>"
+                     f"<td><b>{_fmt_intent_value(r)}</b></td>"
+                     f"<td>{_fmt_intent_band(r)}</td>"
+                     f"<td class='text'>{_esc(r['gdd'])}</td></tr>")
+        sections += f"""<h2>{_esc(g)}</h2>
+<div class="card"><table class="intents"><thead><tr><th>状态</th><th class="text">意图</th>
+<th>当前读数</th><th>目标带</th><th class="text">出处</th></tr></thead><tbody>{rows}</tbody></table></div>"""
+    body = f"""
+<p class="subtitle">这张表把 <code>balance/data/targets.yaml</code> 里写的<b>设计预期</b>和构建时的<b>实测读数</b>并排摆出来：
+状态由 <code>balance/reports/intents.py</code> 判定；<code>must</code> 项出带（未挂起）CI 门禁失败。
+改数值之前先看这里哪些条会动。</p>
+<div class="card">
+  <div class="grid">{''.join(stats)}</div>
+  <p><b class="{gate_cls}">{_esc(s['headline'])}</b></p>
+  {failure_html}
+</div>
+{sections}
+{_history_section(results)}"""
+    return _page("设计意图", body, "intents")
 
 
 # ── 现行规则 ──
@@ -401,10 +617,10 @@ def render_rules() -> str:
 <div class="card"><dl>
   <div class="kv"><dt class="dt">击杀即得</dt><dd>普通怪 {income['per_kill']:.2f} / 精英 {income['per_kill_elite']:.2f} / Boss {income['per_kill_boss']:.2f} 金。
   没有清波奖励和时间奖励——漏掉的怪以后补杀照常给钱。</dd></div>
-  <div class="kv"><dt class="dt">金币挑战怪</dt><dd>前 {challenge_cap} 波每波都可以开，由玩家手动开启（E 键或 HUD 按钮；每波一次，剩余时间不足 3 秒不能开——冷却中按钮显示到下一波还有几秒）：{challenge_tiers}。
+  <div class="kv"><dt class="dt">金币挑战怪</dt><dd>前 {challenge_cap} 波每波都可以开，由玩家手动开启（E 键或 HUD 按钮；每波一次，剩余时间不足 {ch['min_time_left_sec']:g} 秒不能开——冷却中按钮显示到下一波还有几秒）：{challenge_tiers}。
   第 {challenge_cap} 波之后不再有金币挑战（2026-12-13：后期输出早就甩开挑战难度，它成了固定补贴；按钮收掉，进第 {challenge_cap + 1} 波时提示一次）。
-  按下后 0.7 秒在出生点亮金圈预告，挑战怪在金圈处登场。不掉金币、不被击退 / 眩晕、奶妈不奶它；停在英雄射程的七成距离处，
-  朝英雄扔金币弹（每 2.6 秒一发，伤害 = (40 + 5 × 波次) × 0.8，直线、可躲，没有接触伤害）；
+  按下后 {ch['telegraph_sec']:g} 秒在出生点亮金圈预告，挑战怪在金圈处登场。不掉金币、不被击退 / 眩晕、奶妈不奶它；停在英雄射程的七成距离处，
+  朝英雄扔金币弹（每 {ch['fire_cd_sec']:g} 秒一发，伤害 = ({ch['proj_dmg_base']:g} + {ch['proj_dmg_per_level']:g} × 波次) × {ch['proj_dmg_mult']:g}，直线、可躲，没有接触伤害）；
   场上有普通怪时英雄先打普通怪，只剩挑战怪才打它。</dd></div>
   <div class="kv"><dt class="dt">血量</dt><dd>全部挑战怪的总血量 = 本波曲线总血量 ×（{ch['hp_share_base']:g} + {ch['hp_share_per_level']:g} × 挑战等级），挑战等级 = 波次</dd></div>
   <div class="kv"><dt class="dt">奖励</dt><dd>计时结束前<b>全部</b>击杀 → {ch['reward_base']:g} + {ch['reward_per_level']:g} × 挑战等级 金（走收入结算，吃「贪婪之噬」）；
@@ -843,6 +1059,7 @@ def build_site() -> Path:
     charts.render_all(assets)
     pages = {
         "index.html": render_index(),
+        "intents.html": render_intents(),
         "rules.html": render_rules(),
         "curves.html": render_curves(),
         "run.html": render_run(),

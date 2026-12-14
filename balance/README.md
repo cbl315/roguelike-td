@@ -37,8 +37,18 @@ uv run python reports/build_all.py    # 一键：导出 JSON + 全部报告 + si
 # 一键：跑全部单测 + 打印 30 波曲线表 + 第 15 波走查
 python validate.py
 
-# 仅跑测试（250 用例）
+# 仅跑测试
 uv run pytest -q
+
+# 设计意图评估（读 reports/out/*.json；写 intents.json ± 门禁 / Actions 摘要）
+uv run python reports/intents.py
+uv run python reports/intents.py --gate --step-summary
+
+# 改了公式 / 数值后：重新生成两端对拍向量（client/tests/fixtures/spec_vectors.json）
+uv run python reports/gen_vectors.py
+
+# 本地记录一条历史（debug 站点历史页用；CI 在 main 构建时自动记录）
+uv run python reports/history.py --record
 ```
 
 ## 产出
@@ -53,7 +63,11 @@ uv run pytest -q
 - **后段敌人伤害倍率表**（2026-12-14 晚，GDD §14.19）：`waves.yaml` 的 `enemy_damage.late.mult_table`——第 21 波 1.5 倍起、相邻两波 ×1.2446、
   第 30 波 10.75 倍；贴身 / 吐弹 / Boss 弹幕 / 召唤物全乘。模拟器的 `curves.enemy_damage_mult(wave)` 和客户端的 `WaveCurves.enemy_damage_mult()` 同读一张表。
   怪血曲线没动——会躲的英雄不吃怪血，难度只能从「每一下挨多痛」加。
-- **数值报告站点**（`reports/build_all.py` → `site/`，发布在 https://cbl315.github.io/roguelike-td/ ）：现行规则、波次曲线、通关模拟、大厅购买、公式走查、数据表。
+- **数值报告站点**（`reports/build_all.py` → `site/`，发布在 https://cbl315.github.io/roguelike-td/ ）：设计意图、现行规则、波次曲线、通关模拟、大厅购买、公式走查、数据表。
+  - **设计意图**（`data/targets.yaml` + `reports/intents.py`）：把「预期 → 指标 → 目标带」写成数据，对照实测 JSON 判 `ok / edge / off / info / no_data / suspended`；`level: must` 出带且未挂起 → CI 门禁失败；`intents.py --step-summary` 写 Actions 摘要。
+  - **历史与变化**（`reports/history.py` + `history.jsonl`，入库）：main 构建自动追加本次指标 + 参数快照；站点展示「上一版 → 本版」的指标变化和 `waves.yaml` / `economy.yaml` 等参数 diff。
+  - **CI 预览**：PR 上同样构建并上传 `site` 预览 artifact（不部署）；`run.json`（3200 局模拟）按数据 + 模拟器源码哈希缓存，未命中才重跑（`build_all.py --reuse-run`）。
+- **两端公式对拍**（`reports/gen_vectors.py` → `client/tests/fixtures/spec_vectors.json`）：Python SSOT 生成期望值，Python 侧 `tests/test_spec_vectors.py` 防过期，客户端 headless `client/tests/test_spec_vectors.gd` 逐项实算比对（30 波曲线 / 伤害主公式 / 经济公式）。
 - **分体系诊断**（`diag_paths.py`）与**参数扫描**（`scan_params.py`）—— 调参时看哪个参数动多少。
 - 测试失败 = GDD 数值与代码不一致，需 review。
 
@@ -75,10 +89,15 @@ balance/
                          贴身与无敌帧（含后段伤害倍率）、远程 / Boss / 金币挑战怪的弹道、奶妈光环、多重射选靶、大招、
                          节拍回复 / 击杀回血；主线最后一波杀掉 Boss 即结束
     run_sim.py           一局 30 波的完整模拟（英雄血量逐波往下带）；run_sim_flags.py 是开关（消融用：Debuff / 大招 / HERO_KITE）
+  data/targets.yaml    设计意图与目标带（review 用：意图 → 指标 → 目标带；`reports/intents.py` 读）
+  history.jsonl        每次 main 构建的指标 + 参数快照（`reports/history.py` 写，入库）
   export_json.py       yaml → client/data/*.json（改了数据必跑）
   validate.py          一键验证；run_report.py / diag_paths.py / scan_params.py 见上
   reports/             报告 + 站点生成器（build_all.py 一键；build_site.py 渲染 site/，charts.py 出图）
-  tests/               单测（250；含 GDD §8 走查基线、两端效果键对照、站点生成器回归）
+    intents.py           设计意图评估 + CI 门禁 + Markdown 摘要
+    history.py           指标历史记录 / 参数 diff
+    gen_vectors.py       两端公式对拍向量生成（写 client/tests/fixtures/spec_vectors.json）
+  tests/               单测（含 GDD §8 走查基线、两端效果键对照、对拍向量守卫、设计意图 / 历史 / 站点生成器回归）
 ```
 
 ## 修改流程
@@ -87,7 +106,9 @@ balance/
 2. 跑 `uv run pytest`（或 `uv run python validate.py`，附带曲线表）。
 3. 改了 `data/*.yaml` → 跑 `python3 export_json.py` 同步客户端；`tests/test_effect_key_parity.py` 会拦住没导出的情况。
 4. 若 `test_walkthrough` 失败 → 你改动了 GDD 已锁定的基线，确认是否真的要改 GDD，还是改错了代码。
-5. 想看报告站点：`uv run python reports/build_all.py`（本地预览 `site/index.html`）；push 到 main 后 Actions 会自动重建并发布。
+5. 改了公式 / 数值后跑 `uv run python reports/gen_vectors.py`（两端对拍向量），否则 `tests/test_spec_vectors.py` 会拦。
+6. 设计预期变了（目标带 / 新增验收）→ 改 `data/targets.yaml`；review 结论看站点「设计意图」页或 `uv run python reports/intents.py`。
+7. 想看报告站点：`uv run python reports/build_all.py`（本地预览 `site/index.html`；已有 run.json 时加 `--reuse-run` 跳过模拟）；push 到 main 后 Actions 会自动重建、过门禁、发布，并把本次读数记进 `history.jsonl`。
 
 > 口径原则：模拟器与实际运行的客户端规则不一致时，以客户端为准、改模拟器；客户端有 bug 则两端一起修并补回归。
 
