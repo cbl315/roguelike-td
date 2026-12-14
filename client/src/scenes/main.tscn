@@ -16,6 +16,7 @@ default_font_size = 24
 [node name="Background" type="ColorRect" parent="." unique_id=217120697]
 offset_right = 3000.0
 offset_bottom = 2000.0
+mouse_filter = 2
 color = Color(0.08, 0.085, 0.12, 1)
 
 [node name="RoomBorder" type="Line2D" parent="." unique_id=2062789458]

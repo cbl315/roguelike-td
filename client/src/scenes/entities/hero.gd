@@ -4,6 +4,7 @@ extends Node2D
 class_name Hero
 
 signal target_priority_changed(mode)
+signal focus_changed(target)   # 集火目标变化（null = 取消）
 signal fired_projectile(target: Node, damage: float, is_crit: bool)
 signal hp_changed(hp: float, max_hp: float)
 signal destroyed()
@@ -19,6 +20,7 @@ var synergy_count: int = 0
 
 var current_hp: float = 1000.0
 var target_priority: int = 0   # TargetPriority.Mode
+var focus_target: Node2D = null   # 玩家手动选的集火目标（点击敌人设置；优先于 target_priority，挑战怪也能集火）
 var _fire_timer: float = 0.0
 var _all_enemies: Array = []   # 当前波全部敌人（由 game_manager 每帧推送）
 var build: BuildState = null
@@ -180,6 +182,9 @@ func _process(delta: float) -> void:
 		_anim.tick(delta)
 	_prev_pos = global_position
 	queue_redraw()
+	# 集火目标死亡 / 逃跑 / 被释放 → 自动取消，回到普通优先级
+	if focus_target != null and not TargetPriority.is_focusable(focus_target):
+		clear_focus_target()
 	# 筛选攻击范围内的敌人
 	var in_range: Array = []
 	for e in _all_enemies:
@@ -187,7 +192,7 @@ func _process(delta: float) -> void:
 			in_range.append(e)
 	if in_range.is_empty():
 		return
-	var target: Node2D = TargetPriority.pick(in_range, target_priority, global_position)
+	var target: Node2D = TargetPriority.pick(in_range, target_priority, global_position, focus_target)
 	if target == null:
 		return
 	_fire_timer += delta
@@ -262,22 +267,40 @@ func _do_chain_bounce(initial_target: Node2D, base_dmg: float) -> void:
 		current_dmg *= 0.7   # 每次递减
 
 
-func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		if event.position.distance_to(global_position) <= radius + 16:
-			cycle_priority()
-			get_viewport().set_input_as_handled()
-
-
 func cycle_priority() -> void:
+	# 切换自动优先级时清掉集火目标（否则头顶还写着「集火:…」，玩家看不到新优先级）
+	if focus_target != null:
+		clear_focus_target()
 	target_priority = TargetPriority.next_mode(target_priority)
 	_update_priority_label()
 	target_priority_changed.emit(target_priority)
 
 
+func set_focus_target(target: Node2D) -> void:
+	if focus_target == target:
+		return
+	focus_target = target
+	_update_priority_label()
+	focus_changed.emit(focus_target)
+
+
+func clear_focus_target() -> void:
+	if focus_target == null:
+		return
+	focus_target = null
+	_update_priority_label()
+	focus_changed.emit(null)
+
+
 func _update_priority_label() -> void:
-	if _priority_label:
+	if _priority_label == null:
+		return
+	if focus_target != null and TargetPriority.is_focusable(focus_target):
+		_priority_label.text = "集火:" + TargetPriority.enemy_label(focus_target)
+		_priority_label.add_theme_color_override("font_color", Color(1.0, 0.84, 0.3))
+	else:
 		_priority_label.text = "目标:" + TargetPriority.label(target_priority)
+		_priority_label.remove_theme_color_override("font_color")
 
 
 func _draw() -> void:

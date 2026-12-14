@@ -24,6 +24,7 @@ var is_mini: bool = false
 ## 登场后飘在英雄射程里朝英雄扔金币弹（直线、可躲）。计时结束前把本波的挑战怪全部击杀才有挑战奖励；
 ## 超时没杀完的逃跑（begin_flee）。
 var is_challenge: bool = false
+var focused: bool = false                  # 玩家集火目标：画准星环（GameManager 设置）
 var _fleeing: bool = false                 # 超时逃跑中：不再挨打，跑出房间后消失
 var _flee_dir: Vector2 = Vector2.RIGHT
 var _t_fleeing: float = 0.0                # 已逃跑时长（淡出用）
@@ -511,3 +512,11 @@ func _draw() -> void:
 		draw_circle(Vector2(0.0, cy), 8.0, Color(1.0, 0.84, 0.25))
 		draw_arc(Vector2(0.0, cy), 8.0, 0.0, TAU, 20, Color(0.72, 0.48, 0.1), 2.0)
 		draw_rect(Rect2(-1.5, cy - 4.5, 3.0, 9.0), Color(0.72, 0.48, 0.1), true)
+	# 集火准星：青色脉动环 + 四个刻度（在挑战怪金环外面，选中挑战怪时两圈都看得见）
+	if focused:
+		var fp: float = 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.008)
+		var fr: float = radius + 17.0 + fp * 3.0
+		draw_arc(Vector2.ZERO, fr, 0.0, TAU, 40, Color(0.45, 0.95, 1.0, 0.9), 3.0)
+		for i in 4:
+			var d: Vector2 = Vector2.RIGHT.rotated(PI * 0.25 + i * PI * 0.5)
+			draw_line(d * (fr - 5.0), d * (fr + 6.0), Color(0.85, 0.98, 1.0, 0.95), 3.0)

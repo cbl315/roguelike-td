@@ -128,4 +128,5 @@ theme_override_constants/line_spacing = 4
 theme_override_font_sizes/font_size = 15
 text = "WASD / 方向键 / 左侧摇杆　移动英雄
 Q 大招　E 金币挑战　Tab 角色面板　ESC 暂停
-点击英雄切换目标优先级"
+点击敌人集火（再点 / 点空白取消）　点击英雄切换自动索敌"
+

@@ -28,6 +28,7 @@ var _rng := RandomNumberGenerator.new()
 
 # 召唤单位（宠魅体系）
 var _summon_units: Array = []   # Array[SummonUnit]
+var _focused_enemy: Enemy = null   # 当前集火目标（画准星环；Hero.focus_target 同步）
 var _breakthrough = null   # 突破守关者控制器（preload 实例化，避免新 class_name 缓存依赖）
 var _bond_pool_bar = null   # 底部羁绊池条（preload 实例化，避免 class_name 缓存依赖）
 
@@ -102,6 +103,7 @@ func _ready() -> void:
 			benemy.boss_hp_changed.connect(func(hp: float, mx: float): EventBus.boss_hp_changed.emit(hp, mx)))
 	_hero.hp_changed.connect(_on_hero_hp_changed)
 	_hero.destroyed.connect(_on_hero_destroyed)
+	_hero.focus_changed.connect(_on_hero_focus_changed)
 	EventBus.enemy_reached_core.connect(_on_enemy_reached_hero)
 	EventBus.enemy_killed.connect(_on_enemy_killed)
 	_hero.fired_projectile.connect(_on_hero_fired)
@@ -232,11 +234,15 @@ func _process(delta: float) -> void:
 			# 大招蓄能：基础时间充能（满槽 20s→35s 随波次；击杀/受击另加速）
 			_charge_ult(delta)
 			_hero.set_enemies(_spawner.active_enemies())
-			# 每帧给所有召唤单位推送敌人列表（和给 hero 推送一样）
+			# 集火目标死了 / 逃跑 / 被释放 → 取消（Hero._process 也会兜底清一次）
+			if _hero.focus_target != null and not TargetPriority.is_focusable(_hero.focus_target):
+				_hero.clear_focus_target()
+			# 每帧给所有召唤单位推送敌人列表 + 集火目标（和给 hero 推送一样）
 			var _active_enemies: Array = _spawner.active_enemies()
 			for su in _summon_units:
 				if is_instance_valid(su):
 					su.set_enemies(_active_enemies)
+					su.focus_target = _hero.focus_target
 			_hud.update_enemy_count(_active_enemies.size())
 			# #2: 波次倒计时 + 连杀窗口
 			if _kill_streak_timer > 0.0:
@@ -1207,8 +1213,72 @@ func toggle_char_panel() -> void:
 		get_tree().paused = true
 
 
-## Tab/C 键 → 角色面板；Q → 大招；E → 开启金币挑战
+## 集火目标变化：给旧目标摘准星、新目标画准星（Enemy.focused 由 Enemy._draw 画青色环+刻度）。
+func _on_hero_focus_changed(target) -> void:
+	if _focused_enemy != null and is_instance_valid(_focused_enemy) and _focused_enemy != target:
+		_focused_enemy.focused = false
+		_focused_enemy.queue_redraw()
+	_focused_enemy = target as Enemy
+	if _focused_enemy != null and is_instance_valid(_focused_enemy):
+		_focused_enemy.focused = true
+		_focused_enemy.queue_redraw()
+
+
+## 点敌人（世界坐标）→ 设为集火目标，再点同一个 / 点空白 → 取消；点英雄 → 切换自动索敌优先级。
+## 返回是否消费了这次点击。挑战怪也在可选范围内（默认自动索敌仍按普通怪优先）。
+func handle_world_click_world(world_pos: Vector2) -> bool:
+	if _hero == null or not is_instance_valid(_hero):
+		return false
+	if world_pos.distance_to(_hero.global_position) <= _hero.radius + 16.0:
+		_hero.cycle_priority()
+		SoundManager.play("ui_click", -8.0)
+		return true
+	var hit: Enemy = _enemy_at_world(world_pos)
+	if hit != null:
+		if _hero.focus_target == hit:
+			_hero.clear_focus_target()
+		else:
+			_hero.set_focus_target(hit)
+			SoundManager.play("ui_click", -8.0)
+		return true
+	if _hero.focus_target != null:
+		_hero.clear_focus_target()
+		return true
+	return false
+
+
+## 点击命中的敌人：取中心最近且在点击半径内的（挑战怪 / 精英 46px，Boss 80px，普通 34px；不选逃跑 / 已死）。
+func _enemy_at_world(world_pos: Vector2) -> Enemy:
+	if _spawner == null:
+		return null
+	var best: Enemy = null
+	var best_d: float = INF
+	for e in _spawner.active_enemies():
+		if e == null or not is_instance_valid(e) or not (e is Enemy):
+			continue
+		var en: Enemy = e as Enemy
+		if not TargetPriority.is_focusable(en):
+			continue
+		var r: float = maxf(34.0, en.radius + 16.0)
+		if en.is_boss:
+			r = maxf(r, 80.0)
+		elif en.is_elite or en.is_challenge:
+			r = maxf(r, 46.0)
+		var d: float = en.global_position.distance_to(world_pos)
+		if d <= r and d < best_d:
+			best_d = d
+			best = en
+	return best
+
+
+## Tab/C 键 → 角色面板；Q → 大招；E → 开启金币挑战；鼠标点敌人 / 英雄 → 集火 / 切优先级
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		if event.pressed and event.button_index == MOUSE_BUTTON_LEFT and state == State.WAVE_IN_PROGRESS:
+			var world_pos: Vector2 = get_viewport().get_canvas_transform().affine_inverse() * event.position
+			if handle_world_click_world(world_pos):
+				get_viewport().set_input_as_handled()
+		return
 	if event is InputEventKey and event.pressed:
 		if event.keycode == KEY_Q:
 			_try_release_ult()

@@ -21,6 +21,8 @@ var attack_range: float = 350.0
 var _fire_timer: float = 0.0
 ## 当前波全部敌人（由 game_manager 推送）
 var all_enemies: Array = []
+## 集火目标（GameManager 每帧同步英雄的 focus_target；活着在射程内就先打它）
+var focus_target: Node2D = null
 ## 跟随速度
 var follow_speed: float = 400.0
 ## 是否激活（白魇魔被吞噬后 deactivate）
@@ -79,15 +81,18 @@ func _process(delta: float) -> void:
 			in_range.append(e)
 	if in_range.is_empty():
 		return
-	in_range = TargetPriority.regulars_first(in_range)   # 金币挑战怪是补刀目标：先打普通怪
-	# 选最近敌人
+	# 集火目标在射程内 → 先打它（挑战怪也能被集火）；否则回到「普通怪优先 + 最近」
 	var nearest: Node2D = null
-	var nearest_dist: float = 999999.0
-	for e in in_range:
-		var d: float = global_position.distance_to(e.global_position)
-		if d < nearest_dist:
-			nearest_dist = d
-			nearest = e
+	if focus_target != null and TargetPriority.is_focusable(focus_target) and in_range.has(focus_target):
+		nearest = focus_target
+	else:
+		in_range = TargetPriority.regulars_first(in_range)   # 金币挑战怪是补刀目标：先打普通怪
+		var nearest_dist: float = 999999.0
+		for e in in_range:
+			var d: float = global_position.distance_to(e.global_position)
+			if d < nearest_dist:
+				nearest_dist = d
+				nearest = e
 	if nearest == null:
 		return
 	_fire_timer += delta
