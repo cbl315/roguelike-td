@@ -73,8 +73,8 @@ func _phase_open() -> void:
 	_click(_title.get_node("Content/SettingsButton"))
 	_check(_title.is_settings_open(), "点「设置」：设置面板打开")
 	var box: SettingsBox = _title._settings_box
-	_check(box != null and box.master_slider != null and box.bgm_slider != null and box.mute_btn != null,
-		"设置面板有主音量 / 音乐音量滑条和音效开关")
+	_check(box != null and box.master_slider != null and box.bgm_slider != null and box.mute_btn != null and box.fullscreen_btn != null,
+		"设置面板有主音量 / 音乐音量滑条、音效开关和全屏开关")
 	_check(is_equal_approx(box.master_slider.value, round(_orig_master * 100.0)) and is_equal_approx(box.bgm_slider.value, round(_orig_bgm * 100.0)),
 		"滑条初始值与 SoundManager 当前音量一致",
 		"滑条 %.0f / %.0f；实际 %.2f / %.2f" % [box.master_slider.value, box.bgm_slider.value, _orig_master, _orig_bgm])

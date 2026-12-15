@@ -399,6 +399,8 @@ func _on_discard_pick(idx: int) -> void:
 
 
 ## M3: 装备 tab 渲染（升级界面，非 3 选 1）
+## 2026-12-15：PanelContainer 按内容自适应高度 + 文本自动换行 + 按钮铺满内容宽（原先 Panel 固定 400×360 + 固定偏移 VBox，
+## 里程碑守卫的长按钮文字 / 4 条词条会顶出面板右边和下边）。
 func _render_equipment_tab() -> void:
 	var next_level: int = build.equip_level + 1
 	var cost: float = pools.equip_upgrade_cost(build.equip_level)
@@ -407,14 +409,18 @@ func _render_equipment_tab() -> void:
 	# 清空卡片容器
 	for c in _cards_container.get_children():
 		c.queue_free()
-	# 构造装备升级卡片
-	var panel := Panel.new()
-	panel.custom_minimum_size = Vector2(400, 360)
-	panel.add_theme_stylebox_override("panel", GameTheme.panel_style())
+	# 构造装备升级卡片：PanelContainer 自适应高度，内边距 24（面板贴图四周仍留 14px 按钮外发光）
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(520, 0)
+	var sb: StyleBox = GameTheme.panel_style()
+	sb.content_margin_left = 24
+	sb.content_margin_right = 24
+	sb.content_margin_top = 20
+	sb.content_margin_bottom = 20
+	panel.add_theme_stylebox_override("panel", sb)
 	var vbox := VBoxContainer.new()
-	vbox.offset_left = 16; vbox.offset_right = 384
-	vbox.offset_top = 16; vbox.offset_bottom = 344
 	vbox.add_theme_constant_override("separation", 10)
+	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	panel.add_child(vbox)
 	# 当前等级
 	var lv_label := Label.new()
@@ -436,6 +442,8 @@ func _render_equipment_tab() -> void:
 		next_label.text = "升级到 +%d:\n  %s%s" % [next_level, reward_desc, "\n  ◆ 里程碑！抽词条" if is_milestone else ""]
 		next_label.add_theme_color_override("font_color", Color(0.4, 1.0, 0.5) if not is_milestone else GameTheme.TEXT_GOLD)
 		next_label.add_theme_font_size_override("font_size", GameTheme.FS_LG)
+		next_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		next_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		vbox.add_child(next_label)
 		# 成本
 		var cost_label := Label.new()
@@ -443,19 +451,20 @@ func _render_equipment_tab() -> void:
 		cost_label.add_theme_color_override("font_color", GameTheme.TEXT_ORANGE if build.gold < cost else Color(0.5, 1.0, 0.5))
 		cost_label.add_theme_font_size_override("font_size", GameTheme.FS_LG)
 		vbox.add_child(cost_label)
-		# 升级按钮
+		# 升级按钮：铺满内容宽（长文案不再撑出面板），留 56 高
 		var btn := Button.new()
 		var guard_pending: bool = pools.is_milestone_level(next_level) and build.equip_guard_cleared < next_level
 		btn.text = ("★ 守卫看守 +%d（先击杀守关者）" % next_level) if guard_pending else ("升级到 +%d (%d金)" % [next_level, int(cost)])
 		btn.disabled = build.gold < cost
-		btn.custom_minimum_size = Vector2(300, 56)
+		btn.custom_minimum_size = Vector2(0, 56)
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		btn.size_flags_vertical = Control.SIZE_SHRINK_BEGIN   # 原先撑满整块面板高，贴图按钮撑到 130px 高就不像按钮了
 		btn.pressed.connect(_on_equip_upgrade)
 		vbox.add_child(btn)
-	# 已有词条
+	# 已有词条（自动换行，长词条不再把面板撑宽）
 	if build.equip_affixes.size() > 0:
 		var affix_header := Label.new()
-		affix_header.text = "\n已有词条 (%d):" % build.equip_affixes.size()
+		affix_header.text = "已有词条 (%d):" % build.equip_affixes.size()
 		affix_header.add_theme_font_size_override("font_size", GameTheme.FS_LG)
 		vbox.add_child(affix_header)
 		for affix in build.equip_affixes:
@@ -463,7 +472,9 @@ func _render_equipment_tab() -> void:
 			var al := Label.new()
 			var eff_desc: String = pools._effect_to_text(affix.get("effect", {}))
 			al.text = "  %s %s %s" % [tag, affix.get("name", ""), eff_desc]
-			al.add_theme_font_size_override("font_size", GameTheme.FS_MD)
+			al.add_theme_font_size_override("font_size", GameTheme.FS_BODY)
+			al.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			al.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			vbox.add_child(al)
 	_cards_container.add_child(panel)
 	# 动作按钮

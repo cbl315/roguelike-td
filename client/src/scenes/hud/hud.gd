@@ -201,6 +201,8 @@ var _pause_root: Control = null
 var _pause_dim: ColorRect = null
 var _pause_panel: PanelContainer = null
 var _pause_resume_btn: Button = null
+var _pause_title_btn: Button = null  # 返回标题（第一次点变确认文案，第二次才切场景，防误触）
+var _pause_title_armed: bool = false
 var _pause_mute_btn: Button = null   # 兼容旧测试 / 外部读取：指向 _settings_box.mute_btn
 var _settings_box: SettingsBox = null
 var _forecast_label: Label = null # 下一个 Boss debuff 预告
@@ -1231,6 +1233,14 @@ func _ensure_pause_ui() -> void:
 	vbox.add_child(_settings_box)
 	_settings_box.ensure_built()
 	_pause_mute_btn = _settings_box.mute_btn
+	_pause_title_btn = Button.new()
+	_pause_title_btn.text = "返回标题"
+	_pause_title_btn.custom_minimum_size = Vector2(420, 52)
+	_pause_title_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_pause_title_btn.add_theme_font_size_override("font_size", GameTheme.FS_MD)
+	_pause_title_btn.focus_mode = Control.FOCUS_NONE
+	_pause_title_btn.pressed.connect(_on_pause_title_pressed)
+	vbox.add_child(_pause_title_btn)
 	var key_hint := Label.new()
 	key_hint.text = "M 键也可静音 · ESC 继续"
 	key_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1245,6 +1255,20 @@ func _sync_pause_mute() -> void:
 		_settings_box.refresh()
 
 
+## 暂停面板「返回标题」：第一次点只切确认文案，3 秒内再点一次才真的切到 title.tscn（防误触丢局）。
+func _on_pause_title_pressed() -> void:
+	if _pause_title_btn == null:
+		return
+	if not _pause_title_armed:
+		_pause_title_armed = true
+		_pause_title_btn.text = "再点一次确认返回标题（本局进度不保存）"
+		return
+	_pause_title_armed = false
+	_pause_title_btn.text = "返回标题"
+	_close_pause_menu()
+	get_tree().change_scene_to_file("res://src/scenes/title.tscn")
+
+
 func _open_pause_menu() -> void:
 	if _pause_open or _result_shown or _lobby_open or is_char_panel_open():
 		return
@@ -1252,6 +1276,9 @@ func _open_pause_menu() -> void:
 		return
 	_ensure_pause_ui()
 	_pause_open = true
+	_pause_title_armed = false
+	if _pause_title_btn != null:
+		_pause_title_btn.text = "返回标题"
 	_sync_pause_mute()
 	_pause_root.visible = true
 	_side_buttons.visible = false

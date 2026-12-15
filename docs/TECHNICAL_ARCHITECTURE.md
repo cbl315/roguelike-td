@@ -221,7 +221,7 @@ res://
 - **DPS/经济曲线工具**：从数据计算理论 DPS 与所需 DPS 曲线（可做成一个独立小脚本/表格），playtest 前先做静态校验。
 
 > **现状（2026-12-06）**
-> - 单元测试没用 GUT：客户端是 `client/tests/test_*.gd` 一次性 headless 脚本（32 套，`tools/run_headless_tests.sh` 一键跑，第一项是整工程启动 20 帧抓解析错误——`game_manager.gd` / `hud.gd` 引用 autoload，`-s` 单测编译不到它们）；Python 端 `cd balance && uv run pytest`（274 用例，含设计意图 / 历史 / 对拍向量）。两端各有一份效果键守卫互相对照。
+> - 单元测试没用 GUT：客户端是 `client/tests/test_*.gd` 一次性 headless 脚本（33 套，`tools/run_headless_tests.sh` 一键跑，第一项是整工程启动 20 帧抓解析错误——`game_manager.gd` / `hud.gd` 引用 autoload，`-s` 单测编译不到它们）；Python 端 `cd balance && uv run pytest`（274 用例，含设计意图 / 历史 / 对拍向量）。两端各有一份效果键守卫互相对照。
 > - 调试面板已实现（`client/src/ui/debug_panel.gd`；调试键 G=+500 金 / B=跳 Boss 波 / N=秒杀 / Q=大招 / R=重开 / M=静音）。
 > - DPS / 经济曲线工具已实现：`balance/validate.py` 曲线表、`run_report.py` 蒙特卡洛、`diag_paths.py` 分体系诊断、`scan_params.py` 扫参；理论 DPS 之外还有按客户端机制逐拍模拟的 `wave_sim.py`（2026-12-14 起是二维场地：英雄会躲或站桩、贴身冷却、全局无敌帧、节拍回复 / 击杀回血、大招；后段敌人伤害按 `curves.enemy_damage_mult()` 逐波放大）。
 > - 数值报告站点：`balance/reports/build_all.py` 生成 JSON 报告并渲染 `site/`（现行规则 / 波次曲线 / 通关模拟 / 大厅购买 / 公式走查 / 数据表），`.github/workflows/pages.yml` 在 push 到 main 时重建并发布到 GitHub Pages（https://cbl315.github.io/roguelike-td/ ）。`tests/test_reports.py` 锁住生成器（数据页清单 = `data/*.yaml`、只有基础报告时也能出页面）。
@@ -481,7 +481,7 @@ class_name SynergyEngine
 ### 9.1 测试基建
 
 - **Python**：274 用例（`cd balance && uv run pytest`；曲线锚点 / 经济 / 联动 / 策略 / 波内模拟 / 胜率复现 / 效果键守卫 / 对拍向量 / 设计意图与历史 / 报告与站点生成器）
-- **Godot headless**：32 套 `-s` 脚本测试，`tools/run_headless_tests.sh` 一键跑（合计 32 项：第 1 项是整工程 headless 启动 20 帧抓解析错误）
+- **Godot headless**：33 套 `-s` 脚本测试，`tools/run_headless_tests.sh` 一键跑（合计 33 项：第 1 项是整工程 headless 启动 20 帧抓解析错误）
   —— `BuildState` 已解耦 `EventBus` autoload（改自有 signal `realm_devoured`，game_manager 桥接），headless 可测。
   二进制依次找 `$GODOT_BIN` → PATH 里的 `godot` → `~/Downloads` → `/Applications`（2026-12-13：Godot 搬家后旧默认路径失效）。
   提交时的 GDScript 编译检查 `.githooks/pre-commit`（`git config core.hooksPath .githooks` 启用）用的是同一条查找链——
@@ -587,7 +587,8 @@ Python 不模拟这场战斗：波间 DPS ≥ 当前波需求 ×0.55（`strategy
   `GameManager._show_result()` 负责收底部池条，面板入口加 `_run_over()` 守卫；结算正文自动换行 + 「再来一局（R）」按钮。
 - **标题 / 设置 / Boss 身份 / 卡面（2026-12-15 三轮）**：入口场景改为 `src/scenes/title.tscn`（`title.gd`：开始游戏 / 设置 / 操作说明；
   `main.tscn` 保持原样供测试直接加载）。`SettingsBox`（`src/ui/settings_box.gd`）在标题设置与暂停面板共用：主音量 / 音乐音量滑条 + 音效开关
-  → `SoundManager.master_volume / bgm_volume / muted`（`user://settings.cfg` 的 audio 段）。Boss 身份在 `boss_identities`（盲眼魔君 / 回春妖后 /
+  → `SoundManager.master_volume / bgm_volume / muted`（`user://settings.cfg` 的 audio 段）；设置块另有「全屏：开 / 关」写 `[display] fullscreen`，
+  标题场景启动时恢复。Boss 身份在 `boss_identities`（盲眼魔君 / 回春妖后 /
   不灭魔尊，按 `wave % 3`）；`boss_spawned` 发本体名，debuff 名 + 说明常驻血条下。`bonds/art` 22 → 37 张（新增 15 张 CogView 提示词）。
 - **回归**：`client/tests/test_side_buttons.gd`（39 项：三个按钮各 9 个点 + 按钮外 4 个点 + 面板与按钮 / 额度小字不相交、
   滚动区在视口内、按钮文字开关、`root.push_input(ev, true)` 走真实 GUI 路径点「收起面板」、面板开着开大厅），

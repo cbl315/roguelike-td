@@ -8,6 +8,7 @@ var _built: bool = false
 var master_slider: HSlider = null
 var bgm_slider: HSlider = null
 var mute_btn: Button = null
+var fullscreen_btn: Button = null
 var _master_val: Label = null
 var _bgm_val: Label = null
 
@@ -43,6 +44,12 @@ func ensure_built() -> void:
 	mute_btn.focus_mode = Control.FOCUS_NONE
 	mute_btn.pressed.connect(_on_mute_pressed)
 	add_child(mute_btn)
+	fullscreen_btn = Button.new()
+	fullscreen_btn.custom_minimum_size = Vector2(0, 52)
+	fullscreen_btn.add_theme_font_size_override("font_size", GameTheme.FS_LG)
+	fullscreen_btn.focus_mode = Control.FOCUS_NONE
+	fullscreen_btn.pressed.connect(_on_fullscreen_pressed)
+	add_child(fullscreen_btn)
 	refresh()
 
 
@@ -103,6 +110,22 @@ func refresh() -> void:
 	bgm_slider.set_value_no_signal(round(bv * 100.0))
 	_bgm_val.text = "%d%%" % int(round(bv * 100.0))
 	mute_btn.text = "音效：%s" % ("关" if mu else "开")
+	if fullscreen_btn != null:
+		var fs: bool = DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
+		fullscreen_btn.text = "全屏：%s" % ("开" if fs else "关")
+
+
+func _on_fullscreen_pressed() -> void:
+	var is_fs: bool = DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
+	if is_fs:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+	else:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+	var cfg := ConfigFile.new()
+	cfg.load("user://settings.cfg")
+	cfg.set_value("display", "fullscreen", not is_fs)
+	cfg.save("user://settings.cfg")
+	refresh()
 
 
 func _on_mute_pressed() -> void:

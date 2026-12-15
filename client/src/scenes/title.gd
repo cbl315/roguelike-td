@@ -18,6 +18,11 @@ var _settings_back_btn: Button = null
 func _ready() -> void:
 	theme = GameTheme.build_theme()
 	GameTheme.make_bold(_title_label)
+	# 恢复上次设置的全屏状态（桌面 / 移动端；headless 无窗口忽略）
+	var cfg := ConfigFile.new()
+	if cfg.load("user://settings.cfg") == OK and bool(cfg.get_value("display", "fullscreen", false)):
+		if DisplayServer.get_name() != "headless":
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 	$Content/StartButton.pressed.connect(_on_start_pressed)
 	$Content/SettingsButton.pressed.connect(open_settings)
 
