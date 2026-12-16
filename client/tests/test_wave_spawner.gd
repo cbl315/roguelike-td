@@ -179,7 +179,7 @@ func _run() -> void:
 	var btc_script: GDScript = load("res://src/systems/breakthrough_controller.gd")
 	var btc = btc_script.new()
 	btc.setup(gm)
-	btc.current_milestone = 5
+	btc.current_milestone = 6
 	btc.challenge()
 	var guard: Enemy = sp3.active_enemies()[0] as Enemy
 	var spawned_ok: bool = is_instance_valid(guard) and guard.is_boss \
@@ -198,8 +198,8 @@ func _run() -> void:
 	bus.enemy_killed.disconnect(on_killed)
 	var cleared_list: bool = sp3.active_enemies().is_empty() and not sp3.is_active()
 	if spawned_ok and cleared_list and finished5[0] and kills_evt[0] == 1 \
-			and is_equal_approx(paid[0], 60.0) and gm._build.equip_guard_cleared == 5 and not btc.is_guard_alive():
-		print("  ✅ PASS: 登记在场（奖励 60）→ 击杀后活跃表清空、发 wave_finished、enemy_killed ×1、里程碑 5 解锁")
+			and is_equal_approx(paid[0], 60.0) and gm._build.equip_guard_cleared == 6 and not btc.is_guard_alive():
+		print("  ✅ PASS: 登记在场（奖励 60）→ 击杀后活跃表清空、发 wave_finished、enemy_killed ×1、里程碑 6 解锁")
 		passed += 1
 	else:
 		print("  ❌ FAIL: 登记 %s，活跃表清空 %s，wave_finished %s，enemy_killed %d（奖励 %.0f），已解锁 %d" % [
@@ -232,7 +232,7 @@ func _run() -> void:
 		emitted[0] += 1
 		btc4.on_equip_guard_required(m)
 		btc4.challenge())
-	gm4._build.equip_level = 4
+	gm4._build.equip_level = 5
 	gm4._build.add_gold(1000.0)
 	var gold0: float = gm4._build.gold
 	var r1: Dictionary = gm4._build.equip_upgrade()
@@ -244,10 +244,10 @@ func _run() -> void:
 		var conns: Array = (active4[i] as Enemy).died.get_connections()
 		if not conns.any(func(c: Dictionary) -> bool: return c["callable"] == sp4._on_enemy_died):
 			died_wired4 = false
-	var first: bool = r1.get("blocked", false) and int(r1.get("milestone", 0)) == 5 and gm4._build.equip_level == 4 \
+	var first: bool = r1.get("blocked", false) and int(r1.get("milestone", 0)) == 6 and gm4._build.equip_level == 5 \
 		and is_equal_approx(gm4._build.gold, gold0) and btc4.is_guard_alive() and active4.size() == 3 and died_wired4
 	if first:
-		print("  ✅ PASS: +4 → +5 被看守（不扣费、不升级）：守关者登场；它召唤的 2 只已登记（死亡接刷怪器）")
+		print("  ✅ PASS: +5 → +6 被看守（不扣费、不升级）：守关者登场；它召唤的 2 只已登记（死亡接刷怪器）")
 		passed += 1
 	else:
 		print("  ❌ FAIL: 被拦 %s / 等级 %d / 守关者在场 %s / 活跃 %d（期望 3）/ 死亡接线 %s" % [

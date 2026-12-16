@@ -10,323 +10,323 @@
       "required_dps": 38.46153846153846,
       "is_boss_wave": false,
       "is_elite_wave": false,
-      "enemy_damage_mult": 1.0
+      "enemy_damage_mult": 0.82
     },
     {
       "wave": 2,
-      "enemy_hp": 111.00000000000001,
+      "enemy_hp": 109.00000000000001,
       "enemy_count": 11,
       "wave_duration": 27,
-      "wave_total_hp": 1221.0000000000002,
-      "required_dps": 45.22222222222223,
+      "wave_total_hp": 1199.0000000000002,
+      "required_dps": 44.40740740740742,
       "is_boss_wave": false,
       "is_elite_wave": false,
-      "enemy_damage_mult": 1.0
+      "enemy_damage_mult": 0.82
     },
     {
       "wave": 3,
-      "enemy_hp": 123.21000000000002,
+      "enemy_hp": 118.81000000000002,
       "enemy_count": 12,
       "wave_duration": 28,
-      "wave_total_hp": 1478.5200000000002,
-      "required_dps": 52.80428571428572,
+      "wave_total_hp": 1425.7200000000003,
+      "required_dps": 50.91857142857144,
       "is_boss_wave": false,
       "is_elite_wave": false,
-      "enemy_damage_mult": 1.0
+      "enemy_damage_mult": 0.82
     },
     {
       "wave": 4,
-      "enemy_hp": 136.76310000000004,
+      "enemy_hp": 129.5029,
       "enemy_count": 14,
       "wave_duration": 29,
-      "wave_total_hp": 1914.6834000000006,
-      "required_dps": 66.0235655172414,
+      "wave_total_hp": 1813.0406000000003,
+      "required_dps": 62.51864137931035,
       "is_boss_wave": false,
       "is_elite_wave": false,
-      "enemy_damage_mult": 1.0
+      "enemy_damage_mult": 0.82
     },
     {
       "wave": 5,
-      "enemy_hp": 151.80704100000005,
+      "enemy_hp": 141.15816100000004,
       "enemy_count": 16,
       "wave_duration": 30,
-      "wave_total_hp": 2428.912656000001,
-      "required_dps": 80.96375520000002,
+      "wave_total_hp": 2258.5305760000006,
+      "required_dps": 75.28435253333335,
       "is_boss_wave": false,
       "is_elite_wave": true,
-      "enemy_damage_mult": 1.0
+      "enemy_damage_mult": 0.82
     },
     {
       "wave": 6,
-      "enemy_hp": 168.50581551000008,
+      "enemy_hp": 153.86239549000004,
       "enemy_count": 17,
       "wave_duration": 31,
-      "wave_total_hp": 2864.5988636700013,
-      "required_dps": 92.40641495709681,
+      "wave_total_hp": 2615.6607233300006,
+      "required_dps": 84.37615236548389,
       "is_boss_wave": false,
       "is_elite_wave": false,
-      "enemy_damage_mult": 1.0
+      "enemy_damage_mult": 0.82
     },
     {
       "wave": 7,
-      "enemy_hp": 187.0414552161001,
+      "enemy_hp": 167.71001108410007,
       "enemy_count": 18,
       "wave_duration": 32,
-      "wave_total_hp": 3366.746193889802,
-      "required_dps": 105.2108185590563,
+      "wave_total_hp": 3018.7801995138016,
+      "required_dps": 94.3368812348063,
       "is_boss_wave": false,
       "is_elite_wave": false,
-      "enemy_damage_mult": 1.0
+      "enemy_damage_mult": 0.82
     },
     {
       "wave": 8,
-      "enemy_hp": 207.61601528987111,
+      "enemy_hp": 182.8039120816691,
       "enemy_count": 20,
       "wave_duration": 33,
-      "wave_total_hp": 4152.320305797422,
-      "required_dps": 125.82788805446735,
+      "wave_total_hp": 3656.078241633382,
+      "required_dps": 110.79024974646612,
       "is_boss_wave": false,
       "is_elite_wave": false,
-      "enemy_damage_mult": 1.0
+      "enemy_damage_mult": 0.82
     },
     {
       "wave": 9,
-      "enemy_hp": 230.45377697175695,
+      "enemy_hp": 199.25626416901935,
       "enemy_count": 22,
       "wave_duration": 34,
-      "wave_total_hp": 5069.9830933786525,
-      "required_dps": 149.11714980525448,
+      "wave_total_hp": 4383.637811718426,
+      "required_dps": 128.93052387407135,
       "is_boss_wave": false,
       "is_elite_wave": false,
-      "enemy_damage_mult": 1.0
+      "enemy_damage_mult": 0.82
     },
     {
       "wave": 10,
-      "enemy_hp": 255.80369243865024,
+      "enemy_hp": 217.18932794423108,
       "enemy_count": 23,
       "wave_duration": 35,
-      "wave_total_hp": 5883.484926088956,
-      "required_dps": 168.0995693168273,
+      "wave_total_hp": 4995.354542717315,
+      "required_dps": 142.724415506209,
       "is_boss_wave": true,
       "is_elite_wave": false,
-      "enemy_damage_mult": 1.0
+      "enemy_damage_mult": 0.82
     },
     {
       "wave": 11,
-      "enemy_hp": 283.9420986069018,
+      "enemy_hp": 236.73636745921192,
       "enemy_count": 24,
       "wave_duration": 36,
-      "wave_total_hp": 6814.610366565644,
-      "required_dps": 189.2947324046012,
+      "wave_total_hp": 5681.672819021086,
+      "required_dps": 157.82424497280795,
       "is_boss_wave": false,
       "is_elite_wave": false,
-      "enemy_damage_mult": 1.0
+      "enemy_damage_mult": 0.82
     },
     {
       "wave": 12,
-      "enemy_hp": 315.17572945366106,
+      "enemy_hp": 258.042640530541,
       "enemy_count": 26,
       "wave_duration": 37,
-      "wave_total_hp": 8194.568965795188,
-      "required_dps": 221.47483691338346,
+      "wave_total_hp": 6709.108653794066,
+      "required_dps": 181.32726091335314,
       "is_boss_wave": false,
       "is_elite_wave": false,
-      "enemy_damage_mult": 1.0
+      "enemy_damage_mult": 0.82
     },
     {
       "wave": 13,
-      "enemy_hp": 349.84505969356377,
+      "enemy_hp": 281.2664781782897,
       "enemy_count": 28,
       "wave_duration": 38,
-      "wave_total_hp": 9795.661671419786,
-      "required_dps": 257.7805703005207,
+      "wave_total_hp": 7875.461388992111,
+      "required_dps": 207.24898392084503,
       "is_boss_wave": false,
       "is_elite_wave": false,
-      "enemy_damage_mult": 1.0
+      "enemy_damage_mult": 0.82
     },
     {
       "wave": 14,
-      "enemy_hp": 388.3280162598558,
+      "enemy_hp": 306.5804612143358,
       "enemy_count": 29,
       "wave_duration": 39,
-      "wave_total_hp": 11261.512471535818,
-      "required_dps": 288.75673003937993,
+      "wave_total_hp": 8890.833375215738,
+      "required_dps": 227.9700865439933,
       "is_boss_wave": false,
       "is_elite_wave": false,
-      "enemy_damage_mult": 1.0
+      "enemy_damage_mult": 0.82
     },
     {
       "wave": 15,
-      "enemy_hp": 431.04409804844,
+      "enemy_hp": 334.17270272362606,
       "enemy_count": 30,
       "wave_duration": 40,
-      "wave_total_hp": 12931.3229414532,
-      "required_dps": 323.28307353633,
+      "wave_total_hp": 10025.181081708783,
+      "required_dps": 250.62952704271956,
       "is_boss_wave": false,
       "is_elite_wave": true,
-      "enemy_damage_mult": 1.0
+      "enemy_damage_mult": 0.82
     },
     {
       "wave": 16,
-      "enemy_hp": 478.45894883376843,
+      "enemy_hp": 364.2482459687524,
       "enemy_count": 32,
       "wave_duration": 41,
-      "wave_total_hp": 15310.68636268059,
-      "required_dps": 373.4313746995266,
+      "wave_total_hp": 11655.943871000078,
+      "required_dps": 284.29131392683115,
       "is_boss_wave": false,
       "is_elite_wave": false,
-      "enemy_damage_mult": 1.0
+      "enemy_damage_mult": 0.82
     },
     {
       "wave": 17,
-      "enemy_hp": 690.416263167128,
+      "enemy_hp": 516.1397645377223,
       "enemy_count": 34,
       "wave_duration": 42,
-      "wave_total_hp": 23474.152947682353,
-      "required_dps": 558.9084035162465,
+      "wave_total_hp": 17548.751994282557,
+      "required_dps": 417.82742843529894,
       "is_boss_wave": false,
       "is_elite_wave": false,
-      "enemy_damage_mult": 1.0
+      "enemy_damage_mult": 0.82
     },
     {
       "wave": 18,
-      "enemy_hp": 1295.1518680752154,
+      "enemy_hp": 950.7810602549382,
       "enemy_count": 35,
       "wave_duration": 43,
-      "wave_total_hp": 45330.315382632536,
-      "required_dps": 1054.1933809914544,
+      "wave_total_hp": 33277.33710892284,
+      "required_dps": 773.8915606726241,
       "is_boss_wave": false,
       "is_elite_wave": false,
-      "enemy_damage_mult": 1.0
+      "enemy_damage_mult": 0.82
     },
     {
       "wave": 19,
-      "enemy_hp": 3158.4480061189865,
+      "enemy_hp": 2276.8639284243086,
       "enemy_count": 36,
       "wave_duration": 44,
-      "wave_total_hp": 113704.12822028351,
-      "required_dps": 2584.184732279171,
+      "wave_total_hp": 81967.1014232751,
+      "required_dps": 1862.888668710798,
       "is_boss_wave": false,
       "is_elite_wave": false,
-      "enemy_damage_mult": 1.0
+      "enemy_damage_mult": 0.82
     },
     {
       "wave": 20,
-      "enemy_hp": 10013.13611880685,
+      "enemy_hp": 7088.21666191021,
       "enemy_count": 38,
       "wave_duration": 45,
-      "wave_total_hp": 380499.1725146603,
-      "required_dps": 8455.537166992452,
+      "wave_total_hp": 269352.23315258796,
+      "required_dps": 5985.605181168621,
       "is_boss_wave": true,
       "is_elite_wave": false,
-      "enemy_damage_mult": 1.0
+      "enemy_damage_mult": 0.82
     },
     {
       "wave": 21,
-      "enemy_hp": 57500.00000267935,
+      "enemy_hp": 40703.77684303314,
       "enemy_count": 40,
       "wave_duration": 46,
-      "wave_total_hp": 2300000.000107174,
-      "required_dps": 50000.00000232986,
+      "wave_total_hp": 1628151.0737213257,
+      "required_dps": 35394.58855915925,
       "is_boss_wave": false,
       "is_elite_wave": false,
       "enemy_damage_mult": 1.5
     },
     {
       "wave": 22,
-      "enemy_hp": 286585.3658558541,
+      "enemy_hp": 202871.4222214284,
       "enemy_count": 41,
       "wave_duration": 47,
-      "wave_total_hp": 11750000.00009002,
-      "required_dps": 250000.00000191532,
+      "wave_total_hp": 8317728.311078564,
+      "required_dps": 176972.9427889056,
       "is_boss_wave": false,
       "is_elite_wave": false,
       "enemy_damage_mult": 1.867
     },
     {
       "wave": 23,
-      "enemy_hp": 1714285.714318012,
+      "enemy_hp": 1213528.7505660616,
       "enemy_count": 42,
       "wave_duration": 48,
-      "wave_total_hp": 72000000.0013565,
-      "required_dps": 1500000.0000282603,
+      "wave_total_hp": 50968207.52377459,
+      "required_dps": 1061837.656745304,
       "is_boss_wave": false,
       "is_elite_wave": false,
       "enemy_damage_mult": 2.324
     },
     {
       "wave": 24,
-      "enemy_hp": 16704545.45517186,
+      "enemy_hp": 11825010.268520618,
       "enemy_count": 44,
       "wave_duration": 49,
-      "wave_total_hp": 735000000.0275619,
-      "required_dps": 15000000.000562487,
+      "wave_total_hp": 520300451.8149072,
+      "required_dps": 10618376.567651168,
       "is_boss_wave": false,
       "is_elite_wave": false,
       "enemy_damage_mult": 2.892
     },
     {
       "wave": 25,
-      "enemy_hp": 760869565.1739864,
+      "enemy_hp": 538613304.1052952,
       "enemy_count": 46,
       "wave_duration": 50,
-      "wave_total_hp": 34999999998.00337,
-      "required_dps": 699999999.9600674,
+      "wave_total_hp": 24776211988.84358,
+      "required_dps": 495524239.77687156,
       "is_boss_wave": false,
       "is_elite_wave": true,
       "enemy_damage_mult": 3.599
     },
     {
       "wave": 26,
-      "enemy_hp": 217021276563.70667,
+      "enemy_hp": 153627575843.95953,
       "enemy_count": 47,
       "wave_duration": 51,
-      "wave_total_hp": 10199999998494.213,
-      "required_dps": 199999999970.47476,
+      "wave_total_hp": 7220496064666.098,
+      "required_dps": 141578354209.13916,
       "is_boss_wave": false,
       "is_elite_wave": false,
       "enemy_damage_mult": 4.48
     },
     {
       "wave": 27,
-      "enemy_hp": 7583333332752.843,
+      "enemy_hp": 5368179264144.752,
       "enemy_count": 48,
       "wave_duration": 52,
-      "wave_total_hp": 363999999972136.44,
-      "required_dps": 6999999999464.162,
+      "wave_total_hp": 257672604678948.1,
+      "required_dps": 4955242397672.079,
       "is_boss_wave": false,
       "is_elite_wave": false,
       "enemy_damage_mult": 5.576
     },
     {
       "wave": 28,
-      "enemy_hp": 21200000001377.176,
+      "enemy_hp": 15007305549359.113,
       "enemy_count": 50,
       "wave_duration": 53,
-      "wave_total_hp": 1060000000068858.8,
-      "required_dps": 20000000001299.223,
+      "wave_total_hp": 750365277467955.6,
+      "required_dps": 14157835423923.691,
       "is_boss_wave": false,
       "is_elite_wave": false,
       "enemy_damage_mult": 6.94
     },
     {
       "wave": 29,
-      "enemy_hp": 22846153840684.113,
+      "enemy_hp": 16172604306251.803,
       "enemy_count": 52,
       "wave_duration": 54,
-      "wave_total_hp": 1187999999715574.0,
-      "required_dps": 21999999994732.85,
+      "wave_total_hp": 840975423925093.8,
+      "required_dps": 15573618961575.81,
       "is_boss_wave": false,
       "is_elite_wave": false,
       "enemy_damage_mult": 8.637
     },
     {
       "wave": 30,
-      "enemy_hp": 25113207546218.266,
+      "enemy_hp": 17777432969155.0,
       "enemy_count": 53,
       "wave_duration": 55,
-      "wave_total_hp": 1330999999949568.0,
-      "required_dps": 24199999999083.055,
+      "wave_total_hp": 942203947365215.0,
+      "required_dps": 17130980861185.727,
       "is_boss_wave": true,
       "is_elite_wave": false,
       "enemy_damage_mult": 10.75
@@ -586,27 +586,27 @@
     "equip_costs": [
       {
         "level": 0,
-        "cost": 20
+        "cost": 22
       },
       {
         "level": 1,
-        "cost": 28
+        "cost": 30
       },
       {
         "level": 5,
-        "cost": 60
+        "cost": 62
       },
       {
         "level": 10,
-        "cost": 100
+        "cost": 102
       },
       {
         "level": 19,
-        "cost": 172
+        "cost": 174
       },
       {
         "level": 20,
-        "cost": 180
+        "cost": 182
       }
     ],
     "challenges": [
@@ -619,43 +619,43 @@
       {
         "wave": 5,
         "count": 1,
-        "unit_hp": 267.1803921600001,
+        "unit_hp": 248.43836336000007,
         "reward": 23
       },
       {
         "wave": 6,
         "count": 2,
-        "unit_hp": 166.14673409286007,
+        "unit_hp": 151.70832195314003,
         "reward": 26
       },
       {
         "wave": 10,
         "count": 2,
-        "unit_hp": 411.84394482622696,
+        "unit_hp": 349.6748179902121,
         "reward": 38
       },
       {
         "wave": 12,
         "count": 2,
-        "unit_hp": 622.7872414004344,
+        "unit_hp": 509.8922576883491,
         "reward": 44
       },
       {
         "wave": 13,
         "count": 3,
-        "unit_hp": 515.9048480281087,
+        "unit_hp": 414.7742998202512,
         "reward": 47
       },
       {
         "wave": 19,
         "count": 3,
-        "unit_hp": 7352.866958245001,
+        "unit_hp": 5300.53922537179,
         "reward": 65
       },
       {
         "wave": 20,
         "count": 3,
-        "unit_hp": 25366.611500977353,
+        "unit_hp": 17956.815543505865,
         "reward": 68
       },
       {

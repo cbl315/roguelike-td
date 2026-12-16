@@ -32,10 +32,10 @@ def test_build_crit_and_speed():
 
 
 def test_wave15_required_dps_anchor():
-    """曲线 1.110 + count per_wave 1.50（词条池统一轮 2026-12），wave15 required_dps ≈ 323。"""
+    """曲线 1.090 + count per_wave 1.50（2026-12-15 校准），wave15 required_dps ≈ 251。"""
     p = load_wave_params()
     need = curves.required_dps(15, p)
-    assert math.isclose(need, 323.3, rel_tol=0.02)
+    assert math.isclose(need, 250.63, rel_tol=0.02)
 
 
 def test_mid_build_dps_above_required():

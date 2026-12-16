@@ -18,24 +18,24 @@ func _init():
 	var pools: Object = RoguePoolsScript.new(RandomNumberGenerator.new())
 	pools._rng.randomize()
 
-	# ── 测试 1：装备 max_level=20 ──
-	print("\n[测试1] 装备 max_level=20")
-	if pools.equip_max_level() == 20:
-		print("  ✅ PASS: max_level=20")
+	# ── 测试 1：装备 max_level=24 ──
+	print("\n[测试1] 装备 max_level=24")
+	if pools.equip_max_level() == 24:
+		print("  ✅ PASS: max_level=24")
 		passed += 1
 	else:
 		print("  ❌ FAIL: max_level=%d" % pools.equip_max_level())
 		failed += 1
 
-	# ── 测试 2：里程碑在 [5,10,15,20] ──
+	# ── 测试 2：里程碑在 [6,12,18,24] ──
 	print("\n[测试2] 里程碑判断")
-	var ms_ok: bool = pools.is_milestone_level(5) and pools.is_milestone_level(10) and pools.is_milestone_level(15) and pools.is_milestone_level(20)
-	var ms_not: bool = not pools.is_milestone_level(3) and not pools.is_milestone_level(6) and not pools.is_milestone_level(9)
+	var ms_ok: bool = pools.is_milestone_level(6) and pools.is_milestone_level(12) and pools.is_milestone_level(18) and pools.is_milestone_level(24)
+	var ms_not: bool = not pools.is_milestone_level(3) and not pools.is_milestone_level(5) and not pools.is_milestone_level(9)
 	if ms_ok and ms_not:
-		print("  ✅ PASS: 里程碑=[5,10,15,20]，旧的[3,6,9]不触发")
+		print("  ✅ PASS: 里程碑=[6,12,18,24]，旧的[3,5,9]不触发")
 		passed += 1
 	else:
-		print("  ❌ FAIL: 5=%s 10=%s 3=%s 6=%s" % [pools.is_milestone_level(5), pools.is_milestone_level(10), pools.is_milestone_level(3), pools.is_milestone_level(6)])
+		print("  ❌ FAIL: 6=%s 12=%s 3=%s 5=%s" % [pools.is_milestone_level(6), pools.is_milestone_level(12), pools.is_milestone_level(3), pools.is_milestone_level(5)])
 		failed += 1
 
 	# ── 测试 3：里程碑 3 选 1 ──
@@ -160,9 +160,9 @@ func _init():
 		failed += 1
 
 	# ── 测试 13：装备升级成本公式 ──
-	print("\n[测试13] 装备升级成本 20+8×lv")
-	if pools.equip_upgrade_cost(0) == 20.0 and pools.equip_upgrade_cost(4) == 52.0:
-		print("  ✅ PASS: lv0=20, lv4=52")
+	print("\n[测试13] 装备升级成本 22+8×lv")
+	if pools.equip_upgrade_cost(0) == 22.0 and pools.equip_upgrade_cost(4) == 54.0:
+		print("  ✅ PASS: lv0=22, lv4=54")
 		passed += 1
 	else:
 		print("  ❌ FAIL: lv0=%.0f lv4=%.0f" % [pools.equip_upgrade_cost(0), pools.equip_upgrade_cost(4)])

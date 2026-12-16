@@ -98,7 +98,7 @@ challenge:
 
 # 玩家支出
 costs:
-  draw_bond: 30              # 抽羁绊：30 + 10×本局已抽次数，封顶 60
+  draw_bond: 30              # 抽羁绊：30 + 10×本局已抽次数，封顶 60（2026-12-15 校准：封顶 150 会把前期购买也一起拖慢，回退 60）
   bond_draw_increment: 10    # 整局累计（不清零）
   bond_draw_cap: 60
   # 每波节流（2026-12-06，后半局购买决策）：每波前 bond_wave_allowance 张按上面的价，超出后每张
@@ -109,7 +109,7 @@ costs:
   bond_wave_allowance: 6
   bond_wave_overage: 100
   bond_wave_allowance_growth_from: 18
-  equipment_upgrade_base: 20 # 装备升级：cost = 20 + 8×当前等级（每级给 +1 金/秒 或 +0.5/击杀）
+  equipment_upgrade_base: 22 # 装备升级：cost = 22 + 8×当前等级（2026-12-15：基础 20→22、上限 +20→+24；逐级收入沿用）
   equipment_upgrade_per_level: 8
   devour: 0                  # 吞噬自动触发且免费
 

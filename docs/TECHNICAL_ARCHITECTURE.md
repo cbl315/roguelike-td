@@ -237,7 +237,7 @@ res://
 | **M0 引擎与骨架** ✅ | Godot 项目、分层架构、EventBus autoload、数据 JSON 接入、debug 面板 | `client/` 能打开运行，显示数据加载校验（20技能/71羁绊/8路径/29词条/9联动） |
 | **M1 核心战斗循环** ✅ | 英雄自动战斗 + 波次刷怪 + 基础敌人曲线 + Master Pipeline | 能"打怪、清波、看血条" |
 | **M2 技能 3 选 1** ✅ | 抽取池、词条、3 选 1 UI、羁绊抽取、英雄=核心、弹道锁定、卡片加成显示 | **第一个可玩 vertical slice**（注：技能抽取已在后续重构中改为"体系入口"，见 [`archive/skill_refactor_design.md`](archive/skill_refactor_design.md)；此处为里程碑历史记录） |
-| **M3 装备经济** ✅ | 升级 / 里程碑词条（当时 +3/+6/+9；现行 +5/+10/+15/+20、+20 保底正面、升级 20+8n，见 GDD §5）、诅咒（代价换收益）、经济循环（gold_per_sec/per_kill/gold_mult/double_gold） | 经济滚雪球 |
+| **M3 装备经济** ✅ | 升级 / 里程碑词条（当时 +3/+6/+9；现行 +6/+12/+18/+24、+24 保底正面、升级 22+8n、上限 +24，见 GDD §5 / §14.20）、诅咒（代价换收益）、经济循环（gold_per_sec/per_kill/gold_mult/double_gold） | 经济滚雪球 |
 | **M4 联动引擎** ✅ | SynergyEngine 11 条联动（现行 4 条 SSR + 7 条 EX，清单见 GDD §7）、连锁弹射、规则匹配引擎 | 1+2+3 缝合完成 |
 | **M5 内容与平衡**（持续） | 多套系、多技能、曲线调参 | 可玩性达标 |
 | **M5.5 美术替换**（1 周） | AI 批量出图 → 逐类替换占位色块 → 精灵接入 + 图集合并 → 移动端性能验证 | 占位素材全部替换为正式美术 |
@@ -259,8 +259,8 @@ res://
 |---|---|---|
 | Core | `combat_stats.gd` | Master Damage Pipeline（移植自 Python，常量一致：ATK=50/暴击5%/暴伤1.5/攻速1.0/护甲K=100）；`expected_dps` = 满场 DPS（含多重射的额外弹），`single_target_dps` = 单体 DPS（不随弹数增加） |
 | Core | `effect_resolver.gd` | 26 个战斗类 effect key → CombatStats（攻击 / 暴击 / 攻速 / 物法元素伤 / 最终 / 真伤 / 穿甲 / 弹数 / 连锁弹射 / 节拍回复 / 击杀回血 + atk_ratio_delta）；经济类 key 不在这里处理 |
-| Core | `rogue_pools.gd` | 羁绊抽取（170 张，严格阶梯：已选体系当前境界里还没拿到的（升境要集齐整个境界，3–6 张；升过的境界不再出卡）；+ 符文各系已解锁档位；已拥有 / 已吞噬不重复；当前境界所需羁绊加权 ×4；无体系时候选 = 4 张种子 + 初级符文）+ 装备词条池（27 条）与里程碑三选一；加载 bonds / equipment JSON。技能不抽取（4 个起点技能是未接线的占位） |
-| Core | `wave_curves.gd` | 读 waves.json，算 hp/count/duration（每波 ×1.11；w17–20 逐波放大；w21–30 逐波表 `late.growth_table`，与 Python `curves.py` 同式）+ 后段敌人伤害倍率 `enemy_damage_mult()`（`enemy_damage.late.mult_table`，21→30 波 1.5→10.75 倍，enemy.gd 的 `leak_damage` 乘它） |
+| Core | `rogue_pools.gd` | 羁绊抽取（170 张，严格阶梯：已选体系当前境界里还没拿到的（升境要集齐整个境界，3–6 张；升过的境界不再出卡）；+ 符文各系已解锁档位；已拥有 / 已吞噬不重复；权重体系 4 / 种子 4 / 符文 1，当前境界所需羁绊再 ×4（合计 ×4）；无体系时候选 = 4 张种子 + 初级符文）+ 装备词条池（27 条）与里程碑三选一；加载 bonds / equipment JSON。技能不抽取（4 个起点技能是未接线的占位） |
+| Core | `wave_curves.gd` | 读 waves.json，算 hp/count/duration（每波 ×1.09；w17–20 逐波放大；w21–30 逐波表 `late.growth_table`，与 Python `curves.py` 同式）+ 敌人伤害倍率 `enemy_damage_mult()`（第 1–20 波 `enemy_damage.early.mult=0.82`，21→30 波 `late.mult_table` 1.5→10.75 倍，enemy.gd 的 `leak_damage` 乘它） |
 | Systems | `game_manager.gd` | 波次状态机（WAVE_IN_PROGRESS→WAVE_CLEARED→WON/LOST），连接 spawner/hero/hud/lobby；传 room_rect；另管大招充能 / 释放、Boss Debuff 挂接、金币挑战的开启（E 键 / HUD 按钮）与结算、左上挑战提示（`_update_challenge_hint` 每帧：本局的挑战到头了 → 收掉按钮；否则三选一：可开 / 进行中 / 冷却；进上限后第一波由 `_announce_challenge_end` 提示一次）、多重射齐射（`_spawn_volley`：纯 AoE——主弹 + 每根额外弹打一个别的敌人，没有别的敌人就不多发）、联动演出（演出卡 / 常驻条 / 弹道着色）；左下角三个按钮的点击判定（`_input` 问 `HUD.side_button_at()`：按按钮的真实布局，按下即触发，§9.7） |
 | Systems | `wave_spawner.gd` | Timer 节点驱动刷怪；房间边缘随机出生（离英雄≥300px）；setup(hero, room_rect)；Boss 召唤物登记、外部击杀登记（`on_external_died`）、金币挑战怪（只到第 `CHALLENGE_MAX_WAVE` = 20 波：`challenge_count()` 过了上限归 0，`challenge_ended()` 判「到头了」；玩家手动开启：`start_challenge()` → 金圈预告 0.7 秒 → 在预告点登场，没开就不登场；全部击杀发 `challenge_completed`，超时发 `challenge_failed` 并让剩下的逃跑） |
 | Systems | `boss_debuffs.gd` | Boss Debuff 生命周期（每局抽 3 个绑 10/20/30 波，波内生效）与效果挂接；`modify_stats()` 叠在 `assemble_stats()` 的结果上（开波 / 大厅确认 / 召唤单位各一次）：暴伤 / 暴率 / 穿甲 / 弹数（`projectile_delta` 加减、`projectile_mult` 乘法向下取整）/ 羁绊压制（往 `final_dmg_mults` 原样塞 −0.3——这个列表每条是「+x」增量）/ 双抗 |
@@ -516,7 +516,7 @@ Python `resolve_player`/`resolve_pets` 同构，魂朽境(realm 6) 白魇魔并�
 
 ### 9.4 装备守关者
 
-升装备到里程碑档（+5 / +10 / +15 / +20）时，该档词条被守关者看守：`BuildState.equip_upgrade()` 发 `equip_guard_required` → `BreakthroughController` 在波间召唤守关者（HP = 当前波怪血 ×11 ×(1 + (档位/5 − 1) × 20%)，紫色、Boss 待遇、击杀 60 金）→ 击杀后 `clear_equip_guard` 解锁；活到波末撤退（召唤物一起撤），波间可再挑战——每次被拦都发 `equip_guard_required`，
+升装备到里程碑档（+6 / +12 / +18 / +24）时，该档词条被守关者看守：`BuildState.equip_upgrade()` 发 `equip_guard_required` → `BreakthroughController` 在波间召唤守关者（HP = 当前波怪血 ×11 ×(1 + (档位/5 − 1) × 20%)，紫色、Boss 待遇、击杀 60 金）→ 击杀后 `clear_equip_guard` 解锁；活到波末撤退（召唤物一起撤），波间可再挑战——每次被拦都发 `equip_guard_required`，
 再点升级按钮就重新召唤；守关者的召唤物和普通 Boss 一样登记（`register_enemy` 接 `minion_spawned`，GDD §14.12）。升境（吞噬）本身不看守关者——集齐羁绊即升。
 
 Python 不模拟这场战斗：波间 DPS ≥ 当前波需求 ×0.55（`strategy.BREAKTHROUGH_DPS_REQ`）即视为通过，否则先去抽羁绊——所以守卫战在模拟里几乎没有压力（见 `TODO.md`「模拟精度」）。
@@ -694,6 +694,6 @@ balance/data/*.yaml ─┬─ export_json.py ──▶ client/data/*.json ──
   `test_title_settings` / `test_ui_pause_polish`），但像素级叠字、遮挡、真实窗口的多宽高比渲染仍要靠探针起真实窗口 + 人眼看截图。
 - **模拟器与实机的已知差**：承压 / 致死性 2026-12-14 已经对齐（模拟器改成二维场地逐拍结算，站桩 / 会躲 / 后期满配 / 后期弱构筑
   四组和 Godot 实机对上，GDD §14.18；回血机制与后段伤害倍率 2026-12-14 晚换成节拍回复 + `enemy_damage.late.mult_table`，GDD §14.19），剩下的是：**英雄的打法只有两档**（`run_sim_flags.HERO_KITE`：会躲 = 默认、站桩；读数差一个数量级，
-  真人介于其间、校准按会躲所以真人大概率低于 61.3%）、金币弹承压系数是假设、新手策略会「卡池」、承伤几乎不决定生死（所以贪心选词条时只看输出——真人会不会为了生存放弃输出没验证，
+  真人介于其间、校准按会躲所以真人大概率低于 58.8%）、金币弹承压系数是假设、新手策略会「卡池」、承伤几乎不决定生死（所以贪心选词条时只看输出——真人会不会为了生存放弃输出没验证，
   GDD §14.16）——都在 `TODO.md` 各自的小节里。
 - **发布前要清的**：`addons/godot_mcp` + autoload `MCPGameBridge`；`game_manager` 里两处 `../UILayer/...` 相对路径。

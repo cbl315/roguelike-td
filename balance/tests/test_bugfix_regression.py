@@ -30,33 +30,33 @@ def _load_equipment() -> dict:
 
 # ── 装备经济（Bug #1,2,3）──
 
-def test_equipment_max_level_20():
-    """Bug: 装备升级太快（9级279金就满）。修复：20级1920金。"""
+def test_equipment_max_level_24():
+    """装备上限 +24（2026-12-15：原 +20，扩上限并抬高总成本）。"""
     eq = _load_equipment()
-    assert eq["upgrade_curve"]["max_level"] == 20
+    assert eq["upgrade_curve"]["max_level"] == 24
 
 
-def test_equipment_milestones_5_10_15_20():
-    """Bug: 里程碑硬编码 [3,6,9]。修复：从数据读 [5,10,15,20]。"""
+def test_equipment_milestones_6_12_18_24():
+    """里程碑从 [5,10,15,20] 推迟到 [6,12,18,24]。"""
     eq = _load_equipment()
-    assert eq["milestones"] == [5, 10, 15, 20]
+    assert eq["milestones"] == [6, 12, 18, 24]
 
 
-def test_equipment_total_cost_1920():
-    """Bug: 总成本太低（279）。修复：20+28+...+172=1920。"""
+def test_equipment_total_cost_2736():
+    """总成本：22+30+...+206 = 2736（2026-12-15：原 1920）。"""
     eq = _load_equipment()
     curve = eq["upgrade_curve"]
     base = curve["cost_base"]
     per = curve["cost_per_level"]
     total = sum(base + per * lv for lv in range(curve["max_level"]))
-    assert total == 1920
+    assert total == 2736
 
 
 def test_equipment_cost_formula():
-    """成本公式 = 20 + 8×lv。"""
+    """成本公式 = 22 + 8×lv。"""
     eq = _load_equipment()
     curve = eq["upgrade_curve"]
-    assert curve["cost_base"] == 20
+    assert curve["cost_base"] == 22
     assert curve["cost_per_level"] == 8
 
 

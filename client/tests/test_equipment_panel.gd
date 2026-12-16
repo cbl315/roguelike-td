@@ -1,6 +1,6 @@
 ## test_equipment_panel.gd — 装备升级面板：按钮 / 文本不出面板边框（headless）
 ## 2026-12-15 试玩反馈：「装备升级的按钮超出边框了」——原先 Panel 固定 400×360 + 固定偏移 VBox，
-## 里程碑守卫长文案（★ 守卫看守 +20（先击杀守关者））把按钮顶出右缘，4 条词条顶出底缘。
+## 里程碑守卫长文案（★ 守卫看守 +24（先击杀守关者））把按钮顶出右缘，4 条词条顶出底缘。
 ## 现在 PanelContainer 按内容自适应 + 标签自动换行 + 按钮铺满内容宽；这里锁住两种最满的状态。
 ## 运行：godot --headless --path client -s tests/test_equipment_panel.gd
 extends SceneTree
@@ -18,12 +18,12 @@ func _process(_delta: float) -> bool:
 	if _frames == 3:
 		_build()
 	elif _frames == 8:
-		_open(19)
+		_open(23)
 	elif _frames == 12:
-		_check_panel("里程碑守卫 +20（4 词条）", true)
-		_open(20)
+		_check_panel("里程碑守卫 +24（4 词条）", true)
+		_open(24)
 	elif _frames == 16:
-		_check_panel("满级 +20（4 词条）", false)
+		_check_panel("满级 +24（4 词条）", false)
 		_finish()
 	return false
 

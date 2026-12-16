@@ -252,7 +252,7 @@ def test_equipment_bought_first_when_dps_safe():
     assert {"gold_per_sec_delta": 1.0} in state.accumulated_effects          # +1 级
     assert {"per_kill_gold_delta": 0.5} in state.accumulated_effects         # +2 级
     assert gold_per_sec_of(state) >= 1.0 and per_kill_bonus_of(state) >= 0.5
-    assert equip_upgrade_cost_with_affixes(0, econ, PlayerState()) == 20.0
+    assert equip_upgrade_cost_with_affixes(0, econ, PlayerState()) == 22.0
 
 
 def test_bonds_first_when_dps_unsafe():
@@ -260,7 +260,7 @@ def test_bonds_first_when_dps_unsafe():
     之后钱都投羁绊，装备停在半路。"""
     econ, state, pools, strat = _ctx(seed=4, gold=300.0)
     acts = strat.spend_lobby(state, pools, econ, wave=20)
-    assert state.equip_level == EARLY_EQUIP_RUSH - 1          # 卡在 +5 里程碑前（考核不过）
+    assert state.equip_level == EARLY_EQUIP_RUSH          # 升到 +5 后不再投装备（下一级 +6 是里程碑）
     assert any(a.type == ActionType.DRAW_BOND for a in acts)
 
 
@@ -282,15 +282,15 @@ def test_milestone_guard_and_affix():
         strat._state = state
         strat._lobby_gold = state.gold
         state.accumulated_effects.append({"atk_ratio_delta": 0.5})
-        state.equip_level = 4
+        state.equip_level = 5
         acts: list = []
         return strat._try_equipment(state, pools, econ, wave, None, acts.append), state, acts
 
     out, state, acts = _try(9)
-    assert out == "skip" and state.equip_level == 4 and acts == []   # 守关者打不过 → 不升
+    assert out == "skip" and state.equip_level == 5 and acts == []   # 守关者打不过 → 不升（下个里程碑 +6）
 
     out, state, acts = _try(2)
-    assert out == "bought" and state.equip_level == 5 and acts[0].type == ActionType.UPGRADE_EQUIP
+    assert out == "bought" and state.equip_level == 6 and acts[0].type == ActionType.UPGRADE_EQUIP
     assert len(state.equip_affix_ids) == 1 and state.equip_affix_ids[0] in AFFIX
 
 
@@ -301,8 +301,8 @@ def test_greedy_stops_equipment_at_early_rush_when_dps_unsafe():
     state.path_realm = {"zhutian": 0}
     strat.starting_path = "zhutian"
     acts = strat.spend_lobby(state, pools, econ, wave=20)
-    assert state.equip_level == EARLY_EQUIP_RUSH - 1          # +5 是里程碑：守关者考核不过就不升
-    assert len([a for a in acts if a.type == ActionType.UPGRADE_EQUIP]) == EARLY_EQUIP_RUSH - 1
+    assert state.equip_level == EARLY_EQUIP_RUSH          # DPS 不安全：到 +5 就停手（下一级 +6 是里程碑）
+    assert len([a for a in acts if a.type == ActionType.UPGRADE_EQUIP]) == EARLY_EQUIP_RUSH
     assert any(a.type == ActionType.DRAW_BOND for a in acts)
 
 

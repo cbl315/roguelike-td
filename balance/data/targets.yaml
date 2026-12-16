@@ -30,7 +30,7 @@ intents:
     format: pct
     level: must
     gdd: "§10 Q8 / §14.19"
-    note: 2026-12-14 由 40–55% 改定为 50–65%（决策 36 / Q8）；标准种子 400 局，英雄会躲。
+    note: 2026-12-14 由 40–55% 改定为 50–65%（决策 36 / Q8）；标准种子 400 局，英雄会躲；2026-12-15 平衡包校准后 58.8%。
 
   - id: win_rate.novice
     title: 新手通关率
@@ -42,7 +42,7 @@ intents:
     format: pct
     level: must
     gdd: "§10 / §14.19"
-    note: 标准种子 400 局，英雄会躲。
+    note: 标准种子 400 局，英雄会躲；2026-12-15 平衡包校准后 30.8%。
 
   # ── 大招验收（GDD §11）──
   - id: ult.share_median
@@ -56,7 +56,7 @@ intents:
     level: must
     suspended: true
     gdd: "§11"
-    note: 2026-12-14 重校准后中位 22.3%，高于 15% 上沿；按「大招先不动」挂起（tests/test_ult_share.py 标 strict xfail）。
+    note: 2026-12-15 平衡包校准后中位 20.9%（大招上限 45%/15%→36%/12%），仍高于 15% 上沿；中位验收继续挂起（tests/test_ult_share.py 标 strict xfail）。
 
   - id: ult.share_max
     title: 大招单局最高占比
@@ -68,7 +68,7 @@ intents:
     format: pct
     level: must
     gdd: "§11 / §14.19"
-    note: 2026-12-14 回到带内并摘掉 strict xfail 的那条验收。
+    note: 2026-12-14 回到带内并摘掉 strict xfail 的那条验收；2026-12-15 校准后最高 27.5%。
 
   # ── 观察指标（还没有明确目标带，先看读数）──
   - id: buy_done_median.greedy

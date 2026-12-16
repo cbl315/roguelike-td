@@ -53,18 +53,19 @@ func _init():
 		print("  ❌ FAIL: 不该有联动，但有 %d 条" % build.active_synergies.size())
 		failed += 1
 
-	# ── 测试 2：修满遮天 → 天帝之拳 / 九秘合一 ──
-	print("\n[测试2] 修满遮天 → 天帝之拳 (final_dmg_mult) / 九秘合一")
+	# ── 测试 2：修满遮天 → 天帝之拳（单修只亮这一条）；九秘合一要符文·战魂 ≥2 境 ──
+	print("\n[测试2] 修满遮天 → 天帝之拳；九秘/雷罚需符文·战魂 ≥2 境")
 	build.path_realm = {"zhutian": 9}   # 9 境全满 = bond_devoured_set:zhutian 成立
 	build.bond_pool = []
 	build.devoured_bonds = _ZHUTIAN_DEVOURED.duplicate()
 	var stats2: Object = build.assemble_stats()
-	if _has_synergy(build, "zhutian_emperor_fist") and _has_synergy(build, "zhutian_nine_secrets"):
-		print("  ✅ PASS: 天帝之拳 + 九秘合一触发, final_mult=%.2f" % _final_mult(stats2))
+	if _has_synergy(build, "zhutian_emperor_fist") and not _has_synergy(build, "zhutian_nine_secrets") \
+			and not _has_synergy(build, "emperor_thunder_judgment"):
+		print("  ✅ PASS: 天帝之拳触发（单修不再白拿九秘/雷罚）, final_mult=%.2f" % _final_mult(stats2))
 		passed += 1
 	else:
 		_print_active(build)
-		print("  ❌ FAIL: 联动未触发")
+		print("  ❌ FAIL: 单修联动不对（应只有天帝之拳）")
 		failed += 1
 	# 反向断言：符文·战魂没修到 2 境时，「天帝雷罚」不该触发
 	# （2026-12-13 起它的条件是「遮天修满 + 战魂 ≥2 境」的固定搭配；此前是持有词条「联动增幅」）
@@ -251,17 +252,17 @@ func _init():
 	b11.bond_pool = last_realm.slice(0, last_realm.size() - 1)   # 这一境只差最后一张
 	var final_bond: String = str(last_realm[last_realm.size() - 1])
 	var ids11: Array = _ids(b11.synergy_preview(final_bond))
-	var ok11a: bool = ids11.has("zhutian_emperor_fist") and ids11.has("zhutian_nine_secrets") and not ids11.has("emperor_thunder_judgment")
-	# 符文·战魂修到 2 境之后（天帝雷罚的条件：遮天修满 + 战魂 ≥2 境）：同一张卡连天帝雷罚一起预览出来
+	var ok11a: bool = ids11.has("zhutian_emperor_fist") and not ids11.has("zhutian_nine_secrets") and not ids11.has("emperor_thunder_judgment")
+	# 符文·战魂修到 2 境之后：九秘 / 雷罚一起亮（多修才有）
 	b11.path_realm["generic_phys"] = 2
 	var ids11b: Array = _ids(b11.synergy_preview(final_bond))
-	var ok11b: bool = ids11b.has("emperor_thunder_judgment")
+	var ok11b: bool = ids11b.has("emperor_thunder_judgment") and ids11b.has("zhutian_nine_secrets")
 	# 不在当前境界里的卡 / 还差两境时：不会触发
 	var ok11c: bool = b11.synergy_preview(str(earlier[0])).is_empty()
 	b11.path_realm = {"zhutian": 7}
 	var ok11d: bool = b11.synergy_preview(final_bond).is_empty()
 	if ok11a and ok11b and ok11c and ok11d:
-		print("  ✅ PASS: 最后一境差一张 → 预览出 %s；战魂修到 2 境再加天帝雷罚；其余情况不预览" % str(ids11))
+		print("  ✅ PASS: 最后一境差一张 → 预览出 %s；战魂修到 2 境再加九秘/雷罚；其余情况不预览" % str(ids11))
 		passed += 1
 	else:
 		print("  ❌ FAIL: 预览=%s / 带战魂=%s / 已吞噬的卡=%s / 还差两境=%s" % [str(ids11), ok11b, ok11c, ok11d])
@@ -275,16 +276,16 @@ func _init():
 	b12.synergy_triggered.connect(func(syn: Dictionary) -> void:
 		fired.append(str(syn.get("id", "")))
 		b12.synergy_output_report())   # game_manager 的处理方就是这么干的
-	b12.path_realm = {"zhutian": 9}
+	b12.path_realm = {"zhutian": 9, "generic_phys": 2}   # 单修 + 战魂 2 境：天帝之拳 / 雷罚 / 九秘一起亮
 	b12.devoured_bonds = _ZHUTIAN_DEVOURED.duplicate()
 	b12.assemble_stats()
 	b12.assemble_stats()
 	# 顺序也要是数据里的自然顺序：处理方重入 assemble_stats 不能把后面的联动提前认领（演出卡按这个顺序列）
-	if fired == ["zhutian_emperor_fist", "zhutian_nine_secrets"]:
-		print("  ✅ PASS: 两条联动各发一次、按数据顺序（%s），再组装不重复" % str(fired))
+	if fired == ["zhutian_emperor_fist", "emperor_thunder_judgment", "zhutian_nine_secrets"]:
+		print("  ✅ PASS: 三条联动各发一次、按数据顺序（%s），再组装不重复" % str(fired))
 		passed += 1
 	else:
-		print("  ❌ FAIL: 发了 %s，期望 [zhutian_emperor_fist, zhutian_nine_secrets]" % str(fired))
+		print("  ❌ FAIL: 发了 %s，期望 [zhutian_emperor_fist, emperor_thunder_judgment, zhutian_nine_secrets]" % str(fired))
 		failed += 1
 
 	# ── 测试 13：四条 EX 挂在「体系 + 符文」上，不需要词条；联动增幅只放大联动效果（2026-12-13）──

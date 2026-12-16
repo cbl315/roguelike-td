@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 class WaveParams:
     """波次曲线参数（来自 data/waves.yaml）。"""
     hp_base: float = 100.0
-    hp_growth: float = 1.110      # 与 data/waves.yaml 对齐（词条池统一轮，2026-12）
+    hp_growth: float = 1.090      # 与 data/waves.yaml 对齐（2026-12-15 校准）
     count_base: int = 8
     count_per_wave: float = 1.50  # 与 data/waves.yaml 对齐（流派微调轮）
     duration_base: int = 25
@@ -43,6 +43,9 @@ class WaveParams:
     # 第 21–30 波逐波系数（与 data/waves.yaml 对齐；2026-12-14 四条 EX 改固定搭配后重定档：
     # w21–24 按慢构筑排、w25–27 追滚雪球、终局三波按「无词条满配刚能过」，见 waves.yaml 第五版）
     late_growth_table: dict[int, float] = field(default_factory=lambda: dict(_LATE_GROWTH_TABLE))
+    # 前 20 波接触伤害倍率（waves.yaml 的 enemy_damage.early，2026-12-15 校准：新手前中期存活护栏）
+    early_damage_mult: float = 0.82
+    early_damage_until_wave: int = 20
     # 后段敌人伤害倍率（waves.yaml 的 enemy_damage.late.mult_table，2026-12-14 重新校准）：这一波的贴身伤害
     # 在 30 + 5×波次 上再乘的数；远程吐弹 / Boss 弹幕 / 召唤物都按贴身伤害折算，所以乘一处全乘。表里没有的波 = 1.0
     late_damage_mult_table: dict[int, float] | None = field(default_factory=lambda: dict(_LATE_DAMAGE_MULT_TABLE))
@@ -117,7 +120,10 @@ def required_dps(wave: int, p: WaveParams = WaveParams()) -> float:
 
 
 def enemy_damage_mult(wave: int, p: WaveParams = WaveParams()) -> float:
-    """这一波敌人伤害的额外倍率（enemy_damage.late.mult_table；表里没有的波 = 1.0）。"""
+    """这一波敌人伤害的额外倍率：前段（≤ early_damage_until_wave）用 early.mult；
+    其后用 enemy_damage.late.mult_table；表里没有的波 = 1.0。"""
+    if wave <= p.early_damage_until_wave:
+        return p.early_damage_mult
     return float((p.late_damage_mult_table or {}).get(wave, 1.0))
 
 

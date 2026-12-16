@@ -1,8 +1,8 @@
 ## breakthrough_controller.gd — 装备突破守关者控制器（从 game_manager 剥离，单一职责）。
-## 流程：升装备撞到里程碑档（+5/+10/+15/+20）→ BuildState 发 equip_guard_required（该档词条被看守，
+## 流程：升装备撞到里程碑档（+6/+12/+18/+24）→ BuildState 发 equip_guard_required（该档词条被看守，
 ## 期间装备升不上去）→ 波间召唤守关者 → 击杀才解锁该档（clear_equip_guard）；活到波末撤退，波间可再挑战。
 ## 升境（吞噬）本身不看守关者——集齐羁绊即升，见 build_state._try_devour。
-## 数值：HP = 当前波怪血 ×11 ×(1 + (档位/5 − 1) × 20%)——+5 档 ×1.0、+10 ×1.2、+15 ×1.4、+20 ×1.6。
+## 数值：HP = 当前波怪血 ×11 ×(1 + (档位/6 − 1) × 20%)——+6 档 ×1.0、+12 ×1.2、+18 ×1.4、+24 ×1.6（2026-12-15 里程碑改 6/12/18/24）。
 ## 模拟端不打这场仗：波间 DPS ≥ 当前波需求 ×0.55（Python strategy.BREAKTHROUGH_DPS_REQ）即视为通过。
 extends RefCounted
 class_name BreakthroughController
@@ -10,7 +10,7 @@ class_name BreakthroughController
 const HP_PER_WAVE := 11.0   # 波怪血×11（实测 16 偏肉：w10 ~16s 还要兼顾清小怪；11 ≈ 11s）
 const KILL_REWARD := 60.0
 const SPAWN_OFFSET := Vector2(420, -160)   # 守关者出生点（英雄右上方）
-const MILESTONE_HP_STEP := 0.2   # 每档里程碑(5/10/15/20) +20% 守卫血
+const MILESTONE_HP_STEP := 0.2   # 每档里程碑(6/12/18/24) +20% 守卫血
 
 var _gm = null   # GameManager 弱引用（避免循环依赖，不标注类型）
 var _guard: Enemy = null
@@ -43,7 +43,7 @@ func challenge() -> void:
 	if _gm._lobby and _gm._lobby.visible:
 		_gm._lobby.close()
 	_gm.get_tree().paused = false
-	var step: float = 1.0 + (current_milestone / 5 - 1) * MILESTONE_HP_STEP
+	var step: float = 1.0 + (current_milestone / 6.0 - 1) * MILESTONE_HP_STEP
 	var hp: float = WaveCurves.enemy_hp(_gm.current_wave) * HP_PER_WAVE * step
 	var guard_enemy := Enemy.new()
 	_gm.add_child(guard_enemy)

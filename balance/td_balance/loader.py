@@ -57,6 +57,7 @@ def load_wave_params() -> WaveParams:
     elite = d["elite"]
     mq = d["main_quest"]
     late = hp.get("late") or {}
+    early_dmg = (d.get("enemy_damage") or {}).get("early") or {}
     return WaveParams(
         hp_base=hp["base"],
         hp_growth=hp["growth"],
@@ -65,6 +66,8 @@ def load_wave_params() -> WaveParams:
         late_peak_wave=int(late.get("peak_wave", 0)),
         late_growth_table=({int(k): float(v) for k, v in late["growth_table"].items()}
                            if late.get("growth_table") else None),
+        early_damage_mult=float(early_dmg.get("mult", 1.0)),
+        early_damage_until_wave=int(early_dmg.get("until_wave", 0)),
         late_damage_mult_table=_int_key_table((d.get("enemy_damage") or {}).get("late", {}), "mult_table"),
         count_base=cnt["base"],
         count_per_wave=cnt["per_wave"],

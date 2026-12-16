@@ -41,7 +41,7 @@ func _load_data() -> void:
 	var equip_d := _read_json("equipment.json")
 	_equip_affixes = equip_d.get("affixes", [])
 	_equip_upgrade = equip_d.get("upgrade_curve", {})
-	_equip_milestones = equip_d.get("milestones", [5, 10, 15, 20])
+	_equip_milestones = equip_d.get("milestones", [6, 12, 18, 24])
 	# 保底正面等级在 equipment.yaml 顶层（不在 upgrade_curve 内）。此前从 upgrade_curve 取不到而落到
 	# 默认值 9 → 实际运行时 +10/+15/+20 全部保底正面，诅咒只剩 +5 一个入口，与数据设计（仅 +20）不符。
 	_equip_guarantee_at = int(equip_d.get("milestone_guarantee_positive_at", 20))
@@ -216,7 +216,7 @@ func _base_weight(bid: String, legendary_mult: float) -> float:
 	if bond_set != "generic" and bond_set != "seed" and bond_set != "":
 		w = 4.0  # 体系羁绊 4 份
 	elif bond_set == "seed":
-		w = 2.0  # 种子 2 份
+		w = 4.0  # 种子 4 份（2026-12-15：原 2，提高其他体系出现概率、鼓励多修）
 	if legendary_mult > 0.0:
 		var bd: Dictionary = _find_bond(bid)
 		if not bd.is_empty() and str(bd.get("rarity", "N")) in LEGENDARY_RARITIES:
@@ -244,7 +244,7 @@ func equip_upgrade_cost(current_level: int) -> float:
 
 ## 装备最大等级
 func equip_max_level() -> int:
-	return int(_equip_upgrade.get("max_level", 20))
+	return int(_equip_upgrade.get("max_level", 24))
 
 ## 该级的固定经济奖励 effect（奇数级 gold_per_sec，偶数级 per_kill_gold）
 func equip_level_reward(level: int) -> Dictionary:
@@ -255,7 +255,7 @@ func equip_level_reward(level: int) -> Dictionary:
 
 ## 判断该级是否是里程碑（从 equipment.json 的 milestones 读，不再硬编码）
 func is_milestone_level(level: int) -> bool:
-	var milestones: Array = _equip_milestones if not _equip_milestones.is_empty() else [5, 10, 15, 20]
+	var milestones: Array = _equip_milestones if not _equip_milestones.is_empty() else [6, 12, 18, 24]
 	for ms in milestones:
 		if int(ms) == level:
 			return true

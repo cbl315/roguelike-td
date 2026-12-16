@@ -1,7 +1,7 @@
 {
   "enemy_hp": {
     "base": 100.0,
-    "growth": 1.11,
+    "growth": 1.09,
     "late": {
       "from_wave": 16,
       "accel": 1.3,
@@ -21,6 +21,10 @@
     }
   },
   "enemy_damage": {
+    "early": {
+      "mult": 0.82,
+      "until_wave": 20
+    },
     "late": {
       "mult_table": {
         "21": 1.5,

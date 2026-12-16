@@ -166,7 +166,7 @@ class RoguePools:
             if bset not in ("generic", "seed", ""):
                 weight = 4.0  # 体系羁绊 4 份（提高出现率）
             elif bset == "seed":
-                weight = 2.0  # 种子 2 份
+                weight = 4.0  # 种子 4 份（2026-12-15：原 2，提高其他体系出现概率、鼓励多修）
             if legendary_mult > 0.0 and bond_map[bid].rarity in LEGENDARY_RARITIES:
                 weight *= 1.0 + legendary_mult
             weighted.append((bid, weight))

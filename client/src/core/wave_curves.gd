@@ -61,12 +61,16 @@ static func late_hp_multiplier(wave: int) -> float:
 	return mult
 
 
-## 这一波敌人伤害的额外倍率（waves.json 的 enemy_damage.late.mult_table，2026-12-14；与 Python curves.enemy_damage_mult 同式）。
+## 这一波敌人伤害的额外倍率（waves.json 的 enemy_damage：前 20 波 early.mult，其后 late.mult_table；与 Python curves.enemy_damage_mult 同式）。
 ## 贴身伤害 (30 + 5×波次) / 精英 / Boss 再乘它；远程吐弹、Boss 弹幕、召唤物都按贴身伤害折算。表里没有的波 = 1.0。
 ## 2026-12-14 之前没有这张表：后期减伤 68%、一下贴身只占最大生命 0.9%，会躲的玩家在后 10 波死不了。
 static func enemy_damage_mult(wave: int) -> float:
 	_ensure_loaded()
-	var late: Dictionary = (_params.get("enemy_damage", {}) as Dictionary).get("late", {})
+	var ed: Dictionary = _params.get("enemy_damage", {})
+	var early: Dictionary = ed.get("early", {})
+	if wave <= int(early.get("until_wave", 0)):
+		return float(early.get("mult", 1.0))
+	var late: Dictionary = ed.get("late", {})
 	return float((late.get("mult_table", {}) as Dictionary).get(str(wave), 1.0))   # JSON 的键是字符串
 
 

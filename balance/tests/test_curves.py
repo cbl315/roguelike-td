@@ -1,14 +1,14 @@
 """敌人曲线单测 — 对照 GDD §3.3 的数值表，锁定回归基线。
 
-关键点（默认 WaveParams = data/waves.yaml：base=100, growth=1.110 + 后段超指数 late，2026-12-04）：
+关键点（默认 WaveParams = data/waves.yaml：base=100, growth=1.090 + 后段超指数 late，2026-12-15 校准）：
   count = round(8 + 1.5×wave)   [公式为 SSOT；Python banker's rounding]
   wave 1  hp=100.0,     count=10   (round(9.5)=10)
   wave 5  hp≈151.8,     count=16   (round(15.5)=16)
   wave 10 hp≈255.8,     count=23
   wave 16 hp≈478.5      count=30   前 16 波纯指数，不变
-  wave 20 hp≈1.00e4    超指数段：w17 起每波系数 ×1.11×1.3^(w-16)
+  wave 20 hp≈7088     超指数段：w17 起每波系数 ×1.09×1.3^(w-16)
   wave 26 hp≈2.17e11   逐波表（2026-12-14 重定档：×5.74 / 4.98 / 5.98 / 9.74 / 45.5 / 285 / 34.9）
-  wave 30 hp≈2.51e13   w28 ×2.80、w29–30 ×1.08–1.10（终局三波按「无词条满配刚能过」定档）
+  wave 30 hp≈1.78e13   w28 ×2.80、w29–30 ×1.08–1.10（终局三波按「无词条满配刚能过」定档）
 """
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ from td_balance.strategy import build_power, full_build_projection
 def test_default_params_from_yaml():
     p = load_wave_params()
     assert p.hp_base == 100.0
-    assert p.hp_growth == 1.110    # …→1.094→1.098→1.110（词条池统一轮：装备词条池两端统一后回调）
+    assert p.hp_growth == 1.090    # 2026-12-15 校准：联动/经济调整后重定档（原 1.110）
     assert p.count_base == 8
     assert p.count_per_wave == 1.50   # …→1.45→1.50（2026-11 符文阶梯轮）
     assert p.boss_every_n == 10
@@ -40,14 +40,13 @@ def test_default_params_from_yaml():
 def test_enemy_hp_curve():
     p = curves.WaveParams()
     assert curves.enemy_hp(1, p) == 100.0
-    assert math.isclose(curves.enemy_hp(5, p), 151.8, rel_tol=0.01)
-    assert math.isclose(curves.enemy_hp(10, p), 255.8, rel_tol=0.01)
-    assert math.isclose(curves.enemy_hp(15, p), 431.0, rel_tol=0.01)
-    assert math.isclose(curves.enemy_hp(16, p), 478.5, rel_tol=0.01)
-    assert math.isclose(curves.enemy_hp(20, p), 1.00131e4, rel_tol=0.001)
-    assert math.isclose(curves.enemy_hp(26, p), 2.17021e11, rel_tol=0.001)
-    assert math.isclose(curves.enemy_hp(30, p), 2.51132e13, rel_tol=0.001)   # 后 10 波逐波表（2026-12-14 四条 EX
-    #                                                                            改固定搭配后重定档）
+    assert math.isclose(curves.enemy_hp(5, p), 141.16, rel_tol=0.01)
+    assert math.isclose(curves.enemy_hp(10, p), 217.19, rel_tol=0.01)
+    assert math.isclose(curves.enemy_hp(15, p), 334.17, rel_tol=0.01)
+    assert math.isclose(curves.enemy_hp(16, p), 364.25, rel_tol=0.01)
+    assert math.isclose(curves.enemy_hp(20, p), 7088.22, rel_tol=0.001)
+    assert math.isclose(curves.enemy_hp(26, p), 1.53628e11, rel_tol=0.001)
+    assert math.isclose(curves.enemy_hp(30, p), 1.77774e13, rel_tol=0.001)   # 2026-12-15：growth 1.11→1.09 重定档
 
 
 # ── 后段：逐波放大（2026-12-04）+ 逐波表（2026-12-06）──
@@ -88,8 +87,8 @@ def test_growth_table_drives_the_last_ten_waves():
     assert all(1.0 < f < 1.2 for f in factors[8:])                                            # w29–30 放缓
     required = [curves.required_dps(w, p) for w in range(21, 31)]
     assert required == sorted(required)
-    assert [float("%.2g" % r) for r in required] == [5.0e4, 2.5e5, 1.5e6, 1.5e7, 7.0e8, 2.0e11,
-                                                     7.0e12, 2.0e13, 2.2e13, 2.4e13]
+    assert [float("%.2g" % r) for r in required] == [3.5e4, 1.8e5, 1.1e6, 1.1e7, 5.0e8, 1.4e11,
+                                                     5.0e12, 1.4e13, 1.6e13, 1.7e13]
 
 
 def test_growth_table_missing_wave_falls_back_to_growth():
@@ -132,7 +131,7 @@ def test_late_curve_can_be_disabled():
     """late_from_wave 大于总波数 = 关闭（纯指数，w30 回到 2062.4）。"""
     p = replace(curves.WaveParams(), late_from_wave=10 ** 9)
     assert curves.late_hp_mult(30, p) == 1.0
-    assert math.isclose(curves.enemy_hp(30, p), 2062.4, rel_tol=0.001)
+    assert math.isclose(curves.enemy_hp(30, p), 1217.22, rel_tol=0.001)
 
 
 def test_enemy_count_curve():
@@ -161,17 +160,17 @@ def test_required_dps_monotonic_increase():
 
 def test_required_dps_anchor_values():
     """对照公式 SSOT 的所需 DPS 锚点（允许 ±1% 容差）。
-    实际值（脚本算出，作为回归基线；growth=1.110 + count 1.50/波 + 后段逐波放大/逐波表）：
+    实际值（脚本算出，作为回归基线；growth=1.090 + count 1.50/波 + 后段逐波放大/逐波表）：
       wave 1:  100.0×10/26      = 38.5
-      wave 5:  151.8×16/30      = 81.0
-      wave 10: 255.8×23/35      = 168.1
-      wave 15:  431.0×30/40      = 323.3      （前 16 波纯指数）
-      wave 20: 1.00e4×38/45     = 8.46e3     逐波放大段（到 w20 为止）
-      wave 26: 2.17e11×47/51    = 2.00e11    逐波表（2026-12-14 四条 EX 改固定搭配后重定档）
-      wave 30: 2.51e13×53/55    = 2.42e13    逐波表，Boss 波
+      wave 5:  141.2×16/30      = 75.3
+      wave 10: 217.2×23/35      = 142.7
+      wave 15: 334.2×30/40      = 250.6      （前 16 波纯指数）
+      wave 20: 7088×38/45       = 5.99e3     逐波放大段（到 w20 为止）
+      wave 26: 1.54e11×47/51    = 1.42e11    逐波表
+      wave 30: 1.78e13×53/55    = 1.71e13    逐波表，Boss 波
     """
     p = curves.WaveParams()
-    anchors = {1: 38.5, 5: 81.0, 10: 168.1, 15: 323.3, 20: 8455.54, 26: 2.00000e11, 30: 2.42000e13}
+    anchors = {1: 38.46, 5: 75.28, 10: 142.72, 15: 250.63, 20: 5985.61, 26: 1.41578e11, 30: 1.71310e13}
     for w, expected in anchors.items():
         actual = curves.required_dps(w, p)
         assert math.isclose(actual, expected, rel_tol=0.01), \

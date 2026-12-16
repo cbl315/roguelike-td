@@ -221,7 +221,7 @@ def _battle_outcome(pc: PlayerCombat, wave: int, p, hero_hp: float,
     mirror_cap = float(d["reflect_hp_pct_per_sec"]) if "reflect_hp_pct_per_sec" in d else 0.0
     ult_mult = float(d["ult_energy_mult"]) if "ult_energy_mult" in d else 1.0
     speed_mult = float(d.get("enemy_speed_mult", 0.0) or 0.0)
-    damage_mult = curves.enemy_damage_mult(wave, p)   # 第 21 波起敌人伤害逐波放大（waves.yaml 的 enemy_damage）
+    damage_mult = curves.enemy_damage_mult(wave, p)   # 前 20 波 ×0.82 / 第 21 波起逐波放大（waves.yaml 的 enemy_damage）
 
     hero = _hero_of(pc, hero_hp, deb)
     wave_kwargs = dict(

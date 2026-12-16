@@ -12,8 +12,8 @@
         ]
       },
       "effect": {
-        "final_dmg_mult": 1.0,
-        "physical_dmg_pct_delta": 0.28
+        "final_dmg_mult": 0.4,
+        "physical_dmg_pct_delta": 0.2
       },
       "note": "修满遮天即触发。2026-12-06 补物理伤害：星辰变两条必然触发的联动给全体构筑 +60% 法伤， 遮天的只给最终伤害——弹道只吃主体系那一种类型，物理起点因此少了这一截"
     },
@@ -34,7 +34,7 @@
         ]
       },
       "effect": {
-        "final_dmg_mult": 2.0,
+        "final_dmg_mult": 2.2,
         "atk_pct_delta": 0.3
       },
       "note": "三重终极——遮天满境 + 天帝拳 + 同流派符文（战魂）修至高级"
@@ -47,12 +47,17 @@
         "all": [
           {
             "bond_devoured_set": "zhutian"
+          },
+          {
+            "path_realm": {
+              "generic_phys": ">=2"
+            }
           }
         ]
       },
       "effect": {
-        "final_dmg_mult": 2.0,
-        "physical_dmg_pct_delta": 0.32
+        "final_dmg_mult": 2.2,
+        "physical_dmg_pct_delta": 0.2
       },
       "note": "九秘从技能转为羁绊，修满 9 境界自动集齐触发"
     },
@@ -68,9 +73,9 @@
         ]
       },
       "effect": {
-        "magic_dmg_pct_delta": 0.28
+        "magic_dmg_pct_delta": 0.2
       },
-      "note": "修满星辰变境界，法伤 +50%"
+      "note": "修满星辰变境界，法伤 +20%"
     },
     {
       "id": "xingchenbian_blackhole",
@@ -89,7 +94,7 @@
         ]
       },
       "effect": {
-        "final_dmg_mult": 0.85,
+        "final_dmg_mult": 0.95,
         "magic_dmg_pct_delta": 0.32
       },
       "note": "法术流终极——星辰变修满 + 同流派符文（奥术）修至高级"
@@ -111,7 +116,7 @@
         ]
       },
       "effect": {
-        "final_dmg_mult": 0.5,
+        "final_dmg_mult": 0.6,
         "hp_regen_pct_per_5s": 0.015
       },
       "note": "自成宇宙，万法归一——星辰变修满 + 同流派符文（奥术）修满，法术流的终极续航（每 5 秒回血 1.5%）"
@@ -128,8 +133,8 @@
         ]
       },
       "effect": {
-        "atk_pct_delta": 0.3,
-        "elemental_dmg_mult": 0.2
+        "atk_pct_delta": 0.2,
+        "elemental_dmg_mult": 0.15
       },
       "note": "修满宠魅境界，莫邪终极进化"
     },
@@ -150,7 +155,7 @@
         ]
       },
       "effect": {
-        "final_dmg_mult": 1.5,
+        "final_dmg_mult": 1.6,
         "hp_regen_pct_per_5s": 0.01
       },
       "note": "吞噬白魇魔灵魂，化身魔人——宠魅修满 + 同流派符文（灵契）修满，宠魅体系招牌（每 5 秒回血 1%）"
@@ -172,7 +177,7 @@
         ]
       },
       "effect": {
-        "final_dmg_mult": 1.0,
+        "final_dmg_mult": 1.1,
         "atk_pct_delta": 0.3
       },
       "note": "召唤流天花板——宠魅修满 + 同流派符文（灵契）修至高级"
@@ -189,7 +194,7 @@
         ]
       },
       "effect": {
-        "final_dmg_mult": 1.0
+        "final_dmg_mult": 0.5
       },
       "note": "异火尽收，斗帝之姿——修满斗破自动触发"
     },
@@ -210,7 +215,7 @@
         ]
       },
       "effect": {
-        "final_dmg_mult": 2.0,
+        "final_dmg_mult": 2.2,
         "hp_pct_delta": 0.2,
         "hp_regen_pct_per_5s": 0.01
       },

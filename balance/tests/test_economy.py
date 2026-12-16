@@ -49,7 +49,7 @@ def test_load_params_mirror_client():
     assert e.bond_wave_allowance == 6      # 每波前 6 张按原价（2026-12-06 后半局购买决策）
     assert e.bond_wave_overage == 100      # 超出后每张 +100
     assert e.bond_wave_allowance_growth_from == 18   # w18 起每波原价额度 +1
-    assert e.equipment_upgrade_base == 20  # 装备升级 20 + 8×等级
+    assert e.equipment_upgrade_base == 22  # 装备升级 22 + 8×等级（2026-12-15）
     assert e.equipment_upgrade_per_level == 8
     assert e.devour == 0                  # 吞噬免费
     assert e.reroll_cap_per_draw == 1     # 每次付费抽卡 1 次免费刷新
@@ -186,11 +186,11 @@ def test_bond_draw_cost_overage_is_per_wave():
 
 
 def test_equip_upgrade_cost_formula():
-    """升装备 = 20 + 8×level（客户端 equipment.yaml）。"""
+    """升装备 = 22 + 8×level（客户端 equipment.yaml）。"""
     e = load_economy_params()
-    assert equip_upgrade_cost(0, e) == 20   # +1
-    assert equip_upgrade_cost(1, e) == 28   # +2
-    assert equip_upgrade_cost(8, e) == 84   # +9
+    assert equip_upgrade_cost(0, e) == 22   # +1
+    assert equip_upgrade_cost(1, e) == 30   # +2
+    assert equip_upgrade_cost(8, e) == 86   # +9
 
 
 def test_reroll_is_free_with_one_per_draw():

@@ -72,8 +72,8 @@ def test_curse_cost_benefit_merged():
     """诅咒的 cost + benefit 合并为 effect（与客户端抽取时合并同口径）。"""
     blood_pact = AFFIXES["blood_pact"]
     assert blood_pact.polarity == "curse"
-    assert blood_pact.effect == {"dmg_taken_mult": 0.25, "gold_gain_mult": 0.60}
-    assert AFFIXES["gold_per_sec_plus"].effect == {"gold_per_sec_delta": 3}
+    assert blood_pact.effect == {"dmg_taken_mult": 0.25, "gold_gain_mult": 0.40}
+    assert AFFIXES["gold_per_sec_plus"].effect == {"gold_per_sec_delta": 2.0}
 
 
 def test_draw_options_follow_client_rule():
@@ -95,9 +95,9 @@ def test_resolver_handles_affix_offense_and_survival_keys():
     assert abs(pc.offense.atk_ratio - 1.40) < 1e-9            # 时之刃：单次伤害 ×1.4
     pc.accumulate(AFFIXES["blood_pact"].effect)
     assert abs(pc.survival.dmg_taken_mult - 0.25) < 1e-9
-    assert abs(pc.economy.gold_mult - 1.60) < 1e-9            # gold_gain_mult 与 gold_mult 同一乘区
+    assert abs(pc.economy.gold_mult - 1.40) < 1e-9            # gold_gain_mult 与 gold_mult 同一乘区
     pc.accumulate({"gold_mult": 0.15, "double_gold_chance": 0.15})
-    assert abs(pc.economy.gold_mult - 1.75) < 1e-9
+    assert abs(pc.economy.gold_mult - 1.55) < 1e-9
     assert abs(pc.economy.double_gold_chance - 0.15) < 1e-9
     pc.accumulate(AFFIXES["burn_heaven"].effect)
     assert abs(pc.survival.core_hp_loss_per_5s - 0.01) < 1e-9
@@ -140,16 +140,16 @@ def test_take_affix_and_income_settlement():
     s = PlayerState()
     take_affix(s, AFFIXES["gold_lump"])                    # 一次性金币立即到账，不进持续池
     assert s.equip_affix_ids == ["gold_lump"] and s.equip_affixes == []
-    assert abs(s.gold - 80.0 * 1.03) < 1e-9                 # 走收入结算：吃 econ_mult（客户端 add_gold ×1.03）
-    take_affix(s, AFFIXES["gold_multiplier"])              # 金币 +15%
-    take_affix(s, AFFIXES["double_gold_chance"])          # 双倍 15%
-    assert abs(gold_mult_of(s) - 1.15) < 1e-9
-    assert abs(double_gold_chance_of(s) - 0.15) < 1e-9
+    assert abs(s.gold - 55.0 * 1.03) < 1e-9                 # 走收入结算：吃 econ_mult（客户端 add_gold ×1.03）
+    take_affix(s, AFFIXES["gold_multiplier"])              # 金币 +10%
+    take_affix(s, AFFIXES["double_gold_chance"])          # 双倍 10%
+    assert abs(gold_mult_of(s) - 1.10) < 1e-9
+    assert abs(double_gold_chance_of(s) - 0.10) < 1e-9
     s.gold = 0.0
     earn(s, 100.0)
-    assert abs(s.gold - 100.0 * 1.15 * 1.15 * 1.03) < 1e-9   # × 乘区 × (1 + 双倍概率) 的期望值 × 1.03
+    assert abs(s.gold - 100.0 * 1.10 * 1.10 * 1.03) < 1e-9   # × 乘区 × (1 + 双倍概率) 的期望值 × 1.03
     take_affix(s, AFFIXES["gold_lump_2"])                  # 一次性金币同样吃收入结算
-    assert abs(s.gold - ((100.0 + 200.0) * 1.15 * 1.15 * 1.03)) < 1e-6
+    assert abs(s.gold - ((100.0 + 135.0) * 1.10 * 1.10 * 1.03)) < 1e-6
 
 
 def test_affixes_modify_draw_and_upgrade_costs():
@@ -242,16 +242,16 @@ def test_devour_resonance_scales_with_devoured_realms():
 
 
 def test_equipment_levels_mirror_client():
-    """装备升级曲线与逐级收入 = 客户端 equipment.yaml：20 + 8×等级；奇数级 +1 金/秒、偶数级 +0.5/击杀。"""
+    """装备升级曲线与逐级收入 = 客户端 equipment.yaml：22 + 8×等级，上限 +24；奇数级 +1 金/秒、偶数级 +0.5/击杀。"""
     pools = RoguePools(RNG(seed=11))
-    assert pools.equip_upgrade_cost(0) == 20.0 and pools.equip_upgrade_cost(19) == 172.0
-    assert pools.equip_max_level() == 20
+    assert pools.equip_upgrade_cost(0) == 22.0 and pools.equip_upgrade_cost(23) == 206.0
+    assert pools.equip_max_level() == 24
     assert pools.equip_level_reward(1) == {"gold_per_sec_delta": 1.0}
     assert pools.equip_level_reward(2) == {"per_kill_gold_delta": 0.5}
-    assert "milestone" not in pools.equip_level_reward(5)   # 元字段滤掉，只剩 effect
-    assert [pools.is_milestone_level(lv) for lv in (5, 10, 15, 20)] == [True] * 4
-    assert not any(pools.is_milestone_level(lv) for lv in (4, 9, 16))
-    assert pools.is_guaranteed_positive(20) and not pools.is_guaranteed_positive(15)   # 仅 +20 保底正面
+    assert "milestone" not in pools.equip_level_reward(6)   # 元字段滤掉，只剩 effect
+    assert [pools.is_milestone_level(lv) for lv in (6, 12, 18, 24)] == [True] * 4
+    assert not any(pools.is_milestone_level(lv) for lv in (5, 11, 17, 23))
+    assert pools.is_guaranteed_positive(24) and not pools.is_guaranteed_positive(18)   # 仅 +24 保底正面
     s = PlayerState()
     for lv in (1, 2):
         s.accumulated_effects.append(pools.equip_level_reward(lv))
@@ -304,7 +304,7 @@ def test_affix_dps_gain_measures_real_power_on_full_build():
     for aid in ("gold_per_sec_plus_2", "gold_lump_2", "extra_reroll", "doom_pact",
                 "holy_spring", "vitality_core", "blood_pact"):
         assert gain(aid) == 0.0                                # 纯经济 / 生存：不动输出
-    assert 0.6 < gain("synergy_amp") < 0.7                     # +10%：11 条联动的效果各 ×1.1，和吞噬共鸣同档
+    assert 0.55 < gain("synergy_amp") < 0.65                    # +10%：11 条联动的效果各 ×1.1，和吞噬共鸣同档
     assert 0.45 < gain("devour_resonance") < 0.5
     assert 0.3 < gain("minimalism") < 0.4
     assert 0.3 < gain("glass_cannon") < 0.4

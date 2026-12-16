@@ -7,13 +7,14 @@
 ## 运行：godot --headless --path client -s tests/test_wave_curves.gd
 extends SceneTree
 
-## 与 balance/tests/test_curves.py 同一组锚点（growth 1.110 / count 1.50 / late 16-1.3-20 + 逐波表）；
+## 与 balance/tests/test_curves.py 同一组锚点（growth 1.090 / count 1.50 / late 16-1.3-20 + 逐波表）；
 ## 2026-12-13 多重射改纯 AoE 后终局三波整体 ×0.7：只动 28 行，w28 最后一步 ×2.8e5；
 ## 2026-12-14 四条 EX 改固定搭配后重定档：w21–24 按慢构筑排、w25–27 追滚雪球，终局三波按「无词条满配刚能过」
-const HP_ANCHORS := {1: 100.0, 5: 151.8, 10: 255.8, 15: 431.0, 16: 478.5, 20: 1.00131e4,
-	26: 2.17021e11, 30: 2.51132e13}
+## 2026-12-15：growth 1.110 → 1.090 重定档（联动/经济调整后），锚点与 balance/tests/test_curves.py 同步
+const HP_ANCHORS := {1: 100.0, 5: 141.16, 10: 217.19, 15: 334.17, 16: 364.25, 20: 7088.22,
+	26: 1.53628e11, 30: 1.77774e13}
 const COUNT_ANCHORS := {1: 10, 3: 12, 5: 16, 7: 18, 10: 23, 11: 24, 15: 30, 19: 36, 23: 42, 27: 48, 30: 53}
-const DPS_ANCHORS := {1: 38.5, 5: 81.0, 10: 168.1, 15: 323.3, 20: 8455.54, 26: 2.00000e11, 30: 2.42000e13}
+const DPS_ANCHORS := {1: 38.46, 5: 75.28, 10: 142.72, 15: 250.63, 20: 5985.61, 26: 1.41578e11, 30: 1.71310e13}
 
 
 func _init():
@@ -96,7 +97,7 @@ func _init():
 	# ── 测试 5：后段倍率（enemy_hp.late）逐波对照公式 ──
 	print("\n[测试5] 后段：前 16 波 ×1；w17–20 系数逐波放大；w21–30 逐波表（覆盖每一波；w25–27 追滚雪球，w28 ×2.8，w29–30 放缓）")
 	var late: Dictionary = params.get("enemy_hp", {}).get("late", {})
-	var growth: float = float(params.get("enemy_hp", {}).get("growth", 1.11))
+	var growth: float = float(params.get("enemy_hp", {}).get("growth", 1.09))
 	var frm: int = int(late.get("from_wave", 0))
 	var accel: float = float(late.get("accel", 1.0))
 	var peak: int = int(late.get("peak_wave", 0))
@@ -138,21 +139,27 @@ func _init():
 			", ".join(late_bad), f16, f20, f21, worst, climb, f28])
 		failed += 1
 
-	# ── 测试 6：后段敌人伤害倍率（enemy_damage.late.mult_table，2026-12-14 重新校准）──
-	print("\n[测试6] 后段敌人伤害：w1–20 ×1；第 21 波起逐波放大，相邻两波 ×1.2446，第 30 波 10.75")
-	var dmg_table: Dictionary = params.get("enemy_damage", {}).get("late", {}).get("mult_table", {})
+	# ── 测试 6：敌人伤害倍率（enemy_damage：前 20 波 early ×0.82，其后 late 逐波表）──
+	print("\n[测试6] 敌人伤害：w1–20 ×0.82（新手护栏）；第 21 波起逐波放大，相邻两波 ×1.2446，第 30 波 10.75")
+	var dmg_json: Dictionary = params.get("enemy_damage", {})
+	var early: Dictionary = dmg_json.get("early", {})
+	var early_mult: float = float(early.get("mult", 1.0))
+	var early_until: int = int(early.get("until_wave", 0))
+	var dmg_table: Dictionary = dmg_json.get("late", {}).get("mult_table", {})
 	var dmg_bad: Array = []
 	for w in range(1, 31):
-		var expect_mult: float = float(dmg_table.get(str(w), 1.0))
+		var expect_mult: float = early_mult if w <= early_until else float(dmg_table.get(str(w), 1.0))
 		if absf(WaveCurves.enemy_damage_mult(w) - expect_mult) > 1.0e-9:
 			dmg_bad.append("w%d" % w)
 	if dmg_table.size() != 10:
 		dmg_bad.append("表项 %d 个（应为 10）" % dmg_table.size())
+	if not is_equal_approx(early_mult, 0.82) or early_until != 20:
+		dmg_bad.append("early=%s" % str(early))
 	for w in range(21, 30):
 		if absf(WaveCurves.enemy_damage_mult(w + 1) / WaveCurves.enemy_damage_mult(w) - 1.2446) > 5e-4:
 			dmg_bad.append("w%d→%d 非等比" % [w, w + 1])
-	if dmg_bad.is_empty() and is_equal_approx(WaveCurves.enemy_damage_mult(1), 1.0) \
-			and is_equal_approx(WaveCurves.enemy_damage_mult(20), 1.0) \
+	if dmg_bad.is_empty() and is_equal_approx(WaveCurves.enemy_damage_mult(1), 0.82) \
+			and is_equal_approx(WaveCurves.enemy_damage_mult(20), 0.82) \
 			and is_equal_approx(WaveCurves.enemy_damage_mult(21), 1.5) \
 			and is_equal_approx(WaveCurves.enemy_damage_mult(30), 10.75):
 		print("  ✅ PASS: w20 ×%.2f，w21 ×%.2f，w25 ×%.2f，w30 ×%.2f" % [

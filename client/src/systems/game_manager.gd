@@ -48,8 +48,8 @@ var _mirror_window: Array = []
 # 大招系统（GDD §11）—— 数值定稿（2026-10 数值轮，模拟胜率 ~54%）
 const ULT_DMG_MULT := 8.0          # 倍率：expected_hit_dmg × 8（继承 build 乘区，前期全额生效）
 const ULT_PER_ENEMY_FLOOR := 0.12  # 每怪保底 = max_hp×12%（2026-12-06 由 18% 下调：18% 是道悬崖，贪心通关率 61%→38%，见 GDD §14）
-const ULT_PER_ENEMY_CAP := 0.45    # 每怪上限 = max_hp×45%（防一刀秒 Boss，前期由 hit×8 主导）
-const ULT_BOSS_CAP := 0.15         # Boss 固定扣 max_hp×15%（Boss 血大，单独压；不吃 18% 保底）
+const ULT_PER_ENEMY_CAP := 0.36    # 每怪上限 = max_hp×36%（2026-12-15 校准：压低大招占比，原 45%）
+const ULT_BOSS_CAP := 0.12         # Boss 固定扣 max_hp×12%（2026-12-15 校准：原 15%；不吃普通怪保底）
 var _ult_energy: float = 0.0       # 0..1
 var _fb_ult: FeedbackPlayerLite = null
 

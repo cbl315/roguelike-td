@@ -112,8 +112,8 @@ func _init():
 	if ok_l:
 		var leg_set: String = str(wp._bond_to_set.get(leg_id, ""))
 		var plain_set: String = str(wp._bond_to_set.get(plain_id, ""))
-		var leg_base: float = 1.0 if leg_set == "generic" else (2.0 if leg_set == "seed" else 4.0)
-		var plain_base: float = 1.0 if plain_set == "generic" else (2.0 if plain_set == "seed" else 4.0)
+		var leg_base: float = 1.0 if leg_set == "generic" else (4.0 if leg_set == "seed" else 4.0)
+		var plain_base: float = 1.0 if plain_set == "generic" else (4.0 if plain_set == "seed" else 4.0)
 		ok_l = is_equal_approx(wp._base_weight(leg_id, 0.0), leg_base) \
 			and is_equal_approx(wp._base_weight(leg_id, 0.5), leg_base * 1.5) \
 			and is_equal_approx(wp._base_weight(plain_id, 0.5), plain_base)
@@ -177,23 +177,21 @@ func _init():
 		print("  ❌ FAIL: 基础 %d / 带词条 %d / 封印之手下 %d（无词条 %d）" % [cap_plain, cap_affix, cap_sealed, cap_sealed_plain])
 		failed += 1
 
-	# ── 测试 7：里程碑保底正面只认数据里的等级（+20）──
-	# 回归：此前从 upgrade_curve 读不到 milestone_guarantee_positive_at 而落到默认 9，
-	# 实际运行时 +10/+15/+20 全部保底正面，诅咒只剩 +5 一个入口。
-	print("\n[测试7] 保底正面等级：仅 +20")
-	var gp_ok: bool = not pools.is_guaranteed_positive(5) and not pools.is_guaranteed_positive(10) \
-		and not pools.is_guaranteed_positive(15) and pools.is_guaranteed_positive(20)
+	# ── 测试 7：里程碑保底正面只认数据里的等级（+24）──
+	print("\n[测试7] 保底正面等级：仅 +24")
+	var gp_ok: bool = not pools.is_guaranteed_positive(6) and not pools.is_guaranteed_positive(12) \
+		and not pools.is_guaranteed_positive(18) and pools.is_guaranteed_positive(24)
 	var curse_seen := false
 	var all_pos := true
 	for _i in range(200):
 		for o in pools.draw_milestone_affix_options(false, 3):
 			if str(o.get("polarity", "")) == "curse":
 				curse_seen = true
-		for o in pools.draw_milestone_affix_options(pools.is_guaranteed_positive(20), 3):
+		for o in pools.draw_milestone_affix_options(pools.is_guaranteed_positive(24), 3):
 			if str(o.get("polarity", "")) == "curse":
 				all_pos = false
 	if gp_ok and curse_seen and all_pos:
-		print("  ✅ PASS: +5/+10/+15 可出诅咒；+20 保底全正面")
+		print("  ✅ PASS: +6/+12/+18 可出诅咒；+24 保底全正面")
 		passed += 1
 	else:
 		print("  ❌ FAIL: 等级判定=%s 非保底见诅咒=%s 保底全正面=%s" % [gp_ok, curse_seen, all_pos])
@@ -216,35 +214,35 @@ func _check(id: String, b: BuildState) -> bool:
 	var s: CombatStats = b.assemble_stats()
 	match id:
 		"gold_per_sec_plus":
-			return is_equal_approx(b.gold_per_sec(), 3.0)
+			return is_equal_approx(b.gold_per_sec(), 2.0)
 		"gold_per_sec_plus_2":
-			return is_equal_approx(b.gold_per_sec(), 5.0)
+			return is_equal_approx(b.gold_per_sec(), 3.3)
 		"kill_gold_plus":
-			return is_equal_approx(b.per_kill_bonus(), 1.0)
+			return is_equal_approx(b.per_kill_bonus(), 0.7)
 		"kill_gold_plus_2":
-			return is_equal_approx(b.per_kill_bonus(), 2.0)
+			return is_equal_approx(b.per_kill_bonus(), 1.3)
 		"gold_lump":
-			return b.gold >= 80.0 * 1.03 - 0.01 and b.gold <= 160.0 * 1.03 + 0.01   # 一次性金币吃收入结算（可能双倍）
+			return b.gold >= 55.0 * 1.03 - 0.01 and b.gold <= 110.0 * 1.03 + 0.01   # 一次性金币吃收入结算（可能双倍）
 		"gold_lump_2":
-			return b.gold >= 200.0 * 1.03 - 0.01 and b.gold <= 400.0 * 1.03 + 0.01
+			return b.gold >= 135.0 * 1.03 - 0.01 and b.gold <= 270.0 * 1.03 + 0.01
 		"gold_multiplier":
-			return is_equal_approx(b.gold_multiplier(), 1.15)
+			return is_equal_approx(b.gold_multiplier(), 1.10)
 		"gold_multiplier_2":
-			return is_equal_approx(b.gold_multiplier(), 1.25)
+			return is_equal_approx(b.gold_multiplier(), 1.17)
 		"double_gold_chance":
-			return is_equal_approx(b.double_gold_chance(), 0.15)
+			return is_equal_approx(b.double_gold_chance(), 0.10)
 		"double_gold_chance_2":
-			return is_equal_approx(b.double_gold_chance(), 0.25)
+			return is_equal_approx(b.double_gold_chance(), 0.17)
 		"bond_draw_discount":
 			return is_equal_approx(b.bond_draw_cost(), 25.0)   # 30 - 5
 		"equip_upgrade_discount":
 			b.add_gold(1000.0)
 			var r: Dictionary = b.equip_upgrade()
-			return b.equip_level == 1 and is_equal_approx(float(r.get("cost", -1.0)), 17.0)   # 20 - 3
+			return b.equip_level == 1 and is_equal_approx(float(r.get("cost", -1.0)), 19.0)   # 22 - 3
 		"atk_from_gold":
-			return is_equal_approx(s.atk_pct_bonus, 0.05) and is_equal_approx(b.gold_multiplier(), 1.10)
+			return is_equal_approx(s.atk_pct_bonus, 0.05) and is_equal_approx(b.gold_multiplier(), 1.07)
 		"crit_from_gold":
-			return is_equal_approx(s.crit_rate, CombatStats.BASE_CRIT_RATE + 0.05) and is_equal_approx(b.gold_multiplier(), 1.10)
+			return is_equal_approx(s.crit_rate, CombatStats.BASE_CRIT_RATE + 0.05) and is_equal_approx(b.gold_multiplier(), 1.07)
 		"synergy_amp":
 			return _check_synergy_amp(b)
 		"holy_spring":
@@ -252,8 +250,8 @@ func _check(id: String, b: BuildState) -> bool:
 		"vitality_core":
 			# 生机核心的 1% 叠在英雄自带的基线回复上（2026-12-14 取代吸血）
 			return is_equal_approx(s.hp_pct_bonus, 0.10) and is_equal_approx(s.regen_per_5s, CombatStats.BASE_REGEN_PCT_PER_5S + 0.01)
-		"blood_pact":   # 血祭：受伤 +25% / 金币 +60%
-			return is_equal_approx(s.dmg_taken_mult, 0.25) and is_equal_approx(b.gold_multiplier(), 1.60)
+		"blood_pact":   # 血祭：受伤 +25% / 金币 +40%
+			return is_equal_approx(s.dmg_taken_mult, 0.25) and is_equal_approx(b.gold_multiplier(), 1.40)
 		"burn_heaven":   # 焚天：每 5s 流失 1% 生命 / 最终伤害 +20%
 			return is_equal_approx(s.core_hp_loss_per_5s, 0.01) and _has_approx(s.final_dmg_mults, 0.20)
 		"minimalism":   # 断舍离：金币收入 -20% / 每羁绊 +4%（全乘区同时放大，实际约 +37% 输出）；不再动羁绊池
@@ -266,8 +264,8 @@ func _check(id: String, b: BuildState) -> bool:
 			return is_equal_approx(s.attack_speed, 0.85) and is_equal_approx(s.atk_ratio, 1.40)
 		"glass_cannon":   # 玻璃大炮：受伤 +50% / 生命 -20% / 最终伤害 +35%
 			return is_equal_approx(s.dmg_taken_mult, 0.50) and is_equal_approx(s.hp_pct_bonus, -0.20) and _has_approx(s.final_dmg_mults, 0.35)
-		"misers_curse":   # 守财奴：攻击 -15% / 金币 +50% / 每秒金币 +5
-			return is_equal_approx(s.atk_pct_bonus, -0.15) and is_equal_approx(b.gold_multiplier(), 1.50) and is_equal_approx(b.gold_per_sec(), 5.0)
+		"misers_curse":   # 守财奴：攻击 -15% / 金币 +34% / 每秒金币 +3.3
+			return is_equal_approx(s.atk_pct_bonus, -0.15) and is_equal_approx(b.gold_multiplier(), 1.34) and is_equal_approx(b.gold_per_sec(), 3.3)
 		"fragility":   # 易碎：减伤 -20%（受伤更多）/ 暴击伤害 +50%
 			return is_equal_approx(s.damage_reduction, -0.20) and is_equal_approx(s.crit_dmg, CombatStats.BASE_CRIT_DMG + 0.50)
 		"extra_reroll":

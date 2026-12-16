@@ -5,61 +5,69 @@
 
 # 保底轨：每级固定加一条经济属性（确定性）
 upgrade_curve:
-  cost_base: 20
-  cost_per_level: 8           # cost(lv) = 20 + 8*lv（更贵，给成长感）
-  max_level: 20
-  # 逐级固定收益（显式数组）
-  # 规律：奇数级 +1 金/秒，偶数级 +0.5 杀敌金
+  cost_base: 22
+  cost_per_level: 8          # cost(lv) = 22 + 8×lv（2026-12-15：基础 20→22；上限 +20→+24，总价 1920→2736）
+  max_level: 24
+  # 逐级固定收益（显式数组）：奇数级 +1 金/秒，偶数级 +0.5 击杀金（沿用原曲线，靠 +24 上限 / 成本抬高拖慢封顶）
+  # 里程碑 5/10/15/20 → 6/12/18/24（+24 保底正面）
   per_level_income:
-    - level: 1                # +1
+    - level: 1
       gold_per_sec_delta: 1.0
-    - level: 2                # +2
+    - level: 2
       per_kill_gold_delta: 0.5
-    - level: 3                # +3
+    - level: 3
       gold_per_sec_delta: 1.0
-    - level: 4                # +4
+    - level: 4
       per_kill_gold_delta: 0.5
-    - level: 5                # +5（里程碑：抽词条）
+    - level: 5
       gold_per_sec_delta: 1.0
-      milestone: true
-    - level: 6                # +6
-      per_kill_gold_delta: 0.5
-    - level: 7                # +7
-      gold_per_sec_delta: 1.0
-    - level: 8                # +8
-      per_kill_gold_delta: 0.5
-    - level: 9                # +9
-      gold_per_sec_delta: 1.0
-    - level: 10               # +10（里程碑：抽词条）
+    - level: 6
       per_kill_gold_delta: 0.5
       milestone: true
-    - level: 11               # +11
+    - level: 7
       gold_per_sec_delta: 1.0
-    - level: 12               # +12
+    - level: 8
       per_kill_gold_delta: 0.5
-    - level: 13               # +13
+    - level: 9
       gold_per_sec_delta: 1.0
-    - level: 14               # +14
+    - level: 10
       per_kill_gold_delta: 0.5
-    - level: 15               # +15（里程碑：抽词条）
+    - level: 11
       gold_per_sec_delta: 1.0
+    - level: 12
+      per_kill_gold_delta: 0.5
       milestone: true
-    - level: 16               # +16
-      per_kill_gold_delta: 0.5
-    - level: 17               # +17
+    - level: 13
       gold_per_sec_delta: 1.0
-    - level: 18               # +18
+    - level: 14
       per_kill_gold_delta: 0.5
-    - level: 19               # +19
+    - level: 15
       gold_per_sec_delta: 1.0
-    - level: 20               # +20（里程碑：抽词条，保底为正面）
+    - level: 16
+      per_kill_gold_delta: 0.5
+    - level: 17
+      gold_per_sec_delta: 1.0
+    - level: 18
+      per_kill_gold_delta: 0.5
+      milestone: true
+    - level: 19
+      gold_per_sec_delta: 1.0
+    - level: 20
+      per_kill_gold_delta: 0.5
+    - level: 21
+      gold_per_sec_delta: 1.0
+    - level: 22
+      per_kill_gold_delta: 0.5
+    - level: 23
+      gold_per_sec_delta: 1.0
+    - level: 24
       per_kill_gold_delta: 0.5
       milestone: true
       milestone_guaranteed_positive: true
 
 # 赌博轨：达到里程碑等级抽 1 条词条
-milestones: [5, 10, 15, 20]   # +5/+10/+15/+20 各抽 1 条
-milestone_guarantee_positive_at: 20   # +20 保底为正面词条
+milestones: [6, 12, 18, 24]   # +6/+12/+18/+24 各抽 1 条
+milestone_guarantee_positive_at: 24   # +24 保底为正面词条
 
 # 装备词条池（经济向 + 诅咒＝代价换收益）
 # 决策：诅咒不是纯惩罚，而是"代价换收益"——cost 与 benefit 势均力敌，让玩家难以取舍。
@@ -71,56 +79,56 @@ affixes:
   - id: gold_per_sec_plus
     name: 每秒金币
     polarity: positive
-    effect: { gold_per_sec_delta: 3 }
+    effect: { gold_per_sec_delta: 2.0 }
 
   - id: gold_per_sec_plus_2
     name: 财源滚滚
     polarity: positive
-    effect: { gold_per_sec_delta: 5 }
+    effect: { gold_per_sec_delta: 3.3 }
     note: 加强版被动收入
 
   - id: kill_gold_plus
     name: 杀敌金币
     polarity: positive
-    effect: { per_kill_gold_delta: 1 }
+    effect: { per_kill_gold_delta: 0.7 }
 
   - id: kill_gold_plus_2
     name: 屠夫
     polarity: positive
-    effect: { per_kill_gold_delta: 2 }
+    effect: { per_kill_gold_delta: 1.3 }
     note: 高杀敌收益（清杂兵流）
 
   - id: gold_lump
     name: 一次性金币
     polarity: positive
-    effect: { gold_lump: 80 }
+    effect: { gold_lump: 55 }
 
   - id: gold_lump_2
     name: 宝箱
     polarity: positive
-    effect: { gold_lump: 200 }
+    effect: { gold_lump: 135 }
     note: 大额一次性
 
   - id: gold_multiplier
     name: 金币倍增
     polarity: positive
-    effect: { gold_mult: 0.15 }
+    effect: { gold_mult: 0.10 }
 
   - id: gold_multiplier_2
     name: 财神眷顾
     polarity: positive
-    effect: { gold_mult: 0.25 }
+    effect: { gold_mult: 0.17 }
     note: 更强的金币乘区（雪球流核心）
 
   - id: double_gold_chance
     name: 双倍金币概率
     polarity: positive
-    effect: { double_gold_chance: 0.15 }
+    effect: { double_gold_chance: 0.10 }
 
   - id: double_gold_chance_2
     name: 幸运硬币
     polarity: positive
-    effect: { double_gold_chance: 0.25 }
+    effect: { double_gold_chance: 0.17 }
 
   - id: bond_draw_discount
     name: 羁绊抽取折扣
@@ -143,13 +151,13 @@ affixes:
   - id: atk_from_gold
     name: 财气
     polarity: positive
-    effect: { atk_pct_delta: 0.05, gold_mult: 0.10 }
+    effect: { atk_pct_delta: 0.05, gold_mult: 0.07 }
     note: 战力+经济双修
 
   - id: crit_from_gold
     name: 金锋
     polarity: positive
-    effect: { crit_rate_delta: 0.05, gold_mult: 0.10 }
+    effect: { crit_rate_delta: 0.05, gold_mult: 0.07 }
 
   # ══ 联动向词条 ══
   - id: devour_resonance
@@ -188,7 +196,7 @@ affixes:
     name: 血祭
     polarity: curse
     cost:   { dmg_taken_mult: 0.25 }
-    benefit: { gold_gain_mult: 0.60 }
+    benefit: { gold_gain_mult: 0.40 }
     fit: 滚雪球经济流
 
   - id: burn_heaven
@@ -235,7 +243,7 @@ affixes:
     name: 守财奴诅咒
     polarity: curse
     cost:   { atk_pct_delta: -0.15 }
-    benefit: { gold_mult: 0.50, gold_per_sec_delta: 5 }
+    benefit: { gold_mult: 0.34, gold_per_sec_delta: 3.3 }
     fit: 纯经济流（战力换金币）
 
   - id: fragility

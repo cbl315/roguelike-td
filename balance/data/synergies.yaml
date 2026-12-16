@@ -24,8 +24,8 @@ synergies:
       all:
         - bond_devoured_set: zhutian        # 修满遮天
     effect:
-      final_dmg_mult: 1.0                   # 最终伤害 +100%
-      physical_dmg_pct_delta: 0.28          # 物理伤害 +28%（2026-12-06：与「星辰变·星耀」的法伤 +28% 对称，见 bonds.yaml 遮天路径头注释）
+      final_dmg_mult: 0.4                   # 最终伤害 +40%（2026-12-15：原 +100%，压低单修满境跳变）
+      physical_dmg_pct_delta: 0.20          # 物理伤害 +20%（原 +28%）
     note: 修满遮天即触发。2026-12-06 补物理伤害：星辰变两条必然触发的联动给全体构筑 +60% 法伤，
       遮天的只给最终伤害——弹道只吃主体系那一种类型，物理起点因此少了这一截
 
@@ -38,7 +38,7 @@ synergies:
         - bond_devoured_set: zhutian
         - path_realm: { generic_phys: ">=2" }     # 符文·战魂 已吞噬初级+中级（修至高级）
     effect:
-      final_dmg_mult: 2.0                   # 最终伤害 +200%
+      final_dmg_mult: 2.2                   # 最终伤害 +220%（2026-12-15：多修专属 EX，保留多体系满配终局强度）
       atk_pct_delta: 0.30
     note: 三重终极——遮天满境 + 天帝拳 + 同流派符文（战魂）修至高级
 
@@ -50,9 +50,10 @@ synergies:
     trigger:
       all:
         - bond_devoured_set: zhutian        # 修满遮天 = 集齐全部 9 个九秘羁绊
+        - path_realm: { generic_phys: ">=2" }   # 2026-12-15：补同流派符文要求，和其余 EX 同档；纯遮天单修不再白拿
     effect:
-      final_dmg_mult: 2.0                   # 最终伤害 +200%
-      physical_dmg_pct_delta: 0.32          # 物理伤害 +32%（2026-12-06：与「黑洞·吞噬万物」的法伤 +32% 对称）
+      final_dmg_mult: 2.2                   # 最终伤害 +220%（2026-12-15：补符文门槛后作为多修 EX 保留）
+      physical_dmg_pct_delta: 0.20          # 物理伤害 +20%（原 +32%，2026-12-15 下调）
     note: 九秘从技能转为羁绊，修满 9 境界自动集齐触发
 
   # ══ 星辰变联动 ══
@@ -65,8 +66,8 @@ synergies:
       all:
         - bond_devoured_set: xingchenbian
     effect:
-      magic_dmg_pct_delta: 0.28
-    note: 修满星辰变境界，法伤 +50%
+      magic_dmg_pct_delta: 0.20             # 2026-12-15：原 +28%
+    note: 修满星辰变境界，法伤 +20%
 
   # ── 黑洞·吞噬万物（法术终极，本体系联动）──
   - id: xingchenbian_blackhole
@@ -77,7 +78,7 @@ synergies:
         - bond_devoured_set: xingchenbian
         - path_realm: { generic_magic: ">=2" }   # 符文·奥术 已吞噬初级+中级（修至高级）
     effect:
-      final_dmg_mult: 0.85
+      final_dmg_mult: 0.95                  # 最终伤害 +95%（2026-12-15：多修 EX 略高于原 0.85，撑住满配终局）
       magic_dmg_pct_delta: 0.32
     note: 法术流终极——星辰变修满 + 同流派符文（奥术）修至高级
 
@@ -90,7 +91,7 @@ synergies:
         - bond_devoured_set: xingchenbian
         - path_realm: { generic_magic: ">=4" }    # 符文·奥术 四境全修满
     effect:
-      final_dmg_mult: 0.5
+      final_dmg_mult: 0.6                   # 最终伤害 +60%（2026-12-15 校准）
       hp_regen_pct_per_5s: 0.015
     note: 自成宇宙，万法归一——星辰变修满 + 同流派符文（奥术）修满，法术流的终极续航（每 5 秒回血 1.5%）
 
@@ -104,8 +105,8 @@ synergies:
       all:
         - bond_devoured_set: chongmei
     effect:
-      atk_pct_delta: 0.30
-      elemental_dmg_mult: 0.20
+      atk_pct_delta: 0.20                   # 2026-12-15：原 0.30
+      elemental_dmg_mult: 0.15              # 原 0.20
     note: 修满宠魅境界，莫邪终极进化
 
   # ── 半魔化·灵魂吞噬（比「紫帝降临」再高一档，符文·灵契修满）──
@@ -117,7 +118,7 @@ synergies:
         - bond_devoured_set: chongmei
         - path_realm: { generic_summon: ">=4" }   # 符文·灵契 四境全修满
     effect:
-      final_dmg_mult: 1.5
+      final_dmg_mult: 1.6                   # 最终伤害 +160%（2026-12-15 校准）
       hp_regen_pct_per_5s: 0.01
     note: 吞噬白魇魔灵魂，化身魔人——宠魅修满 + 同流派符文（灵契）修满，宠魅体系招牌（每 5 秒回血 1%）
 
@@ -130,7 +131,7 @@ synergies:
         - bond_devoured_set: chongmei
         - path_realm: { generic_summon: ">=2" }  # 符文·灵契 已吞噬初级+中级（修至高级）
     effect:
-      final_dmg_mult: 1.0
+      final_dmg_mult: 1.1                   # 最终伤害 +110%（2026-12-15 校准）
       atk_pct_delta: 0.30
     note: 召唤流天花板——宠魅修满 + 同流派符文（灵契）修至高级
 
@@ -143,7 +144,7 @@ synergies:
       all:
         - bond_devoured_set: doupo        # 修满斗破
     effect:
-      final_dmg_mult: 1.0                 # 最终伤害 +100%
+      final_dmg_mult: 0.5                 # 最终伤害 +50%（2026-12-15：原 +100%）
     note: 异火尽收，斗帝之姿——修满斗破自动触发
 
   # ── 药老传承（修满斗破 + 符文·奥术 已吞噬初级+中级）──
@@ -155,7 +156,7 @@ synergies:
         - bond_devoured_set: doupo
         - path_realm: { generic_magic: ">=2" }    # 符文·奥术 已吞噬初级+中级（修至高级）；斗破的弹道是法术
     effect:
-      final_dmg_mult: 2.0
+      final_dmg_mult: 2.2                   # 最终伤害 +220%（2026-12-15 校准）
       hp_pct_delta: 0.20
       hp_regen_pct_per_5s: 0.01
     note: 三重终极——斗破满境 + 炎帝 + 同流派符文（奥术）修至高级（炼药：每 5 秒回血 1%）

@@ -410,9 +410,18 @@ class SimpleStrategy(Strategy):
         base = build_power(full, pools)
         gains = {a.id: affix_dps_gain(a, full, pools, base) for a in options}
         gold = {a.id: economy_value(a.effect, wave, state.equip_level) for a in options}
+        # 金币惩罚（如「断舍离」每张收入 −20%）折进输出比较：满配估值只看输出会把三张断舍离
+        # 排在最前，但 −60% 收入会把升级/抽卡拖垮（2026-12-15 校准里第 18 号种子因此倒在 w25）。
+        # 按「拿完后的金币乘区 / 当前乘区」的平方折算输出收益——第一次 ×0.8 → 折算 0.64，
+        # 第二次再乘 ×0.75 → 0.56，避免无脑叠金币诅咒。
+        def _net(a) -> float:
+            g = float(a.effect.get("gold_mult", 0.0) or 0.0) + float(a.effect.get("gold_gain_mult", 0.0) or 0.0)
+            cur = max(1e-9, gold_mult_of(state))
+            ratio = max(0.0, (cur + min(0.0, g)) / cur)
+            return gains[a.id] * (ratio * ratio)
         if max(gains.values()) > 0.0:
             # 净正的里取增益最高的（并列看经济）
-            return max((a for a in options if gains[a.id] > 0.0), key=lambda a: (gains[a.id], gold[a.id]))
+            return max((a for a in options if gains[a.id] > 0.0), key=lambda a: (_net(a), gold[a.id]))
         harmless = [a for a in options if gains[a.id] >= 0.0]
         if harmless:
             return max(harmless, key=lambda a: gold[a.id])   # 都不动输出：经济估值最高的（生存不折成金币）
