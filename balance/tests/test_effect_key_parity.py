@@ -59,6 +59,8 @@ def _data_effects() -> dict[str, set[str]]:
             add(a.get(part), f"equipment(affix {a['id']})")
     for row in eq["upgrade_curve"].get("per_level_income", []):
         add(row, "equipment(per_level_income)")
+    for r in eq.get("refinements", []):
+        add(r.get("effect"), f"equipment(refinement {r.get('id', '?')})")
     for syn in _yaml("synergies")["synergies"]:
         add(syn.get("effect"), f"synergies({syn['id']})")
     return out

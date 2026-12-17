@@ -44,6 +44,8 @@ var _lobby_reroll_delta: int = 0   # 封印之手：Boss 波后大厅刷新次�
 # 镜面之甲：_wave_elapsed = 本波开打后的秒数（滑动窗口的时刻基准）；_mirror_window = 最近 1 秒的 [[时刻, 已扣], …]
 var _wave_elapsed: float = 0.0
 var _mirror_window: Array = []
+# 精炼「嗜血」：最近 1 秒的吸血额度账本 [[时刻, 原始回血量], …]（每波清空）
+var _lifesteal_window: Array = []
 
 # 大招系统（GDD §11）—— 数值定稿（2026-10 数值轮，模拟胜率 ~54%）
 const ULT_DMG_MULT := 8.0          # 倍率：expected_hit_dmg × 8（继承 build 乘区，前期全额生效）
@@ -303,6 +305,7 @@ func _start_next_wave() -> void:
 	_wave_timer = WaveCurves.wave_duration(current_wave)
 	_wave_elapsed = 0.0
 	_mirror_window.clear()   # 镜面之甲的滑动窗口不跨波
+	_lifesteal_window.clear()   # 精炼吸血的每秒上限窗口不跨波
 	_lobby.set_build_ref(_build, _pools)
 	_lobby.on_wave_started()   # 上一波没拿卡的抽卡候选到此作废（见 lobby._locked_offers）
 	_hud.update_gold(_build.gold)
@@ -923,10 +926,37 @@ func _on_projectile_hit(target: Node, damage: float, is_crit: bool) -> void:
 		return
 	if _hero.build == null:
 		return
+	# 精炼「嗜血」：造成伤害的百分比转为生命，每秒上限（普通吸血 2026-12-14 删除，只有精炼可再获得）
+	_apply_lifesteal(damage)
 	# Boss Debuff：镜面之甲（按命中次数扣最大生命 %，任意 1 秒内合计封顶；绕过无敌帧直接扣血）
-	# （2026-12-14 起弹道命中不再回血：吸血机制删除，换成按最大生命算的节拍回复，见 _apply_hp_tick）
 	if _boss_debuffs.is_active():
 		_apply_mirror_drain()
+
+
+## 精炼「嗜血」：按一次弹道命中的原始伤害回血；1 秒滑动窗口内最多回最大生命×lifesteal_cap_pct_per_sec。
+## 回血吃 Boss Debuff 禁疗之印；窗口时刻用 _wave_elapsed（与镜面之甲同基准）。
+func _apply_lifesteal(damage: float) -> void:
+	if damage <= 0.0 or not is_instance_valid(_hero) or _hero.build == null:
+		return
+	var st: CombatStats = _hero.get_stats()
+	if st == null or st.lifesteal_pct <= 0.0 or st.lifesteal_cap_pct_per_sec <= 0.0:
+		return
+	var t: float = _wave_elapsed
+	while not _lifesteal_window.is_empty() and t - float(_lifesteal_window[0][0]) >= 1.0:
+		_lifesteal_window.pop_front()
+	var spent := 0.0
+	for e in _lifesteal_window:
+		spent += float(e[1])
+	var budget: float = _hero.max_hp * st.lifesteal_cap_pct_per_sec - spent
+	if budget <= 0.0:
+		return
+	var raw: float = minf(damage * st.lifesteal_pct, budget)
+	if raw <= 0.0:
+		return
+	_lifesteal_window.append([t, raw])
+	var heal_amt: float = raw * _boss_debuffs.healing_mult()
+	if heal_amt > 0.0:
+		_hero.heal(heal_amt)
 
 
 ## 镜面之甲：额度由 BossDebuffs.mirror_drain 按滑动窗口算（纯逻辑、可单测），这里只负责记账与扣血。

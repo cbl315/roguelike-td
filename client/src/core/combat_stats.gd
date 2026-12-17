@@ -47,6 +47,10 @@ var regen_per_5s: float = BASE_REGEN_PCT_PER_5S   # 每 5s 回血（占最大血
 var heal_on_kill_pct: float = 0.0         # 击杀回血（占最大血量比例）
 var core_hp_loss_per_5s: float = 0.0      # 每 5s 流失生命（诅咒「焚天」）
 var final_dmg_per_devour: float = 0.0     # 词条「吞噬共鸣」：每个已吞噬境界的最终伤害加成（assemble 时按境数折算）
+# 精炼机制（2026-12-17）：吸血 / 闪避
+var lifesteal_pct: float = 0.0             # 造成伤害转为生命的比例
+var lifesteal_cap_pct_per_sec: float = 0.0 # 每秒吸血上限（占最大生命比例）
+var dodge_chance: float = 0.0              # 闪避概率 0..0.75
 
 
 ## 算入 hp_pct 加成后的最大血量
@@ -68,6 +72,10 @@ func duplicate() -> CombatStats:
 	c.crit_rate = crit_rate; c.crit_dmg = crit_dmg
 	c.attack_speed = attack_speed; c.projectile_count = projectile_count
 	c.armor_pen = armor_pen; c.true_dmg_pct = true_dmg_pct
+	c.hp_pct_bonus = hp_pct_bonus; c.damage_reduction = damage_reduction; c.dmg_taken_mult = dmg_taken_mult
+	c.regen_per_5s = regen_per_5s; c.heal_on_kill_pct = heal_on_kill_pct
+	c.core_hp_loss_per_5s = core_hp_loss_per_5s; c.final_dmg_per_devour = final_dmg_per_devour
+	c.lifesteal_pct = lifesteal_pct; c.lifesteal_cap_pct_per_sec = lifesteal_cap_pct_per_sec; c.dodge_chance = dodge_chance
 	return c
 
 

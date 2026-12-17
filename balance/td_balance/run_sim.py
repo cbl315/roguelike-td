@@ -67,6 +67,7 @@ class RunResult:
     final_path_realm: dict            # 最终境界进度
     final_gold: float
     equip_affix_ids: list[str] = field(default_factory=list)   # 已选装备里程碑词条（含诅咒）
+    equip_refinement_ids: list[str] = field(default_factory=list)   # 已精炼项（+24 后）
     equip_level: int = 0              # 最终装备等级
     bonds_drawn: int = 0              # 本局抽羁绊次数
     devoured_realms: int = 0          # 已吞噬境界总数（全体系）
@@ -162,6 +163,8 @@ def _hero_of(pc: PlayerCombat, hp: float, deb: dict | None) -> Hero:
         damage_reduction=sv.damage_reduction, dmg_taken_mult=sv.dmg_taken_mult,
         healing_mult=float(d.get("healing_mult", 1.0) or 1.0),
         regen_per_5s=sv.regen_per_5s, heal_on_kill_pct=sv.heal_on_kill_pct,
+        lifesteal_pct=sv.lifesteal_pct, lifesteal_cap_pct_per_sec=sv.lifesteal_cap_pct_per_sec,
+        dodge_chance=sv.dodge_chance,
         hp_loss_per_5s=sv.core_hp_loss_per_5s,
         contact_loss_pct=float(d.get("core_hp_loss_per_hit", 0.0) or 0.0),
         kite=run_sim_flags.HERO_KITE)
@@ -221,7 +224,7 @@ def _battle_outcome(pc: PlayerCombat, wave: int, p, hero_hp: float,
     mirror_cap = float(d["reflect_hp_pct_per_sec"]) if "reflect_hp_pct_per_sec" in d else 0.0
     ult_mult = float(d["ult_energy_mult"]) if "ult_energy_mult" in d else 1.0
     speed_mult = float(d.get("enemy_speed_mult", 0.0) or 0.0)
-    damage_mult = curves.enemy_damage_mult(wave, p)   # 前 20 波 ×0.82 / 第 21 波起逐波放大（waves.yaml 的 enemy_damage）
+    damage_mult = curves.enemy_damage_mult(wave, p)   # 前 20 波 ×0.35 / 第 21 波起逐波放大（waves.yaml 的 enemy_damage）
 
     hero = _hero_of(pc, hero_hp, deb)
     wave_kwargs = dict(
@@ -438,6 +441,7 @@ def simulate_run(seed: int, strategy=None, n_waves: int | None = None,
         final_path_realm=dict(state.path_realm),
         final_gold=round(state.gold, 1),
         equip_affix_ids=list(state.equip_affix_ids),
+        equip_refinement_ids=list(state.equip_refinements),
         equip_level=state.equip_level,
         bonds_drawn=state.bonds_drawn,
         devoured_realms=state.devoured_realm_count(),

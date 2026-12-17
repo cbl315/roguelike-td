@@ -44,7 +44,7 @@ class WaveParams:
     # w21–24 按慢构筑排、w25–27 追滚雪球、终局三波按「无词条满配刚能过」，见 waves.yaml 第五版）
     late_growth_table: dict[int, float] = field(default_factory=lambda: dict(_LATE_GROWTH_TABLE))
     # 前 20 波接触伤害倍率（waves.yaml 的 enemy_damage.early，2026-12-15 校准：新手前中期存活护栏）
-    early_damage_mult: float = 0.82
+    early_damage_mult: float = 0.35
     early_damage_until_wave: int = 20
     # 后段敌人伤害倍率（waves.yaml 的 enemy_damage.late.mult_table，2026-12-14 重新校准）：这一波的贴身伤害
     # 在 30 + 5×波次 上再乘的数；远程吐弹 / Boss 弹幕 / 召唤物都按贴身伤害折算，所以乘一处全乘。表里没有的波 = 1.0
@@ -54,8 +54,8 @@ class WaveParams:
 _LATE_GROWTH_TABLE = {21: 5.742456641, 22: 4.984093319, 23: 5.981762918, 24: 9.744318182,
                       25: 45.54865424, 26: 285.2279635, 27: 34.94281046, 28: 2.795604396,
                       29: 1.077648766, 30: 1.099231307}
-_LATE_DAMAGE_MULT_TABLE = {21: 1.5, 22: 1.867, 23: 2.324, 24: 2.892, 25: 3.599, 26: 4.48, 27: 5.576,
-                           28: 6.94, 29: 8.637, 30: 10.75}
+_LATE_DAMAGE_MULT_TABLE = {21: 0.225, 22: 0.28, 23: 0.349, 24: 0.434, 25: 0.54, 26: 0.672, 27: 0.836,
+                           28: 7.773, 29: 9.673, 30: 12.04}
 
 
 # ── 单项曲线 ──

@@ -10,7 +10,7 @@
       "required_dps": 38.46153846153846,
       "is_boss_wave": false,
       "is_elite_wave": false,
-      "enemy_damage_mult": 0.82
+      "enemy_damage_mult": 0.35
     },
     {
       "wave": 2,
@@ -21,7 +21,7 @@
       "required_dps": 44.40740740740742,
       "is_boss_wave": false,
       "is_elite_wave": false,
-      "enemy_damage_mult": 0.82
+      "enemy_damage_mult": 0.35
     },
     {
       "wave": 3,
@@ -32,7 +32,7 @@
       "required_dps": 50.91857142857144,
       "is_boss_wave": false,
       "is_elite_wave": false,
-      "enemy_damage_mult": 0.82
+      "enemy_damage_mult": 0.35
     },
     {
       "wave": 4,
@@ -43,7 +43,7 @@
       "required_dps": 62.51864137931035,
       "is_boss_wave": false,
       "is_elite_wave": false,
-      "enemy_damage_mult": 0.82
+      "enemy_damage_mult": 0.35
     },
     {
       "wave": 5,
@@ -54,7 +54,7 @@
       "required_dps": 75.28435253333335,
       "is_boss_wave": false,
       "is_elite_wave": true,
-      "enemy_damage_mult": 0.82
+      "enemy_damage_mult": 0.35
     },
     {
       "wave": 6,
@@ -65,7 +65,7 @@
       "required_dps": 84.37615236548389,
       "is_boss_wave": false,
       "is_elite_wave": false,
-      "enemy_damage_mult": 0.82
+      "enemy_damage_mult": 0.35
     },
     {
       "wave": 7,
@@ -76,7 +76,7 @@
       "required_dps": 94.3368812348063,
       "is_boss_wave": false,
       "is_elite_wave": false,
-      "enemy_damage_mult": 0.82
+      "enemy_damage_mult": 0.35
     },
     {
       "wave": 8,
@@ -87,7 +87,7 @@
       "required_dps": 110.79024974646612,
       "is_boss_wave": false,
       "is_elite_wave": false,
-      "enemy_damage_mult": 0.82
+      "enemy_damage_mult": 0.35
     },
     {
       "wave": 9,
@@ -98,7 +98,7 @@
       "required_dps": 128.93052387407135,
       "is_boss_wave": false,
       "is_elite_wave": false,
-      "enemy_damage_mult": 0.82
+      "enemy_damage_mult": 0.35
     },
     {
       "wave": 10,
@@ -109,7 +109,7 @@
       "required_dps": 142.724415506209,
       "is_boss_wave": true,
       "is_elite_wave": false,
-      "enemy_damage_mult": 0.82
+      "enemy_damage_mult": 0.35
     },
     {
       "wave": 11,
@@ -120,7 +120,7 @@
       "required_dps": 157.82424497280795,
       "is_boss_wave": false,
       "is_elite_wave": false,
-      "enemy_damage_mult": 0.82
+      "enemy_damage_mult": 0.35
     },
     {
       "wave": 12,
@@ -131,7 +131,7 @@
       "required_dps": 181.32726091335314,
       "is_boss_wave": false,
       "is_elite_wave": false,
-      "enemy_damage_mult": 0.82
+      "enemy_damage_mult": 0.35
     },
     {
       "wave": 13,
@@ -142,7 +142,7 @@
       "required_dps": 207.24898392084503,
       "is_boss_wave": false,
       "is_elite_wave": false,
-      "enemy_damage_mult": 0.82
+      "enemy_damage_mult": 0.35
     },
     {
       "wave": 14,
@@ -153,7 +153,7 @@
       "required_dps": 227.9700865439933,
       "is_boss_wave": false,
       "is_elite_wave": false,
-      "enemy_damage_mult": 0.82
+      "enemy_damage_mult": 0.35
     },
     {
       "wave": 15,
@@ -164,7 +164,7 @@
       "required_dps": 250.62952704271956,
       "is_boss_wave": false,
       "is_elite_wave": true,
-      "enemy_damage_mult": 0.82
+      "enemy_damage_mult": 0.35
     },
     {
       "wave": 16,
@@ -175,7 +175,7 @@
       "required_dps": 284.29131392683115,
       "is_boss_wave": false,
       "is_elite_wave": false,
-      "enemy_damage_mult": 0.82
+      "enemy_damage_mult": 0.35
     },
     {
       "wave": 17,
@@ -186,7 +186,7 @@
       "required_dps": 417.82742843529894,
       "is_boss_wave": false,
       "is_elite_wave": false,
-      "enemy_damage_mult": 0.82
+      "enemy_damage_mult": 0.35
     },
     {
       "wave": 18,
@@ -197,7 +197,7 @@
       "required_dps": 773.8915606726241,
       "is_boss_wave": false,
       "is_elite_wave": false,
-      "enemy_damage_mult": 0.82
+      "enemy_damage_mult": 0.35
     },
     {
       "wave": 19,
@@ -208,7 +208,7 @@
       "required_dps": 1862.888668710798,
       "is_boss_wave": false,
       "is_elite_wave": false,
-      "enemy_damage_mult": 0.82
+      "enemy_damage_mult": 0.35
     },
     {
       "wave": 20,
@@ -219,7 +219,7 @@
       "required_dps": 5985.605181168621,
       "is_boss_wave": true,
       "is_elite_wave": false,
-      "enemy_damage_mult": 0.82
+      "enemy_damage_mult": 0.35
     },
     {
       "wave": 21,
@@ -230,7 +230,7 @@
       "required_dps": 35394.58855915925,
       "is_boss_wave": false,
       "is_elite_wave": false,
-      "enemy_damage_mult": 1.5
+      "enemy_damage_mult": 0.225
     },
     {
       "wave": 22,
@@ -241,7 +241,7 @@
       "required_dps": 176972.9427889056,
       "is_boss_wave": false,
       "is_elite_wave": false,
-      "enemy_damage_mult": 1.867
+      "enemy_damage_mult": 0.28
     },
     {
       "wave": 23,
@@ -252,7 +252,7 @@
       "required_dps": 1061837.656745304,
       "is_boss_wave": false,
       "is_elite_wave": false,
-      "enemy_damage_mult": 2.324
+      "enemy_damage_mult": 0.349
     },
     {
       "wave": 24,
@@ -263,7 +263,7 @@
       "required_dps": 10618376.567651168,
       "is_boss_wave": false,
       "is_elite_wave": false,
-      "enemy_damage_mult": 2.892
+      "enemy_damage_mult": 0.434
     },
     {
       "wave": 25,
@@ -274,7 +274,7 @@
       "required_dps": 495524239.77687156,
       "is_boss_wave": false,
       "is_elite_wave": true,
-      "enemy_damage_mult": 3.599
+      "enemy_damage_mult": 0.54
     },
     {
       "wave": 26,
@@ -285,7 +285,7 @@
       "required_dps": 141578354209.13916,
       "is_boss_wave": false,
       "is_elite_wave": false,
-      "enemy_damage_mult": 4.48
+      "enemy_damage_mult": 0.672
     },
     {
       "wave": 27,
@@ -296,7 +296,7 @@
       "required_dps": 4955242397672.079,
       "is_boss_wave": false,
       "is_elite_wave": false,
-      "enemy_damage_mult": 5.576
+      "enemy_damage_mult": 0.836
     },
     {
       "wave": 28,
@@ -307,7 +307,7 @@
       "required_dps": 14157835423923.691,
       "is_boss_wave": false,
       "is_elite_wave": false,
-      "enemy_damage_mult": 6.94
+      "enemy_damage_mult": 7.773
     },
     {
       "wave": 29,
@@ -318,7 +318,7 @@
       "required_dps": 15573618961575.81,
       "is_boss_wave": false,
       "is_elite_wave": false,
-      "enemy_damage_mult": 8.637
+      "enemy_damage_mult": 9.673
     },
     {
       "wave": 30,
@@ -329,7 +329,7 @@
       "required_dps": 17130980861185.727,
       "is_boss_wave": true,
       "is_elite_wave": false,
-      "enemy_damage_mult": 10.75
+      "enemy_damage_mult": 12.04
     }
   ],
   "combat": [

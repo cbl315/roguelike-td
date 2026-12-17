@@ -23,7 +23,7 @@ func _process(_delta: float) -> bool:
 		_check_panel("里程碑守卫 +24（4 词条）", true)
 		_open(24)
 	elif _frames == 16:
-		_check_panel("满级 +24（4 词条）", false)
+		_check_panel("满级 +24（4 词条 + 5 个精炼按钮）", true)
 		_finish()
 	return false
 

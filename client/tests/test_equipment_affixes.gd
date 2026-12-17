@@ -112,8 +112,8 @@ func _init():
 	if ok_l:
 		var leg_set: String = str(wp._bond_to_set.get(leg_id, ""))
 		var plain_set: String = str(wp._bond_to_set.get(plain_id, ""))
-		var leg_base: float = 1.0 if leg_set == "generic" else (4.0 if leg_set == "seed" else 4.0)
-		var plain_base: float = 1.0 if plain_set == "generic" else (4.0 if plain_set == "seed" else 4.0)
+		var leg_base: float = 1.0 if leg_set == "generic" else (6.0 if leg_set == "seed" else 4.0)
+		var plain_base: float = 1.0 if plain_set == "generic" else (6.0 if plain_set == "seed" else 4.0)
 		ok_l = is_equal_approx(wp._base_weight(leg_id, 0.0), leg_base) \
 			and is_equal_approx(wp._base_weight(leg_id, 0.5), leg_base * 1.5) \
 			and is_equal_approx(wp._base_weight(plain_id, 0.5), plain_base)

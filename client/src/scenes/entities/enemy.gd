@@ -144,7 +144,7 @@ func setup(hp: float, boss: bool, elite: bool, hero: Node2D, room_rect: Rect2) -
 	# 击杀奖励/接触伤害随类型递增（与 balance/data/economy.yaml 同步：普通 5.70 / 精英 7.45 / Boss 11.45。
 	# 2026-12-12 击杀即得：原清波奖励摊进击杀金币，2.25 / 4 / 8 各 +3.45）
 	kill_reward = 11.45 if boss else (7.45 if elite else 5.70)
-	# 接触伤害 = (30 + 5×波次)，精英 / Boss 另算；前 20 波 ×0.82（2026-12-15 校准），第 21 波起再乘这一波的 late 伤害倍率（2026-12-14）。
+	# 接触伤害 = (30 + 5×波次)，精英 / Boss 另算；前 20 波 ×0.35（2026-12-17 校准），第 21 波起再乘这一波的 late 伤害倍率（2026-12-14）。
 	# 吐弹 / 弹幕 / 召唤物都按 leak_damage 折算，所以这里乘一处全乘（WaveCurves.enemy_damage_mult 统一给 early / late）。
 	leak_damage = ((60.0 + 10.0 * WaveCurves._current_wave) if boss else (40.0 + 5.0 * WaveCurves._current_wave) if elite else (30.0 + 5.0 * WaveCurves._current_wave)) * WaveCurves.enemy_damage_mult(WaveCurves._current_wave)
 	contact_dist = 36.0 if boss else (32.0 if elite else 28.0)

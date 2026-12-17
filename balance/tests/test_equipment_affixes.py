@@ -371,9 +371,11 @@ def test_greedy_takes_output_affix_whenever_offered():
     class Recorder(SimpleStrategy):
         def pick_affix(self, options, state, wave, pools):
             aff = super().pick_affix(options, state, wave, pools)
-            offered = {a.id for a in options}
-            if offered & DPS_AFFIXES and aff.id not in DPS_AFFIXES:
-                wrong.append(f"w{wave}: {sorted(offered)} → {aff.id}")
+            owned = set(state.equip_affix_ids)
+            # 已拥有的同一条不再重复拿（2026-12-17 起重名诅咒会被跳过）——只看还新鲜的候选
+            fresh = {a.id for a in options if a.id not in owned}
+            if fresh & DPS_AFFIXES and aff.id not in DPS_AFFIXES:
+                wrong.append(f"w{wave}: {sorted(fresh)} → {aff.id}")
             return aff
 
     for seed in range(24):

@@ -252,3 +252,41 @@ affixes:
     cost:   { damage_reduction_delta: -0.20 }
     benefit: { crit_dmg_delta: 0.50 }
     fit: 暴击流（生存换暴伤）
+
+# 精炼（2026-12-17）：装备满级（+24）后的后期金币出口——贵但超值，每种可买一次。
+# 机制型（吸血 / 闪避 / 防御）与数值型（大量输出 / 生存）各有取舍；两端同一份数据。
+# 效果键：
+#   lifesteal_pct + lifesteal_cap_pct_per_sec：造成伤害的 % 转为生命，每秒最多回复最大生命 %（防旧版「一下回满」）
+#   dodge_chance：闪避敌人攻击的概率（≤75%）
+#   dmg_taken_mult 负值：受伤倍率乘法降低（与减伤相乘；不是加法减伤，避开 75% 减伤上限）
+#   final_dmg_mult / hp_pct_delta / hp_regen_pct_per_5s：沿用既有乘区
+refinements:
+  - id: refine_lifesteal
+    name: 嗜血精炼
+    cost: 13000
+    desc: 造成伤害的 2% 转为生命，每秒最多回复最大生命 8%
+    effect: { lifesteal_pct: 0.02, lifesteal_cap_pct_per_sec: 0.08 }
+
+  - id: refine_dodge
+    name: 幻步精炼
+    cost: 12500
+    desc: 闪避 20% 的敌人攻击（所有受击类型）
+    effect: { dodge_chance: 0.20 }
+
+  - id: refine_fortify
+    name: 铁壁精炼
+    cost: 9000
+    desc: 受到的伤害 ×0.70（与减伤乘算）
+    effect: { dmg_taken_mult: -0.30 }
+
+  - id: refine_might
+    name: 破界精炼
+    cost: 14000
+    desc: 最终伤害 +150%
+    effect: { final_dmg_mult: 1.5 }
+
+  - id: refine_vitality
+    name: 长生精炼
+    cost: 9000
+    desc: 最大生命 +80%，每 5 秒回血 +2%
+    effect: { hp_pct_delta: 0.80, hp_regen_pct_per_5s: 0.02 }

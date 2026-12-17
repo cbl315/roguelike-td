@@ -406,6 +406,7 @@ def render_index() -> str:
     lost_g = g["n_runs"] - g["wins"] if run else 0
     lost_n = (n["n_runs"] - n["wins"]) if n else 0
     low_g = g["low_hp_buckets"] if run else None
+    u60 = (g.get("ult_share_60") or {}) if run else {}
 
     body = f"""
 <p class="subtitle">数值验证报告 · 每次 push 到 main 由 GitHub Actions 重跑脚本、重建本页</p>
@@ -435,19 +436,19 @@ def render_index() -> str:
 <h2>里程碑与待决</h2>
 <div class="card">
   <p>✅ <b>核心玩法闭环</b>：开局 180 金、无体系 → 抽到种子解锁体系 → 羁绊三选一（集齐当前境界的全部羁绊才升境，池满要取舍）
-  → 装备 / 里程碑词条（守关者考核）→ Boss Debuff 应对（换 / 删）→ 手动大招，共 30 波。</p>
+  → 装备 / 里程碑词条（守关者考核）→ +24 后<b>精炼</b>（5 项一次性，9000–14000 金）→ Boss Debuff 应对（换 / 删）→ 手动大招，共 30 波。</p>
   <p>✅ Web 导出 + 虚拟摇杆。iOS / Android 打包与服务端在 TODO。</p>
-  <p>✅ <b>难度落进目标带</b>（2026-12-14，GDD §14.19）：吸血机制删除、换成<b>波内每 5 秒回 1% 最大生命</b>，
-  怪血曲线没动，新加一张<b>后段敌人伤害倍率表</b>（第 21 波 1.5 倍 → 第 30 波 10.75 倍）——「会玩的」{win_g}、新手 {win_n}
-  （英雄会躲；目标带 50–65% / 30–40%），两条都进。会玩的没过的 {lost_g} 局（{_death_bands(g) if run else '—'}）几乎全在终局；
-  新手没过的 {lost_n} 局（{_death_bands(n) if n else '—'}）三分之二在中段的磨。活下来的局里 {low_g['under_20'] if low_g else '—'} 局
+  <p>✅ <b>难度落进目标带</b>（2026-12-17，GDD §14.21）：怪血曲线没动；前 20 波接触伤害 ×0.35、21–27 波 ×0.15 缓冲（0.225→0.836）、
+  28–30 波 ×1.12 保留<b>终局压力</b>（7.773 / 9.673 / 12.04）——「会玩的」{win_g}、新手 {win_n}
+  （英雄会躲；目标带 50–65% / 30–40%），两条都进。会玩的没过的 {lost_g} 局（{_death_bands(g) if run else '—'}）全在终局；
+  新手没过的 {lost_n} 局（{_death_bands(n) if n else '—'}）也主要在终局。活下来的局里 {low_g['under_20'] if low_g else '—'} 局
   中途掉到过 20% 血以下。
-  模拟器的承压按客户端规则逐拍结算（二维场地、0.3 秒全局无敌帧、节拍回复 / 击杀回血、血量归零才死），默认打法「会躲」；
-  站桩不躲是另一个读数（会玩的 6.5% / 新手 0%，重校准前的旧读数）。
-  另：大招伤害占比中位 22.3%（验收带 5–15%，中位那条挂起；「任何一局不扛三成」已回到带内，最高 27.9%；大招没动）；
-  「联动增幅」+10%（满配上 +64%）；四个起点的强度差（新手 {n_min}–{n_max}%）。主线最后一波是<b>杀掉 Boss 当场通关</b>
+  模拟器的承压按客户端规则逐拍结算（二维场地、0.3 秒全局无敌帧、节拍回复 / 击杀回血、精炼吸血 / 闪避、血量归零才死），默认打法「会躲」。
+  另：种子权重 4→6、境界偏好 ×4→×2（三选一至少一张其他系种子 76.9%）；大招伤害占比中位 {_pct(u60.get('median', 0.0)) if u60 else '—'}
+  （验收带 5–15%，中位那条挂起；「任何一局不扛三成」在带内，最高 {_pct(u60.get('max', 0.0)) if u60 else '—'}；大招没动）；
+  四个起点的强度差（新手 {n_min}–{n_max}%）。主线最后一波是<b>杀掉 Boss 当场通关</b>
   （参考土豆兄弟；活到计时结束也算，两种都散场，GDD §14.18）。
-  详见 {_doc('README', 'README.md')}、{_doc('TODO', 'docs/TODO.md')}、{_doc('GDD', 'docs/GAME_DESIGN.md')} §14.19。</p>
+  详见 {_doc('README', 'README.md')}、{_doc('TODO', 'docs/TODO.md')}、{_doc('GDD', 'docs/GAME_DESIGN.md')} §14.21。</p>
 </div>"""
     return _page("数值验证总览", body, "index")
 
@@ -624,7 +625,8 @@ def render_rules() -> str:
 <div class="card"><dl>
   <div class="kv"><dt class="dt">升境条件</dt><dd>当前境界的羁绊<b>全部</b>在池里才自动吞噬（免费）。境界有 {f['size_min']}–{f['size_max']} 张。</dd></div>
   <div class="kv"><dt class="dt">羁绊池</dt><dd>上限 {f['capacity']} 张（现行词条池里没有词条动它）。池满时再拿卡要先选一张池中的丢掉；也可以取消并退全款。</dd></div>
-  <div class="kv"><dt class="dt">抽卡池</dt><dd>已选体系<b>当前境界</b>里还没拿到的羁绊 + 符文三系已解锁档位；升过境界的卡不再出现。共 {f['n_bonds']} 张羁绊。</dd></div>
+  <div class="kv"><dt class="dt">抽卡池</dt><dd>已选体系<b>当前境界</b>里还没拿到的羁绊 + 符文三系已解锁档位 + 未解锁体系的种子；升过境界的卡不再出现。共 {f['n_bonds']} 张羁绊。</dd></div>
+  <div class="kv"><dt class="dt">抽卡权重</dt><dd>体系羁绊 4、种子 6、符文 1；已选体系当前境界还缺的羁绊再 ×2（2026-12-17：种子 4→6、境界偏好 4→2，继续提高其他体系出现率）</dd></div>
 </dl></div>
 <table><thead><tr><th>体系</th><th>id</th><th>境界数</th><th>每境羁绊张数</th><th>合计</th></tr></thead>
 <tbody>{rows}</tbody></table>
@@ -668,6 +670,10 @@ def render_rules() -> str:
   <div class="kv"><dt class="dt">升级</dt><dd>{curve['cost_base']} + {curve['cost_per_level']} × 当前等级，上限 +{curve['max_level']}；逐级给固定经济属性</dd></div>
   <div class="kv"><dt class="dt">里程碑</dt><dd>{' / '.join('+' + str(x) for x in f['equip']['milestones'])} 各抽一条词条（含诅咒）；升到里程碑级之前要先打赢装备守关者</dd></div>
 </dl></div>
+<h2>精炼（+{curve['max_level']} 后）</h2>
+<div class="card"><table><thead><tr><th>精炼</th><th>价格</th><th class="text">效果</th></tr></thead>
+<tbody>{''.join(f"<tr><td>{_esc(r['name'])}</td><td>{_gold(r['cost'])}</td><td class='text'>{_esc(r.get('desc', ''))}</td></tr>" for r in f['equip'].get('refinements', []))}</tbody></table>
+<p class="note">满级 +{curve['max_level']} 后解锁；每项限购一次，效果进 accumulated_effects。覆盖羁绊没有的机制（吸血 / 闪避 / 减伤）与大量数值（最终伤害 / 生命 / 回复），是后期金币出口。</p></div>
 
 <h2>Boss Debuff 应对</h2>
 <div class="card"><dl>
@@ -708,11 +714,10 @@ def render_curves() -> str:
 所以终局三行（w28–30）按「无词条满配刚能过」定档：所需 2.0 / 2.2 / 2.42×10¹³ = 满配的 1/2.4 → 1/1.9；
 w21–24 按慢构筑排，w25–27 追滚雪球（最大一步 w26 ×285）。定档当时的读数是会玩的 93.5% / 新手 37.3%。
 新手的终局 DPS 挤在满配附近，终局三行整体动 4%、通关率就动 33 个点（刀锋）。</p>
-<p class="note"><b>「敌人伤害」是 2026-12-14 晚新加的一列</b>（GDD §14.19）：这一波敌人的贴身伤害倍率
-（<code>waves.yaml</code> 的 <code>enemy_damage.late.mult_table</code>；远程吐弹 ×0.8、Boss 弹幕 ×0.35、召唤物 ×0.25 都按它折算），表里没有的波 = ×1。
-模拟器的承压按实机规则重写之后，会躲的英雄后期只有「每一下挨多痛」伤得到他——怪血抬到 ×4.5、场上一度 200 只，会玩的后期一局都没死；
-把这张表从 1.5 加到 10.75（第 30 波贴身一下 1935、满配挨一下约 9.5% 血），才把两个画像压进目标带。
-怪血曲线一个字没动；不对这张表的话删掉它即回到 97.5% / 52.5%。现行读数见 <a href="run.html">通关模拟</a>。</p>"""
+<p class="note"><b>「敌人伤害」是 2026-12-14 晚新加、2026-12-17 重定档的一列</b>（GDD §14.19 / §14.21）：前 20 波 <code>enemy_damage.early.mult=0.35</code>；
+  第 21–27 波 <code>enemy_damage.late.mult_table</code> ×0.15 缓冲（0.225→0.836）、第 28–30 波 ×1.12 终局压力（7.773 / 9.673 / 12.04，相邻两波 ×1.2446）；
+  远程吐弹 ×0.8、Boss 弹幕 ×0.35、召唤物 ×0.25 都按它折算。模拟器的承压按实机规则重写之后，会躲的英雄后期只有「每一下挨多痛」伤得到他——
+  现行校准下会玩的没过局 100% 死在 w28–30、新手 57.75% 死在 w28–30。怪血曲线一个字没动。现行读数见 <a href="run.html">通关模拟</a>。</p>"""
     return _page("波次曲线", body, "curves")
 
 
@@ -763,12 +768,13 @@ def render_run() -> str:
 <div class="card"><table><thead><tr><th>起点</th>{matrix_head}</tr></thead><tbody>{matrix_rows}</tbody></table></div>
 <p class="note">2026-12-14 的两次改动（GDD §14.18 / §14.19）：① 承压按实机规则重写——英雄在二维场地上按客户端规则逐拍挨打，
 贴身各按 1 秒冷却、全局 0.3 秒无敌帧、远程和 Boss 的弹道，血量归零才死、计时器归零不清场；② 吸血删除、换成节拍回复
-（波内每 5 秒回 1% 最大生命 + 词条 / 联动的回复来源），并给第 21–30 波加了敌人伤害倍率（1.5→10.75 倍）。
+（波内每 5 秒回 1% 最大生命 + 词条 / 联动的回复来源），并给第 21–30 波加了敌人伤害倍率。
+2026-12-17（GDD §14.21）重定档：前 20 波 ×0.35、21–27 波 ×0.15 缓冲、28–30 波 ×1.12 终局（7.773→12.04），
+并加入 +24 后精炼（吸血 / 闪避 / 减伤 / 最终伤害 / 生命）与种子权重 4→6、境界偏好 ×4→×2。
 这一页的英雄会躲（run_sim_flags.HERO_KITE，默认），每 0.1 秒挑一个离怪最远的方向走；校准按会躲——真人挨打只会更多。
-会玩的死亡 {_death_bands(d['profiles']['greedy']) if 'greedy' in d['profiles'] else ''}，几乎全在 w28–30；
-新手三分之二在 w9–16 被磨死（进第 12–14 波时血量只剩 35–53%）。重校准之前的读数是 81.3% / 10.8%（承压重写后）和
-93.5% / 37.3%（旧抽象的产物，不再可比）。
-大招伤害占比中位 22.3%（验收带 5–15%，中位那条挂起；「任何一局不扛三成」最高 27.9%，已回到带内；GDD §11，大招没动）。
+会玩的死亡 {_death_bands(d['profiles']['greedy']) if 'greedy' in d['profiles'] else ''}，全部在 w28–30；
+新手 {_death_bands(d['profiles']['novice']) if 'novice' in d['profiles'] else ''}，也主要在终局。重校准之前的读数是 58.8% / 30.8%（§14.20）和更早的 61.3% / 34.3%（§14.19）。
+大招伤害占比中位 20.6%（p10 15.9%、p90 26.1%；验收带 5–15%，中位那条挂起；「任何一局不扛三成」最高 27.5%，已回到带内；GDD §11，大招没动）。
 「每波买多少、剩多少金币」见 <a href="economy.html">大厅购买</a>。</p>"""
     return _page("通关模拟", body, "run")
 

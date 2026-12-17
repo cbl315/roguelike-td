@@ -221,7 +221,7 @@ res://
 - **DPS/经济曲线工具**：从数据计算理论 DPS 与所需 DPS 曲线（可做成一个独立小脚本/表格），playtest 前先做静态校验。
 
 > **现状（2026-12-06）**
-> - 单元测试没用 GUT：客户端是 `client/tests/test_*.gd` 一次性 headless 脚本（33 套，`tools/run_headless_tests.sh` 一键跑，第一项是整工程启动 20 帧抓解析错误——`game_manager.gd` / `hud.gd` 引用 autoload，`-s` 单测编译不到它们）；Python 端 `cd balance && uv run pytest`（274 用例，含设计意图 / 历史 / 对拍向量）。两端各有一份效果键守卫互相对照。
+> - 单元测试没用 GUT：客户端是 `client/tests/test_*.gd` 一次性 headless 脚本（34 套，`tools/run_headless_tests.sh` 一键跑，第一项是整工程启动 20 帧抓解析错误——`game_manager.gd` / `hud.gd` 引用 autoload，`-s` 单测编译不到它们）；Python 端 `cd balance && uv run pytest`（280 用例，含设计意图 / 历史 / 对拍向量）。两端各有一份效果键守卫互相对照。
 > - 调试面板已实现（`client/src/ui/debug_panel.gd`；调试键 G=+500 金 / B=跳 Boss 波 / N=秒杀 / Q=大招 / R=重开 / M=静音）。
 > - DPS / 经济曲线工具已实现：`balance/validate.py` 曲线表、`run_report.py` 蒙特卡洛、`diag_paths.py` 分体系诊断、`scan_params.py` 扫参；理论 DPS 之外还有按客户端机制逐拍模拟的 `wave_sim.py`（2026-12-14 起是二维场地：英雄会躲或站桩、贴身冷却、全局无敌帧、节拍回复 / 击杀回血、大招；后段敌人伤害按 `curves.enemy_damage_mult()` 逐波放大）。
 > - 数值报告站点：`balance/reports/build_all.py` 生成 JSON 报告并渲染 `site/`（现行规则 / 波次曲线 / 通关模拟 / 大厅购买 / 公式走查 / 数据表），`.github/workflows/pages.yml` 在 push 到 main 时重建并发布到 GitHub Pages（https://cbl315.github.io/roguelike-td/ ）。`tests/test_reports.py` 锁住生成器（数据页清单 = `data/*.yaml`、只有基础报告时也能出页面）。
@@ -259,19 +259,19 @@ res://
 |---|---|---|
 | Core | `combat_stats.gd` | Master Damage Pipeline（移植自 Python，常量一致：ATK=50/暴击5%/暴伤1.5/攻速1.0/护甲K=100）；`expected_dps` = 满场 DPS（含多重射的额外弹），`single_target_dps` = 单体 DPS（不随弹数增加） |
 | Core | `effect_resolver.gd` | 26 个战斗类 effect key → CombatStats（攻击 / 暴击 / 攻速 / 物法元素伤 / 最终 / 真伤 / 穿甲 / 弹数 / 连锁弹射 / 节拍回复 / 击杀回血 + atk_ratio_delta）；经济类 key 不在这里处理 |
-| Core | `rogue_pools.gd` | 羁绊抽取（170 张，严格阶梯：已选体系当前境界里还没拿到的（升境要集齐整个境界，3–6 张；升过的境界不再出卡）；+ 符文各系已解锁档位；已拥有 / 已吞噬不重复；权重体系 4 / 种子 4 / 符文 1，当前境界所需羁绊再 ×4（合计 ×4）；无体系时候选 = 4 张种子 + 初级符文）+ 装备词条池（27 条）与里程碑三选一；加载 bonds / equipment JSON。技能不抽取（4 个起点技能是未接线的占位） |
-| Core | `wave_curves.gd` | 读 waves.json，算 hp/count/duration（每波 ×1.09；w17–20 逐波放大；w21–30 逐波表 `late.growth_table`，与 Python `curves.py` 同式）+ 敌人伤害倍率 `enemy_damage_mult()`（第 1–20 波 `enemy_damage.early.mult=0.82`，21→30 波 `late.mult_table` 1.5→10.75 倍，enemy.gd 的 `leak_damage` 乘它） |
+| Core | `rogue_pools.gd` | 羁绊抽取（170 张，严格阶梯：已选体系当前境界里还没拿到的（升境要集齐整个境界，3–6 张；升过的境界不再出卡）；+ 符文各系已解锁档位；已拥有 / 已吞噬不重复；权重体系 4 / 种子 6 / 符文 1，当前境界所需羁绊再 ×2（2026-12-17）；无体系时候选 = 4 张种子 + 初级符文）+ 装备词条池（27 条）与里程碑三选一；加载 bonds / equipment JSON。技能不抽取（4 个起点技能是未接线的占位） |
+| Core | `wave_curves.gd` | 读 waves.json，算 hp/count/duration（每波 ×1.09；w17–20 逐波放大；w21–30 逐波表 `late.growth_table`，与 Python `curves.py` 同式）+ 敌人伤害倍率 `enemy_damage_mult()`（第 1–20 波 `enemy_damage.early.mult=0.35`；21–27 波 late ×0.15 缓冲、28–30 波 ×1.12 终局压力；enemy.gd 的 `leak_damage` 乘它） |
 | Systems | `game_manager.gd` | 波次状态机（WAVE_IN_PROGRESS→WAVE_CLEARED→WON/LOST），连接 spawner/hero/hud/lobby；传 room_rect；另管大招充能 / 释放、Boss Debuff 挂接、金币挑战的开启（E 键 / HUD 按钮）与结算、左上挑战提示（`_update_challenge_hint` 每帧：本局的挑战到头了 → 收掉按钮；否则三选一：可开 / 进行中 / 冷却；进上限后第一波由 `_announce_challenge_end` 提示一次）、多重射齐射（`_spawn_volley`：纯 AoE——主弹 + 每根额外弹打一个别的敌人，没有别的敌人就不多发）、联动演出（演出卡 / 常驻条 / 弹道着色）；左下角三个按钮的点击判定（`_input` 问 `HUD.side_button_at()`：按按钮的真实布局，按下即触发，§9.7） |
 | Systems | `wave_spawner.gd` | Timer 节点驱动刷怪；房间边缘随机出生（离英雄≥300px）；setup(hero, room_rect)；Boss 召唤物登记、外部击杀登记（`on_external_died`）、金币挑战怪（只到第 `CHALLENGE_MAX_WAVE` = 20 波：`challenge_count()` 过了上限归 0，`challenge_ended()` 判「到头了」；玩家手动开启：`start_challenge()` → 金圈预告 0.7 秒 → 在预告点登场，没开就不登场；全部击杀发 `challenge_completed`，超时发 `challenge_failed` 并让剩下的逃跑） |
 | Systems | `boss_debuffs.gd` | Boss Debuff 生命周期（每局抽 3 个绑 10/20/30 波，波内生效）与效果挂接；`modify_stats()` 叠在 `assemble_stats()` 的结果上（开波 / 大厅确认 / 召唤单位各一次）：暴伤 / 暴率 / 穿甲 / 弹数（`projectile_delta` 加减、`projectile_mult` 乘法向下取整）/ 羁绊压制（往 `final_dmg_mults` 原样塞 −0.3——这个列表每条是「+x」增量）/ 双抗 |
-| Systems | `build_state.gd` | 已解锁体系（抽到种子）、羁绊池（容量 10；池满时拿卡走替换；池上限被压到持有数以下时强制丢弃——现行词条池里没有词条动它）、境界与吞噬（集齐当前境界的全部羁绊）、开局金币 STARTING_GOLD = 180、装备等级 / 守卫 / 里程碑词条、累积 effect；bond_draw_cost()=min(60, 30+10n) + 100×max(0, 本波第几张 − 原价额度)（额度 6，w18 起每波 +1；`begin_draw_cycle` 每次波次结算开新一轮，退款回退计数）；assemble_stats() / assemble_pet_stats()→CombatStats（联动在这里生效） |
+| Systems | `build_state.gd` | 已解锁体系（抽到种子）、羁绊池（容量 10；池满时拿卡走替换；池上限被压到持有数以下时强制丢弃——现行词条池里没有词条动它）、境界与吞噬（集齐当前境界的全部羁绊）、开局金币 STARTING_GOLD = 180、装备等级 / 守卫 / 里程碑词条 / +24 后精炼（`equip_refinements` + `buy_refinement()`，一次性效果进 accumulated_effects）、累积 effect；bond_draw_cost()=min(60, 30+10n) + 100×max(0, 本波第几张 − 原价额度)（额度 6，w18 起每波 +1；`begin_draw_cycle` 每次波次结算开新一轮，退款回退计数）；assemble_stats() / assemble_pet_stats()→CombatStats（联动在这里生效） |
 | Systems | `event_bus.gd` | autoload 全局信号总线（enemy_killed/reached_core/gold_changed/...） |
 | Systems | `target_priority.gd` | 目标选择（最近/最远/最高血/最低血）；`regulars_first`：有普通怪就不打金币挑战怪 |
 | Scenes | `hero.gd` | 英雄=核心：max_hp/take_damage、WASD/方向键移动（320px/s）、450px 圆形攻击范围自动开火、HP 环显示、点击切换目标优先级、房间边界约束 |
 | Scenes | `enemy.gd` | Node2D 自主追击英雄（120/90/60 px/s）；set_current_hp setter；数据驱动 kill_reward/leak_damage；接触英雄伤害+冷却；房间边界约束；金币挑战怪（`is_challenge`：不掉金币、不被击退 / 眩晕、没有接触伤害，停在英雄射程 70% 处，每 2.6 秒朝英雄扔一枚金币弹（`Projectile.setup_enemy`，伤害 = leak_damage × 0.8），超时逃跑） |
 | Scenes | `projectile.gd` | **追踪锁定**：持有 target 引用，飞到目标当前位置才结算伤害（不会误伤途中敌人）；`plan_volley`（齐射计划：主弹 + 每根额外弹打一个**别的**敌人，一只怪最多吃一根；多重射是纯 AoE，周围没有别的怪就不多发）、`pick_scatter_targets`（额外弹选靶：主目标 320px 内的其它敌人，普通怪优先）；联动生效时 `energy` = 青色光晕 + 青色拖尾 |
 | Scenes | `hud.gd` | 波次 / 倒计时 / 敌人数 / 金币 / 英雄血条 / Boss 大血条（含 debuff 说明）/ 大招能量条与释放 / 升境大字 / 联动演出卡 / 常驻联动条 / 金币挑战开启按钮（冷却中置灰写剩余秒数）与进度 / 「羁绊」按钮下的原价额度小字 / 角色面板（含联动图鉴）/ 结算画面（差距诊断）；羁绊 / 装备按钮按需打开 lobby；左上信息栏（战况标签 + 金币挑战按钮 / 进度行 + 联动条）在大厅 / 角色面板开着时整组收起（§9.7） |
-| Scenes | `lobby.gd` | 构筑大厅：羁绊页（3 选 1，显示加成数值；付费抽卡送 1 次免费刷新）/ 装备页（升级 + 里程碑词条三选一）/ 池满替换与强制丢弃（池上限超额）；Tab 切页、z_index=100 不被怪遮挡。原技能 tab / 技能抽取 UI 已删除 |
+| Scenes | `lobby.gd` | 构筑大厅：羁绊页（3 选 1，显示加成数值；付费抽卡送 1 次免费刷新）/ 装备页（升级 + 里程碑词条三选一 + 满级精炼按钮）/ 池满替换与强制丢弃（池上限超额）；Tab 切页、z_index=100 不被怪遮挡。原技能 tab / 技能抽取 UI 已删除 |
 
 **数据管线**：`balance/data/*.yaml`（Python SSOT）→ `export_json.py` → `client/data/*.json`（Godot 原生读取，零依赖）。导出后由两端的效果键守卫锁定与 yaml 一致（§3.1）。
 
@@ -480,8 +480,8 @@ class_name SynergyEngine
 
 ### 9.1 测试基建
 
-- **Python**：274 用例（`cd balance && uv run pytest`；曲线锚点 / 经济 / 联动 / 策略 / 波内模拟 / 胜率复现 / 效果键守卫 / 对拍向量 / 设计意图与历史 / 报告与站点生成器）
-- **Godot headless**：33 套 `-s` 脚本测试，`tools/run_headless_tests.sh` 一键跑（合计 33 项：第 1 项是整工程 headless 启动 20 帧抓解析错误）
+- **Python**：280 用例（`cd balance && uv run pytest`；曲线锚点 / 经济 / 联动 / 策略 / 波内模拟 / 胜率复现 / 效果键守卫 / 对拍向量 / 设计意图与历史 / 报告与站点生成器）
+- **Godot headless**：34 套 `-s` 脚本测试，`tools/run_headless_tests.sh` 一键跑（合计 34 项：第 1 项是整工程 headless 启动 20 帧抓解析错误）
   —— `BuildState` 已解耦 `EventBus` autoload（改自有 signal `realm_devoured`，game_manager 桥接），headless 可测。
   二进制依次找 `$GODOT_BIN` → PATH 里的 `godot` → `~/Downloads` → `/Applications`（2026-12-13：Godot 搬家后旧默认路径失效）。
   提交时的 GDScript 编译检查 `.githooks/pre-commit`（`git config core.hooksPath .githooks` 启用）用的是同一条查找链——
@@ -644,7 +644,7 @@ autoload：`EventBus`、`SoundManager`、`SpriteAtlas`、`SparkleLitePresets`、
 | `validate.py` / `run_report.py` / `diag_paths.py` / `scan_params.py` | 入口脚本：校验与曲线表、蒙特卡洛、分体系诊断、扫参 |
 | `reports/` | 标准种子报告 + 静态站点生成器（`build_all.py` → `site/`），GitHub Actions 在 push 到 main 时重建并发布 |
 | `export_json.py` | yaml → `client/data/*.json` |
-| `tests/` | 274 用例：曲线锚点 / 经济 / 联动 / 策略 / 波内模拟 / 胜率复现 / 效果键守卫 / 对拍向量 / 设计意图与历史 / 报告生成器 |
+| `tests/` | 280 用例：曲线锚点 / 经济 / 联动 / 策略 / 波内模拟 / 胜率复现 / 效果键守卫 / 对拍向量 / 设计意图与历史 / 报告生成器 |
 
 **工具 `tools/`**：`run_headless_tests.sh`（客户端回归）、`gmcp/`（MCP 实测）、AI 素材脚本（`gen_art.py` / `gen_icons.py` /
 `gen_proc_art.py` + `art_prompts.yaml`）、`build_ui_font_subset.py`（界面字体子集）。
@@ -673,7 +673,7 @@ lobby / EventBus 的信号接到自己的处理函数上，`call_deferred("_star
 ```
 balance/data/*.yaml ─┬─ export_json.py ──▶ client/data/*.json ──▶ 客户端（事实源）
                      ├─ td_balance（loader / schemas）──▶ run_sim / wave_sim ──▶ reports/build_all.py ──▶ site/（GitHub Pages）
-                     └─ tests（pytest 274）：两端同式、效果键守卫、对拍向量、胜率复现、设计意图 / 历史、报告生成器
+                     └─ tests（pytest 280）：两端同式、效果键守卫、对拍向量、胜率复现、设计意图 / 历史、报告生成器
 ```
 
 改一个数值的完整回路：改 yaml → `uv run pytest` → `export_json.py` → `tools/run_headless_tests.sh` →
@@ -694,6 +694,6 @@ balance/data/*.yaml ─┬─ export_json.py ──▶ client/data/*.json ──
   `test_title_settings` / `test_ui_pause_polish`），但像素级叠字、遮挡、真实窗口的多宽高比渲染仍要靠探针起真实窗口 + 人眼看截图。
 - **模拟器与实机的已知差**：承压 / 致死性 2026-12-14 已经对齐（模拟器改成二维场地逐拍结算，站桩 / 会躲 / 后期满配 / 后期弱构筑
   四组和 Godot 实机对上，GDD §14.18；回血机制与后段伤害倍率 2026-12-14 晚换成节拍回复 + `enemy_damage.late.mult_table`，GDD §14.19），剩下的是：**英雄的打法只有两档**（`run_sim_flags.HERO_KITE`：会躲 = 默认、站桩；读数差一个数量级，
-  真人介于其间、校准按会躲所以真人大概率低于 58.8%）、金币弹承压系数是假设、新手策略会「卡池」、承伤几乎不决定生死（所以贪心选词条时只看输出——真人会不会为了生存放弃输出没验证，
+  真人介于其间、校准按会躲所以真人大概率低于 59.8%）、金币弹承压系数是假设、新手策略会「卡池」、承伤几乎不决定生死（所以贪心选词条时只看输出——真人会不会为了生存放弃输出没验证，
   GDD §14.16）——都在 `TODO.md` 各自的小节里。
 - **发布前要清的**：`addons/godot_mcp` + autoload `MCPGameBridge`；`game_manager` 里两处 `../UILayer/...` 相对路径。

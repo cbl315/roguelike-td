@@ -81,14 +81,14 @@ def test_immovable_removes_stagger():
     """不动如山：波内敌人免疫控制 → 受击不被僵直 / 击退，照原速贴身。
     一个打不死怪的弱英雄（6 攻）站到第 1 波：第一只怪 4.4s 进射程、边挨打边被击退僵直，约 10.3s 才贴身；
     免疫控制后 9.0s 就贴上了。英雄只有 30 血（第 1 波接触一下 35）→ 贴身那一下就死，死得早就等于贴得早。
-    （删吸血、加基线回复之后两边的读数各晚了 1.3 / 1.1 秒：节拍回血把挨第一下之后的血量撑了一点。）"""
+    （2026-12-17 前 20 波接触伤害 ×0.35 后两边读数顺延到 13.1 / 12.3 秒；节拍回血也撑了一点。）"""
     pc = PlayerCombat()
     pc.offense.atk = 6.0
     normal = rs._battle_outcome(pc, 1, P, 30.0, econ=ECON, challenge_mode="none")
     immovable = rs._battle_outcome(pc, 1, P, 30.0, deb={"id": "immovable", "debuff": {"immune_cc": True}},
                                    econ=ECON, challenge_mode="none")
     assert normal["hero_dead"] and immovable["hero_dead"]
-    assert abs(normal["hero_dead_at"] - 10.3) < 1e-6 and abs(immovable["hero_dead_at"] - 9.0) < 1e-6
+    assert abs(normal["hero_dead_at"] - 13.1) < 1e-6 and abs(immovable["hero_dead_at"] - 12.3) < 1e-6
     assert any(b.get("debuff", {}).get("immune_cc") for b in rs._load_debuff_pool())
 
 

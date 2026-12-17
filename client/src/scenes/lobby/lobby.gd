@@ -429,10 +429,34 @@ func _render_equipment_tab() -> void:
 	vbox.add_child(lv_label)
 	if maxed:
 		var maxed_label := Label.new()
-		maxed_label.text = "已达最高等级！"
+		maxed_label.text = "已达最高等级！可进行精炼（每项限一次，贵但超值）"
 		maxed_label.add_theme_color_override("font_color", Color(0.9, 0.85, 0.3))
-		maxed_label.add_theme_font_size_override("font_size", GameTheme.FS_XL)
+		maxed_label.add_theme_font_size_override("font_size", GameTheme.FS_LG)
+		maxed_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		vbox.add_child(maxed_label)
+		var refinements: Array = pools.equip_refinements()
+		for r in refinements:
+			var rid: String = str(r.get("id", ""))
+			var rname: String = str(r.get("name", rid))
+			var rcost: float = float(r.get("cost", 0.0))
+			var rdesc: String = str(r.get("desc", pools._effect_to_text(r.get("effect", {}))))
+			var owned: bool = build.equip_refinements.has(rid)
+			var rbtn := Button.new()
+			if owned:
+				rbtn.text = "【已精炼】%s\n%s" % [rname, rdesc]
+				rbtn.disabled = true
+			else:
+				rbtn.text = "精炼：%s（%d 金）\n%s" % [rname, int(rcost), rdesc]
+				rbtn.disabled = build.gold < rcost
+				rbtn.pressed.connect(_on_buy_refinement.bind(rid))
+			rbtn.custom_minimum_size = Vector2(0, 64)
+			rbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			rbtn.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+			if owned:
+				rbtn.add_theme_color_override("font_disabled_color", Color(0.55, 0.9, 0.65))
+			vbox.add_child(rbtn)
+		if not refinements.is_empty():
+			vbox.add_child(HSeparator.new())
 	else:
 		# 下级奖励
 		var reward: Dictionary = pools.equip_level_reward(next_level)
@@ -490,6 +514,19 @@ func _clean_reward(reward: Dictionary) -> Dictionary:
 		if k != "level" and k != "milestone" and k != "milestone_guaranteed_positive":
 			out[k] = reward[k]
 	return out
+
+
+## +24 后精炼：买一项（一次性），面板保持打开可连续购买
+func _on_buy_refinement(refinement_id: String) -> void:
+	var result: Dictionary = build.buy_refinement(refinement_id)
+	if not result.has("id"):
+		if str(result.get("error", "")) == "gold":
+			_info_label.text = "金币不足，无法精炼 %s" % refinement_id
+		return
+	SoundManager.play("breakthrough", -4.0)
+	_info_label.text = "◆ 精炼成功：%s" % str(result.get("name", refinement_id))
+	# 面板保持打开（刷新金币 / 已精炼状态；英雄属性在大厅关闭时刷新）
+	_render()
 
 
 ## M3: 装备升级

@@ -406,6 +406,11 @@ class SimpleStrategy(Strategy):
         """里程碑三选一（会玩的）：只看输出增益，一张净正的都没有才按金币估值（见 affix_dps_gain）。"""
         if not options:
             return None
+        # 不重复拿同一条词条（会玩的不会把同一条诅咒叠三张；第二次起改看其它候选）
+        owned = set(getattr(state, "equip_affix_ids", []))
+        fresh = [a for a in options if a.id not in owned]
+        if fresh:
+            options = fresh
         full = full_build_projection(state, pools)
         base = build_power(full, pools)
         gains = {a.id: affix_dps_gain(a, full, pools, base) for a in options}
@@ -548,9 +553,11 @@ class SimpleStrategy(Strategy):
 
     ## ── 装备 ──
     def _try_equipment(self, state, pools, econ, wave, wave_params, do) -> str:
-        """返回 "bought"（已升级，继续循环）/ "save"（攒钱等装备）/ "skip"（这轮去抽羁绊）。"""
-        if state.equip_level >= pools.equip_max_level() or not self.want_equipment(state):
+        """返回 "bought"（已升级/精炼，继续循环）/ "save"（攒钱等装备）/ "skip"（这轮去抽羁绊）。"""
+        if not self.want_equipment(state):
             return "skip"
+        if state.equip_level >= pools.equip_max_level():
+            return self._try_refinement(state, pools, wave, do)
         safe = self._dps_safe(state, pools, wave, wave_params)
         if self.requires_safety() and not safe and state.equip_level >= EARLY_EQUIP_RUSH:
             return "skip"   # DPS 不安全：先保命，钱投羁绊
@@ -578,6 +585,35 @@ class SimpleStrategy(Strategy):
         do(Action(ActionType.UPGRADE_EQUIP, cost=cost, detail=detail))
         return "bought"
 
+    ## ── 精炼（+24 之后；一次性、贵但超值）──
+    def pick_refinement(self, state, pools: RoguePools):
+        """从可用且买得起的精炼里挑一个；返回 refinement dict 或 None。"""
+        bought = set(state.equip_refinements)
+        for r in pools.equip_refinements():
+            rid = str(r.get("id", ""))
+            if rid in bought:
+                continue
+            if float(r.get("cost", 0.0)) <= state.gold:
+                return r
+        return None
+
+    def _try_refinement(self, state, pools: RoguePools, wave: int, do) -> str:
+        if state.equip_level < pools.equip_max_level():
+            return "skip"
+        r = self.pick_refinement(state, pools)
+        if r is None:
+            return "skip"
+        cost = float(r.get("cost", 0.0))
+        if cost <= 0.0 or not state.spend(cost):
+            return "skip"
+        rid = str(r.get("id", ""))
+        state.equip_refinements.append(rid)
+        eff = dict(r.get("effect", {}))
+        if eff:
+            state.accumulated_effects.append(eff)
+        do(Action(ActionType.REFINE_EQUIP, cost=cost, detail=str(r.get("name", rid))))
+        return "bought"
+
     def _dps_safe(self, state, pools, wave, wave_params) -> bool:
         wp = wave_params or _DEFAULT_WAVES
         return player_dps(state, pools) >= required_dps(wave, wp) * SAFETY_MARGIN
@@ -600,12 +636,40 @@ class SimpleStrategy(Strategy):
 
     def _worth_replacing(self, offer, state, pools) -> bool:
         """池满时这张卡值不值得进来：不占格（种子）；或拿下它能凑满一个境界（吞噬后腾出格数）；
-        或池里有不心疼的卡可丢。不凑满境界的卡要挤掉一张当前境界要用的卡——不如关面板等下一波的新候选；
-        符文池满时一律不进（换掉一张符文没有意义）。"""
+        或池里有不心疼的卡可丢。符文路径（generic_*）也按当前境界推进：池里全是符文卡时，
+        允许用另一条符文路径的卡换进来（否则三条符文路各自卡一半永远凑不满——2026-12-17）。"""
         if self._no_slot(offer, state, pools) or self._completes_realm(offer, state, pools):
             return True
         if pools._bond_to_set.get(offer.id, "") == "generic":
-            return False
+            # 找到这张符文属于哪条符文路径的当前境界（还没进 path_realm 的按第 0 境）
+            offer_path = ""
+            offer_need: set[str] = set()
+            for p in pools.paths:
+                idx = state.path_realm.get(p.id, 0)
+                if idx < len(p.realms) and offer.id in p.realms[idx].bonds:
+                    offer_path = p.id
+                    offer_need = set(p.realms[idx].bonds)
+                    break
+            if not offer_path:
+                return False
+            # 只接受离凑满最近的符文路径的卡；池里必须有一张别的卡可丢（同路径换卡没进展）
+            missing = {}
+            for p in pools.paths:
+                if not p.id.startswith("generic_"):
+                    continue
+                idx = state.path_realm.get(p.id, 0)
+                if idx >= len(p.realms):
+                    continue
+                miss = set(p.realms[idx].bonds) - set(state.bond_pool)
+                if miss:
+                    missing[p.id] = miss
+            if offer_path in missing:
+                focus = min(missing, key=lambda pid: (len(missing[pid]), list(missing).index(pid)))
+                if focus != offer_path:
+                    return False
+            # 只和另一条符文路径的卡互换（不挤掉体系卡）；否则换同路径卡没有进展
+            return any(b not in offer_need and pools._bond_to_set.get(b, "") == "generic"
+                       for b in state.bond_pool)
         needed_now: set[str] = set()
         for pid, idx in state.path_realm.items():
             if not pid.startswith("generic_"):
@@ -709,6 +773,17 @@ class NoviceStrategy(SimpleStrategy):
         if pools.rng.float() < 0.3:
             return pools.rng.choice(offers)
         return super().pick_offer(offers, needed, pools)
+
+    def pick_refinement(self, state, pools: RoguePools):
+        bought = set(state.equip_refinements)
+        avail = [r for r in pools.equip_refinements()
+                 if str(r.get("id", "")) not in bought and float(r.get("cost", 0.0)) <= state.gold]
+        if not avail:
+            return None
+        # 新手：30% 乱选，其余挑最便宜买得起的（先买得起再说）
+        if pools.rng.float() < 0.3:
+            return pools.rng.choice(avail)
+        return min(avail, key=lambda r: float(r.get("cost", 0.0)))
 
     def pick_affix(self, options: list, state, wave: int, pools: RoguePools):
         """新手：30% 概率在三选一里乱选（可能误拿诅咒）；其余按金币估值——看到金币加成就拿，

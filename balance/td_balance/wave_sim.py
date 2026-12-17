@@ -16,7 +16,7 @@
                     金币挑战怪：飘在英雄射程 0.7 倍处，每 2.6s 朝英雄扔一枚金币弹
   enemy.gd          移速 普通 120 / 精英 90 / Boss 60，贴身距离 28 / 32 / 36，贴上后各自冷却 1.0s 再打一次；
                     接触伤害 (30 + 5×波次) / 精英 (40 + 5×波次) / Boss (60 + 10×波次)，再乘这一波的 enemy_damage_mult
-                    （前 20 波 enemy_damage.early.mult=0.82；第 21 波起 enemy_damage.late.mult_table 逐波放大），Boss 血 <50% 狂暴（移速 ×1.4、伤害 ×1.5）；
+                    （前 20 波 enemy_damage.early.mult=0.35；第 21 波起 enemy_damage.late.mult_table 逐波放大），Boss 血 <50% 狂暴（移速 ×1.4、伤害 ×1.5）；
                     受击硬直：每 0.4s 最多一次，僵直 0.12s（暴击 0.22s）+ 击退约 10px（暴击 21px、精英 ×0.7），
                     僵直里不移动、不攻击、接触冷却也不走；Boss / 挑战怪 / 不动如山免疫；
                     远程怪停在 330px 外（近于 220px 后撤），每 2.8s 吐弹（接触伤害 ×0.8、480px/s、瞄准发射瞬间英雄的位置）；
@@ -334,6 +334,9 @@ class Hero:
     healing_mult: float = 1.0           # 禁疗之印：所有回血 ×it
     regen_per_5s: float = 0.0           # 节拍回复（run_sim 传进来的已含英雄自带的基线；这里手搓的 Hero 默认没有）
     heal_on_kill_pct: float = 0.0       # 圣泉
+    lifesteal_pct: float = 0.0          # 精炼「嗜血」：造成伤害转生命
+    lifesteal_cap_pct_per_sec: float = 0.0   # 精炼：每秒吸血上限（占 max_hp 比例）
+    dodge_chance: float = 0.0           # 精炼「幻步」：闪避占比（模拟按期望减伤）
     hp_loss_per_5s: float = 0.0         # 诅咒「焚天」
     contact_loss_pct: float = 0.0       # Boss Debuff「反噬之力」：每次接触事件扣最大生命 %
     kite: bool = False
@@ -343,14 +346,20 @@ class _HeroTrack:
     """一波里英雄血量的账本。"""
 
     __slots__ = ("hp", "max_hp", "mitigation", "regen", "heal_on_kill",
-                 "hp_loss", "contact_loss", "vulnerable_until", "min_hp", "damage", "healed", "hits")
+                 "hp_loss", "contact_loss", "vulnerable_until", "min_hp", "damage", "healed", "hits",
+                 "lifesteal_pct", "lifesteal_cap", "healing_mult", "ls_window")
 
     def __init__(self, hero: Hero):
         self.hp = hero.hp
         self.max_hp = hero.max_hp
-        self.mitigation = (1.0 - hero.damage_reduction) * (1.0 + hero.dmg_taken_mult)
+        dodge_mult = max(0.0, 1.0 - min(0.75, hero.dodge_chance))
+        self.mitigation = (1.0 - hero.damage_reduction) * (1.0 + hero.dmg_taken_mult) * dodge_mult
         self.regen = hero.max_hp * hero.regen_per_5s * hero.healing_mult / 5.0
         self.heal_on_kill = hero.max_hp * hero.heal_on_kill_pct * hero.healing_mult
+        self.lifesteal_pct = hero.lifesteal_pct
+        self.lifesteal_cap = hero.max_hp * hero.lifesteal_cap_pct_per_sec
+        self.healing_mult = hero.healing_mult
+        self.ls_window = []
         self.hp_loss = hero.max_hp * hero.hp_loss_per_5s / 5.0
         self.contact_loss = hero.max_hp * hero.contact_loss_pct
         self.vulnerable_until = 0.0
@@ -382,6 +391,21 @@ class _HeroTrack:
         if added > 0.0:
             self.hp += added
             self.healed += added
+
+    def lifesteal(self, damage: float, t: float) -> None:
+        """精炼「嗜血」：按实际打掉的血回血；1 秒滑动窗口不超过最大生命×cap。"""
+        if self.lifesteal_pct <= 0.0 or damage <= 0.0 or self.lifesteal_cap <= 0.0:
+            return
+        while self.ls_window and t - self.ls_window[0][0] >= 1.0:
+            self.ls_window.pop(0)
+        spent = sum(x[1] for x in self.ls_window)
+        budget = max(0.0, self.lifesteal_cap - spent)
+        if budget <= 0.0:
+            return
+        raw = min(damage * self.lifesteal_pct, budget)
+        if raw > 0.0:
+            self.ls_window.append([t, raw])
+            self.heal(raw * self.healing_mult)
 
     def track(self) -> None:
         if self.hp < self.min_hp:
@@ -596,7 +620,9 @@ def _simulate_wave(count: int, unit_hp: float, reward: float, duration: float, *
         u.hp -= dmg
         if from_projectile:
             projectile_damage += dmg
-            mirror_hit()               # 弹道命中不再回血（吸血 2026-12-14 删除，换成节拍回复）
+            if hr is not None and hr.lifesteal_pct > 0.0:
+                hr.lifesteal(removed, t)   # 精炼「嗜血」：按实际打掉的血回血（有每秒上限）
+            mirror_hit()               # 旧吸血 2026-12-14 删除；现在只有精炼「嗜血」能回血
         if u.is_boss and not u.phase2 and u.hp < u.max_hp * BOSS_PHASE2_HP:
             u.phase2 = True            # 狂暴：移速 ×1.4、接触伤害 ×1.5（弹幕间隔在下一发时收短）
             u.speed *= BOSS_PHASE2_SPEED

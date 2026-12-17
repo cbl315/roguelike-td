@@ -19,6 +19,7 @@ class ActionType(str, Enum):
     BOND_REROLL = "bond_reroll"      # 抽卡内的免费刷新
     REFUND_DRAW = "refund_draw"      # 池满且没有更优的卡 → 取消替换，原额退款
     UPGRADE_EQUIP = "upgrade_equip"  # 升装备（逐级收入；里程碑出词条）
+    REFINE_EQUIP = "refine_equip"    # +24 后精炼（贵的一次性强化）
     DEVOUR = "devour"                # 境界吞噬（自动、免费）
     DISCARD_BOND = "discard_bond"    # 池上限被压到持有数以下后被迫丢弃超额羁绊（2026-12-13 起现行词条池里没有词条动池上限）
 
@@ -44,6 +45,7 @@ class PlayerState:
     # 装备里程碑词条（持续类 effect）与已选 id（联动 equipment_affix 触发用）
     equip_affixes: list[dict] = field(default_factory=list)
     equip_affix_ids: list[str] = field(default_factory=list)
+    equip_refinements: list[str] = field(default_factory=list)   # 已购买的精炼 id（+24 后）
     equip_guard_cleared: int = 0   # 装备里程碑守卫已通过级（5/10/15/20）
     bond_pool_capacity: int = 10
     bonds_drawn: int = 0                   # 本局已抽羁绊次数（递增成本，整局累计不清零）

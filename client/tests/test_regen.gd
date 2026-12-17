@@ -45,15 +45,16 @@ func _run_units() -> void:
 	var st := CombatStats.new()
 	_check(is_equal_approx(st.regen_per_5s, 0.01) and is_equal_approx(CombatStats.BASE_REGEN_PCT_PER_5S, 0.01),
 		"裸构筑每 5 秒回复 1% 最大生命", "regen=%s" % str(st.regen_per_5s))
-	_check(not ("lifesteal_pct" in st), "CombatStats 没有 lifesteal_pct 字段")
+	_check(is_equal_approx(st.lifesteal_pct, 0.0) and is_equal_approx(st.dodge_chance, 0.0),
+		"裸构筑没有吸血 / 闪避（字段存在，默认 0）", "ls=%s dodge=%s" % [str(st.lifesteal_pct), str(st.dodge_chance)])
 	EffectResolver.accumulate(st, {"hp_regen_pct_per_5s": 0.01, "core_hp_loss_per_5s": 0.01})
 	_check(is_equal_approx(st.regen_per_5s, 0.02) and is_equal_approx(st.core_hp_loss_per_5s, 0.01),
 		"生机核心 +1% 叠在基线上 → 2%；焚天的流失是另一本账", "regen=%s loss=%s" % [str(st.regen_per_5s), str(st.core_hp_loss_per_5s)])
 	var resolver_src: String = FileAccess.get_file_as_string("res://src/core/effect_resolver.gd")
 	var gm_src: String = FileAccess.get_file_as_string("res://src/systems/game_manager.gd")
 	var pools_src: String = FileAccess.get_file_as_string("res://src/core/rogue_pools.gd")
-	_check(not resolver_src.contains("lifesteal") and not gm_src.contains("lifesteal") and not pools_src.contains("吸血 %s"),
-		"效果解析 / game_manager / 词条文案里都没有吸血了")
+	_check(resolver_src.contains("lifesteal_pct") and gm_src.contains("_apply_lifesteal") and pools_src.contains("吸血 %s"),
+		"吸血只由 +24 精炼「嗜血」提供（解析 / game_manager / 文案都接上了）")
 
 	print("\n[测试2] 数据：没有吸血，四个来源给的是回复")
 	var syn_raw: String = FileAccess.get_file_as_string("res://data/synergies.json")

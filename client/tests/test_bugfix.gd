@@ -72,7 +72,7 @@ func _init():
 	EffectResolver.accumulate(stats2, {"hp_pct_delta": 0.30, "hp_regen_pct_per_5s": 0.07, "damage_reduction_delta": 0.10})
 	# 吸血 2026-12-14 删除（GDD §14.19）：CombatStats 没有这个字段，回血叠在英雄自带的基线上
 	if stats2.hp_pct_bonus > 0.0 and is_equal_approx(stats2.regen_per_5s, 0.08) and stats2.damage_reduction > 0.0 \
-			and not ("lifesteal_pct" in stats2):
+			and is_equal_approx(stats2.lifesteal_pct, 0.0) and is_equal_approx(stats2.dodge_chance, 0.0):
 		print("  ✅ PASS: hp=%.2f regen=%.2f dr=%.2f" % [stats2.hp_pct_bonus, stats2.regen_per_5s, stats2.damage_reduction])
 		passed += 1
 	else:

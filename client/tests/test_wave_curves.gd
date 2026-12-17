@@ -139,8 +139,8 @@ func _init():
 			", ".join(late_bad), f16, f20, f21, worst, climb, f28])
 		failed += 1
 
-	# ── 测试 6：敌人伤害倍率（enemy_damage：前 20 波 early ×0.82，其后 late 逐波表）──
-	print("\n[测试6] 敌人伤害：w1–20 ×0.82（新手护栏）；第 21 波起逐波放大，相邻两波 ×1.2446，第 30 波 10.75")
+	# ── 测试 6：敌人伤害倍率（enemy_damage：前 20 波 early ×0.35；21–27 缓冲、28–30 终局压力）──
+	print("\n[测试6] 敌人伤害：w1–20 ×0.35；21–27 缓冲，28–30 终局压力（相邻两波 ×1.2446）")
 	var dmg_json: Dictionary = params.get("enemy_damage", {})
 	var early: Dictionary = dmg_json.get("early", {})
 	var early_mult: float = float(early.get("mult", 1.0))
@@ -153,15 +153,20 @@ func _init():
 			dmg_bad.append("w%d" % w)
 	if dmg_table.size() != 10:
 		dmg_bad.append("表项 %d 个（应为 10）" % dmg_table.size())
-	if not is_equal_approx(early_mult, 0.82) or early_until != 20:
+	if not is_equal_approx(early_mult, 0.35) or early_until != 20:
 		dmg_bad.append("early=%s" % str(early))
-	for w in range(21, 30):
-		if absf(WaveCurves.enemy_damage_mult(w + 1) / WaveCurves.enemy_damage_mult(w) - 1.2446) > 5e-4:
+	for w in range(21, 27):
+		if absf(WaveCurves.enemy_damage_mult(w + 1) / WaveCurves.enemy_damage_mult(w) - 1.2446) > 2e-3:
 			dmg_bad.append("w%d→%d 非等比" % [w, w + 1])
-	if dmg_bad.is_empty() and is_equal_approx(WaveCurves.enemy_damage_mult(1), 0.82) \
-			and is_equal_approx(WaveCurves.enemy_damage_mult(20), 0.82) \
-			and is_equal_approx(WaveCurves.enemy_damage_mult(21), 1.5) \
-			and is_equal_approx(WaveCurves.enemy_damage_mult(30), 10.75):
+	for w in range(28, 30):
+		if absf(WaveCurves.enemy_damage_mult(w + 1) / WaveCurves.enemy_damage_mult(w) - 1.2446) > 2e-3:
+			dmg_bad.append("w%d→%d 非等比" % [w, w + 1])
+	if dmg_bad.is_empty() and is_equal_approx(WaveCurves.enemy_damage_mult(1), 0.35) \
+			and is_equal_approx(WaveCurves.enemy_damage_mult(20), 0.35) \
+			and is_equal_approx(WaveCurves.enemy_damage_mult(21), 0.225) \
+			and is_equal_approx(WaveCurves.enemy_damage_mult(27), 0.836) \
+			and is_equal_approx(WaveCurves.enemy_damage_mult(28), 7.773) \
+			and is_equal_approx(WaveCurves.enemy_damage_mult(30), 12.04):
 		print("  ✅ PASS: w20 ×%.2f，w21 ×%.2f，w25 ×%.2f，w30 ×%.2f" % [
 			WaveCurves.enemy_damage_mult(20), WaveCurves.enemy_damage_mult(21),
 			WaveCurves.enemy_damage_mult(25), WaveCurves.enemy_damage_mult(30)])

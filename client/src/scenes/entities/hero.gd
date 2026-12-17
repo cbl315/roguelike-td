@@ -28,6 +28,7 @@ var _stats: CombatStats = null
 var _juice := Juice.new()
 var _prev_pos: Vector2 = Vector2.ZERO   # 上一帧位置（计算移动速度比）
 var _fire_rng := RandomNumberGenerator.new()   # 暴击掷骰专用（_ready 里 randomize）
+var _dodge_rng := RandomNumberGenerator.new()  # 精炼「幻步」闪避掷骰（独立随机序列）
 
 ## 房间边界（由 game_manager 设置）
 var room_rect: Rect2 = GameConst.ROOM_RECT
@@ -42,6 +43,7 @@ func _ready() -> void:
 	_update_priority_label()
 	_prev_pos = global_position
 	_fire_rng.randomize()
+	_dodge_rng.randomize()
 
 
 func set_enemies(enemies: Array) -> void:
@@ -68,6 +70,9 @@ func play_attack_fx() -> void:
 func take_damage(amount: float) -> void:
 	if _dmg_cooldown > 0.0:
 		return   # 全局无敌帧内，不受伤
+	# 精炼「幻步」：按概率完全闪避一次受击（不消耗无敌帧，也不回血）
+	if _stats != null and _stats.dodge_chance > 0.0 and _dodge_rng.randf() < _stats.dodge_chance:
+		return
 	current_hp = maxf(0.0, current_hp - _mitigated(amount))
 	hp_changed.emit(current_hp, max_hp)
 	_juice.play_flash()

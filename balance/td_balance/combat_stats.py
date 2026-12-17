@@ -36,6 +36,10 @@ class Survival:
     dmg_taken_mult: float = 0.0     # 受伤倍率（诅咒「血祭」+25% → ×1.25，与减伤相乘）
     core_hp_loss_per_5s: float = 0.0  # 每 5s 流失生命（占 max_hp 比例；诅咒「焚天」）
     heal_on_kill_pct: float = 0.0   # 击杀回血（占 max_hp 比例；「圣泉」）
+    # 精炼机制（2026-12-17）：吸血 / 闪避
+    lifesteal_pct: float = 0.0      # 造成伤害转为生命的比例
+    lifesteal_cap_pct_per_sec: float = 0.0   # 每秒吸血上限（占 max_hp 比例）
+    dodge_chance: float = 0.0       # 闪避概率 0..0.75
     # 基础属性增益（百分比，用于 all_stats_pct_delta）
     _hp_pct_bonus: float = 0.0      # hp_pct_delta 累积 → 放大 max_hp
 
@@ -151,6 +155,12 @@ class PlayerCombat:
             o.projectile_count = max(1, o.projectile_count + int(val))
         elif key == "hp_regen_pct_per_5s":
             s.regen_per_5s += val
+        elif key == "lifesteal_pct":
+            s.lifesteal_pct += val
+        elif key == "lifesteal_cap_pct_per_sec":
+            s.lifesteal_cap_pct_per_sec += val
+        elif key == "dodge_chance":
+            s.dodge_chance = min(0.75, max(0.0, s.dodge_chance + val))
         # 经济 → Economy
         elif key == "gold_mult":
             e.gold_mult += val              # gold_mult 初值 1.0，增量累加

@@ -42,8 +42,9 @@ var pools: RoguePools = null
 var synergy_engine: SynergyEngine = null  # 联动引擎
 const SYNERGY_PREVIEW_ARMOR := 20.0   # 联动输出对照按敌人护甲算（enemy.gd 护甲恒定 20）
 var active_synergies: Array = []       # 当前已触发的联动（缓存，供 UI 显示）
-var equip_level: int = 0               # 装备等级 0-9
+var equip_level: int = 0               # 装备等级（0..max_level）
 var equip_affixes: Array = []          # 里程碑抽到的词条 [{id, name, polarity, effect}]
+var equip_refinements: Array = []      # +24 后已购买的精炼 id（每种一次）
 
 # 抽羁绊成本：30 + 10×已抽次数，上限 60；每波前 6 张按这个价，超出后每张 +100，下一波重置，
 # 原价额度从 w18 起每波 +1（GDD §4.4 / DESIGN L145,L158；每波节流见 GDD §14.8）
@@ -440,6 +441,28 @@ func equip_upgrade() -> Dictionary:
 		milestone_options = pools.draw_milestone_affix_options(gp, 3)
 	changed.emit()
 	return {"level": equip_level, "cost": cost, "reward": clean_reward, "milestone_options": milestone_options}
+
+
+## +24 后精炼：一次性购买，效果进持续效果池（与装备词条/境界奖励同一套解析）。
+## 返回 {id, name, cost, effect}；失败返回 {error: "locked"|"owned"|"gold"|"unknown"}。
+func buy_refinement(refinement_id: String) -> Dictionary:
+	if pools == null or equip_level < pools.equip_max_level():
+		return {"error": "locked"}
+	if equip_refinements.has(refinement_id):
+		return {"error": "owned"}
+	var def: Dictionary = pools.equip_refinement(refinement_id)
+	if def.is_empty():
+		return {"error": "unknown"}
+	var cost: float = float(def.get("cost", 0.0))
+	if not spend(cost):
+		return {"error": "gold"}
+	equip_refinements.append(refinement_id)
+	var eff: Dictionary = (def.get("effect", {}) as Dictionary).duplicate()
+	if not eff.is_empty():
+		accumulated_effects.append(eff)
+		_refresh_bond_pool_capacity()
+	changed.emit()
+	return {"id": refinement_id, "name": def.get("name", ""), "cost": cost, "effect": eff}
 
 
 ## 装备里程碑守卫被击杀 → 解锁该里程碑（下一次 equip_upgrade 正常通过并出词条）

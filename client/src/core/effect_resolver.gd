@@ -65,6 +65,12 @@ static func _apply(stats, key: String, val) -> void:
 			stats.heal_on_kill_pct += v
 		"core_hp_loss_per_5s":
 			stats.core_hp_loss_per_5s += v
+		"lifesteal_pct":
+			stats.lifesteal_pct += v
+		"lifesteal_cap_pct_per_sec":
+			stats.lifesteal_cap_pct_per_sec += v
+		"dodge_chance":
+			stats.dodge_chance = minf(0.75, maxf(0.0, stats.dodge_chance + v))
 		"final_dmg_per_devour":
 			stats.final_dmg_per_devour += v   # 词条「吞噬共鸣」：BuildState.assemble_stats 按已吞噬境数折算进 final 乘区
 		# 其余 key 不进 CombatStats：经济/结构类由 BuildState._sum_effect 汇总

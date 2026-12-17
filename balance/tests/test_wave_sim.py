@@ -284,25 +284,25 @@ def test_boss_wave_structure_matches_client():
     assert not o["cleared"] and o["boss_killed"] and len(o["leftover"]) == 1
     assert o["kills"] == 28 and abs(o["kill_gold"] - 142.85) < 1e-6   # 26 + 2 只挑战怪（0 金）
     assert o["challenge_killed"] == 2 and o["challenge_success"]
-    # 英雄满血：只吃到 Boss 弹幕一下（(60 + 10×10) × 0.35 × 0.82 = 45.92）——秒怪的构筑贴不上身。
+    # 英雄满血：只吃到 Boss 弹幕一下（(60 + 10×10) × 0.35 × 0.35 = 19.6）——秒怪的构筑贴不上身。
     # 挨打后节拍回复（英雄自带每 5 秒 1% = 每秒 2）把血补回上限 1000
     assert o["hero_hits"] == {"contact": 0, "spit": 0, "barrage": 1, "coin": 0} and abs(o["hero_hp"] - 1000.0) < 1e-6
     # 波内最低点 = 挨打那一拍之后：带波间结算的超时波也保留着（波间那本账从波末血量起算，不能盖掉它）
-    assert abs(o["hero_min_hp"] - 954.28) < 0.05 and not o["cleared"]
+    assert abs(o["hero_min_hp"] - 980.6) < 0.05 and not o["cleared"]
 
 
 def test_stationary_hero_dies_when_swarmed_at_wave_ten():
     """站桩英雄的血量按实机规则结算，血量归零才死——没有 25% 保底，也没有「漏得多就打到残血」。
     什么都不买的英雄（基础 50 攻）站到第 10 波：第一只怪 4.4 秒进射程、约 7.9 秒贴身，之后被围住，
-    每秒最多挨 3.33 下（全局 0.3 秒无敌帧），18.8 秒阵亡：一共吃到 14 下接触和 2 下 Boss 弹幕，
-    合计 1141.44（前 20 波接触伤害 ×0.82，2026-12-15）。"""
+    每秒最多挨 3.33 下（全局 0.3 秒无敌帧），24.1 秒阵亡：一共吃到 30 下接触和 2 下 Boss 弹幕，
+    合计 1047.2（前 20 波接触伤害 ×0.35，2026-12-17）。"""
     o = rs._battle_outcome(PlayerCombat(), 10, P, 1000.0, econ=ECON, challenge_mode="none")
     assert not o["cleared"] and o["hero_dead"] and o["hero_hp"] <= 0.0
-    assert abs(o["hero_dead_at"] - 18.8) < 1e-6
-    assert o["hero_hits"] == {"contact": 14, "spit": 0, "barrage": 2, "coin": 0}
-    assert abs(o["hero_damage"] - 1141.44) < 1e-6                 # > 1000：最后一下打穿
-    assert o["contact_peak"] == 8 and o["kills"] == 2
-    assert not o["boss_killed"] and len(o["leftover"]) == 15
+    assert abs(o["hero_dead_at"] - 24.1) < 1e-6
+    assert o["hero_hits"] == {"contact": 30, "spit": 0, "barrage": 2, "coin": 0}
+    assert abs(o["hero_damage"] - 1047.2) < 1e-6                  # > 1000：最后一下打穿
+    assert o["contact_peak"] == 12 and o["kills"] == 2
+    assert not o["boss_killed"] and len(o["leftover"]) == 21
 
 
 def _b1_pc() -> PlayerCombat:
@@ -328,15 +328,15 @@ def _play_build(pc: PlayerCombat, first: int, waves: int) -> list[dict]:
 def test_kiting_hero_outlasts_standing_still(monkeypatch):
     """会躲的英雄（run_sim_flags.HERO_KITE）：每 0.1 秒在 16 个方向里挑一个，让 0.5 秒后离最近的怪最远
     （400px 之内才算威胁、贴墙扣分），周围没怪就回到房间中央。同一个弱构筑 B1 从第 6 波起：
-    站桩第 8 波 1.0 秒被残怪围死；会躲的第 6–10 波打完血量 1000 / 936.6 / 914.0 / 522.0 / 129.5
-    （前 20 波接触伤害 ×0.82 后，2026-12-15 重测；英雄自带每 5 秒回 1%）。"""
+    站桩第 8 波 31.0 秒被残怪围死；会躲的第 6–10 波打完血量 1000 / 989.2 / 992.8 / 837.5 / 710.1
+    （前 20 波接触伤害 ×0.35 后，2026-12-17 重测；英雄自带每 5 秒回 1%）。"""
     stand = _play_build(_b1_pc(), 6, 3)
-    assert stand[-1]["hero_dead"] and abs(stand[-1]["hero_dead_at"] - 1.0) < 1e-6 and len(stand) == 3
+    assert stand[-1]["hero_dead"] and abs(stand[-1]["hero_dead_at"] - 31.0) < 1e-6 and len(stand) == 3
 
     monkeypatch.setattr(run_sim_flags, "HERO_KITE", True)
     kite = _play_build(_b1_pc(), 6, 5)
     assert len(kite) == 5 and not any(o["hero_dead"] for o in kite)
-    assert [round(o["hero_hp"], 1) for o in kite] == [1000.0, 936.6, 914.0, 522.0, 129.5]
+    assert [round(o["hero_hp"], 1) for o in kite] == [1000.0, 989.2, 992.8, 837.5, 710.1]
     # 会躲的代价：怪积得多（第 10 波打完场上 50 只，站桩的第 6 波打完才 5 只）
     assert [len(o["leftover"]) for o in kite] == [8, 13, 20, 29, 50]
     assert all(o["contact_peak"] <= 18 for o in kite)
@@ -414,13 +414,13 @@ def test_iframes_cap_incoming_hits_at_one_per_point_three_seconds():
 def test_hero_takes_damage_only_after_enemies_reach_it():
     """只漏最后出生、还在路上的几只：怪没走到就不掉血（原先「漏 1 只 = 常规压力」的抽象删掉了）。
     第 4 波单发 72、每只两发：杀 11 只，3 只还在路上（离英雄 346 / 470 / 869px），英雄只挨了一下贴身
-    （(30 + 5×4) × 0.82 = 41）。"""
+    （(30 + 5×4) × 0.35 = 17.5）。"""
     pc = PlayerCombat()
     pc.offense.atk = 84.3
     o = rs._battle_outcome(pc, 4, P, 1000.0, econ=ECON, challenge_mode="none")
     assert not o["cleared"] and o["kills"] == 11 and len(o["leftover"]) == 3
     assert all(u.d > u.stop for u in o["leftover"])
-    assert o["hero_hp"] == 959.0 and o["hero_hits"] == {"contact": 1, "spit": 0, "barrage": 0, "coin": 0}
+    assert o["hero_hp"] == 982.5 and o["hero_hits"] == {"contact": 1, "spit": 0, "barrage": 0, "coin": 0}
 
 
 def test_regen_recovers_hp_lost_in_earlier_waves():
@@ -573,11 +573,11 @@ def test_mirror_drain_bypasses_mitigation_and_stays_in_the_hp_ledger():
     # 掉的血 = 镜面 + 挨打 − 回血（英雄自带的节拍回复）
     assert abs((1000.0 - o["hero_hp"]) - (o["mirror_drain"] + o["hero_damage"] - o["hero_heal"])) < 1e-6
     assert o["hero_heal"] > 0.0
-    # 回复关掉：镜面 125 + Boss 弹幕一下 45.92（160 × 0.35 × 0.82），实打实扣掉
+    # 回复关掉：镜面 125 + Boss 弹幕一下 19.6（160 × 0.35 × 0.35），实打实扣掉
     pc = _strong_pc()
     pc.survival.regen_per_5s = 0.0
     plain = rs._battle_outcome(pc, 10, P, 1000.0, deb=deb, econ=ECON)
-    assert abs(plain["hero_hp"] - (1000.0 - 125.0 - 45.92)) < 1e-6 and plain["hero_heal"] == 0.0
+    assert abs(plain["hero_hp"] - (1000.0 - 125.0 - 19.6)) < 1e-6 and plain["hero_heal"] == 0.0
     assert rs._battle_outcome(pc, 10, P, 1000.0, econ=ECON)["mirror_drain"] == 0.0
 
 
@@ -585,26 +585,27 @@ def test_mirror_drain_bypasses_mitigation_and_stays_in_the_hp_ledger():
 
 
 def test_late_enemy_damage_mult_follows_the_table():
-    """第 1–20 波敌人伤害统一 ×0.82（2026-12-15 校准：新手前中期存活护栏）；
-    第 21 波起按 late.mult_table：1.5 → 10.75（相邻两波 ×1.2446）。yaml、WaveParams 默认值、客户端 JSON 同源。"""
+    """第 1–20 波敌人伤害统一 ×0.35（2026-12-17 校准：新手前中期存活护栏）；第 21–27 波 ×0.15 缓冲、28–30 波保留终局压力
+    （大跳变后 28→30 仍相邻 ×1.2446）。yaml、WaveParams 默认值、客户端 JSON 同源。"""
     mult = curves.enemy_damage_mult
-    assert [mult(w) for w in (1, 10, 19, 20)] == [0.82] * 4
-    assert mult(21) == 1.5 and mult(30) == 10.75
+    assert [mult(w) for w in (1, 10, 19, 20)] == [0.35] * 4
+    assert mult(21) == 0.225 and mult(27) == 0.836 and mult(28) == 7.773 and mult(30) == 12.04
     assert all(mult(w) < mult(w + 1) for w in range(21, 30))
-    assert all(math.isclose(mult(w + 1) / mult(w), 1.2446, abs_tol=5e-4) for w in range(21, 30))
+    assert all(math.isclose(mult(w + 1) / mult(w), 1.2446, abs_tol=2e-3) for w in range(21, 27))
+    assert all(math.isclose(mult(w + 1) / mult(w), 1.2446, abs_tol=2e-3) for w in range(28, 30))
     waves_json = json.loads((CLIENT_DATA / "waves.json").read_text(encoding="utf-8"))["enemy_damage"]
     exported = {int(k): v for k, v in waves_json["late"]["mult_table"].items()}
     assert exported == P.late_damage_mult_table == curves.WaveParams().late_damage_mult_table
     assert sorted(exported) == list(range(P.late_peak_wave + 1, P.main_quest_waves + 1))
-    assert waves_json["early"] == {"mult": 0.82, "until_wave": 20}
-    assert P.early_damage_mult == curves.WaveParams().early_damage_mult == 0.82
+    assert waves_json["early"] == {"mult": 0.35, "until_wave": 20}
+    assert P.early_damage_mult == curves.WaveParams().early_damage_mult == 0.35
     assert P.early_damage_until_wave == curves.WaveParams().early_damage_until_wave == 20
     assert curves.enemy_damage_mult(21, replace(P, late_damage_mult_table=None)) == 1.0   # 整张表拿掉 = 关闭
 
 
 def test_contact_damage_is_scaled_by_the_wave_table():
     """simulate_wave 的 damage_mult 乘在新刷出来的怪的接触伤害上（第 21 波普通怪 30 + 5×21 = 135）。
-    1 只怪、15 秒：10.4 秒贴上，之后每秒一下共 5 下；倍率 1.5 → 每下 202.5、合计 1012.5，不乘是 675。
+    1 只怪、15 秒：10.4 秒贴上，之后每秒一下共 5 下；倍率 0.225 → 每下 30.375、合计 151.875，不乘是 675。
     （残怪不带 damage_mult：它们的接触伤害在出生那一刻就已经乘过了。）"""
     def spawn(mult: float) -> ws.WaveOutcome:
         return ws.simulate_wave(1, 1.0e9, 0.0, 15.0, wave=21, dps=0.0, hit=0.0, attack_speed=1.0, projectiles=1,
@@ -612,13 +613,13 @@ def test_contact_damage_is_scaled_by_the_wave_table():
 
     plain, ramped = spawn(1.0), spawn(curves.enemy_damage_mult(21))
     assert plain.hero_hits == ramped.hero_hits == (5, 0, 0, 0)
-    assert plain.hero_damage == 675.0 and abs(ramped.hero_damage - 1012.5) < 1e-9
+    assert plain.hero_damage == 675.0 and abs(ramped.hero_damage - 151.875) < 1e-9
 
 
 def test_battle_outcome_applies_the_wave_damage_table(monkeypatch):
-    """run_sim 把这一波的倍率传进 simulate_wave：第 20 波 1.0、第 21 波 1.5、第 29 波 8.637、第 30 波 10.75。
-    实感：第 30 波 Boss 弹幕的单发 = (60 + 10×30) × 0.35 × 10.75 = 1354.5——1000 血、没有减伤的英雄一下就倒，
-    连秒怪的构筑都撑不到把 Boss 打死的那一拍（7.1 秒）；拿掉这张表是 126，掉一瓶药的事。"""
+    """run_sim 把这一波的倍率传进 simulate_wave：第 20 波 0.35、第 21 波 0.225、第 29 波 9.673、第 30 波 12.04。
+    实感：第 30 波 Boss 弹幕的单发 = (60 + 10×30) × 0.35 × 12.04 = 1517.04——1000 血、没有减伤的英雄一下就倒；
+    拿掉这张表是 126，掉一瓶药的事。"""
     seen: dict[int, float] = {}
     real = rs.simulate_wave
 
@@ -630,12 +631,12 @@ def test_battle_outcome_applies_the_wave_damage_table(monkeypatch):
     monkeypatch.setattr(rs, "simulate_wave", spy)
     for wave in (20, 21, 29, 30):
         rs._battle_outcome(_boss_killer(), wave, P, 1.0e9, econ=ECON, challenge_mode="none")
-    assert seen == {20: 0.82, 21: 1.5, 29: 8.637, 30: 10.75}
+    assert seen == {20: 0.35, 21: 0.225, 29: 9.673, 30: 12.04}
 
     o = rs._battle_outcome(_boss_killer(), 30, P, 1000.0, econ=ECON, final=True, challenge_mode="none")
     assert o["hero_dead"] and not o["boss_killed"] and o["hero_hits"]["barrage"] == 1
-    assert abs(o["hero_damage"] - 1354.5) < 1e-6
-    assert abs(o["hero_hp"] - (1000.0 + o["hero_heal"] - 1354.5)) < 1e-6   # 挨打前的那两拍节拍回复照记
+    assert abs(o["hero_damage"] - 1517.04) < 1e-6
+    assert abs(o["hero_hp"] - (1000.0 + o["hero_heal"] - 1517.04)) < 1e-6   # 挨打前的那两拍节拍回复照记
 
 
 def is_equal(a: float, b: float) -> bool:
@@ -805,9 +806,9 @@ def test_challenge_manual_trigger():
     assert leftover[0].hp == 100.0
     # 画像：会玩的 = smart，新手 = immediate
     assert SimpleStrategy().challenge_mode == "smart" and NoviceStrategy().challenge_mode == "immediate"
-    # 承压：同一个弱构筑的波，开波就按比不开多挨四枚金币弹（各 (40 + 5×4) × 0.8 × 0.82 = 39.36）；
-    # 贴身那一下两边一样（50 × 0.82 = 41）。开了挑战掉 198.44，节拍回血补回 48.8 → 850.36；
-    # 不开只挨最后那一下贴身（41）→ 959。这一波开了也打不完 → 会玩的不开，和不开的账一模一样
+    # 承压：同一个弱构筑的波，开波就按比不开多挨四枚金币弹（各 (40 + 5×4) × 0.8 × 0.35 = 16.8）；
+    # 贴身那一下两边一样（50 × 0.35 = 17.5）。开了挑战掉 84.7，节拍回血补回 48.8 → 964.1；
+    # 不开只挨最后那一下贴身（17.5）→ 982.5。这一波开了也打不完 → 会玩的不开，和不开的账一模一样
     pc = PlayerCombat()
     pc.offense.atk = 84.3
     imm = rs._battle_outcome(pc, 4, P, 1000.0, econ=ECON, challenge_mode="immediate")
@@ -816,8 +817,8 @@ def test_challenge_manual_trigger():
     assert imm["challenge_started"] and imm["challenge_killed"] == 1 and imm["challenge_success"]
     assert not off["challenge_started"]
     assert imm["hero_hits"]["coin"] == 4 and off["hero_hits"]["coin"] == 0
-    assert abs(imm["hero_damage"] - (off["hero_damage"] + 4 * 39.36)) < 1e-6
-    assert abs(imm["hero_hp"] - 850.36) < 1e-6 and off["hero_hp"] == 959.0
+    assert abs(imm["hero_damage"] - (off["hero_damage"] + 4 * 16.8)) < 1e-6
+    assert abs(imm["hero_hp"] - 964.1) < 1e-6 and off["hero_hp"] == 982.5
     assert smt["challenge_started"] and _sig_out(smt) == _sig_out(imm)
 
 

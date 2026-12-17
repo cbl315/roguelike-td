@@ -96,6 +96,16 @@ class RoguePools:
     def is_guaranteed_positive(self, level: int) -> bool:
         return level >= int(self.equipment["milestone_guarantee_positive_at"])
 
+    def equip_refinements(self) -> list[dict]:
+        """+24 后精炼选项（equipment.yaml 的 refinements；一次性、贵但超值）。"""
+        return list(self.equipment.get("refinements", []))
+
+    def equip_refinement(self, refinement_id: str) -> dict | None:
+        for r in self.equip_refinements():
+            if str(r.get("id", "")) == refinement_id:
+                return r
+        return None
+
     def draw_bond_offers(
         self,
         n: int = 3,
@@ -166,14 +176,14 @@ class RoguePools:
             if bset not in ("generic", "seed", ""):
                 weight = 4.0  # 体系羁绊 4 份（提高出现率）
             elif bset == "seed":
-                weight = 4.0  # 种子 4 份（2026-12-15：原 2，提高其他体系出现概率、鼓励多修）
+                weight = 6.0  # 种子 6 份（2026-12-15 原 2→4；2026-12-17 继续 4→6，其他体系出现更多）
             if legendary_mult > 0.0 and bond_map[bid].rarity in LEGENDARY_RARITIES:
                 weight *= 1.0 + legendary_mult
             weighted.append((bid, weight))
-        # prefer_ids 额外加权（当前境界需要的羁绊再 ×3 → 合计 ×4）
+        # prefer_ids 额外加权（当前境界需要的羁绊再 ×1 → 合计 ×2；2026-12-17 由 ×4 下调，配合种子权重 6 提高多修出现率）
         if prefer_ids:
             prefer_set = set(prefer_ids) & set(pool)
-            weighted = [(bid, w * 4.0 if bid in prefer_set else w) for bid, w in weighted]
+            weighted = [(bid, w * 2.0 if bid in prefer_set else w) for bid, w in weighted]
 
         picked: set[str] = set()
         # 实际可选项数 = min(n, 可选池去重后的大小)——与客户端一致

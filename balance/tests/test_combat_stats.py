@@ -39,9 +39,11 @@ def test_base_regen_matches_client_constant():
     src = (root / "client/src/core/combat_stats.gd").read_text(encoding="utf-8")
     assert f"const BASE_REGEN_PCT_PER_5S := {combat_stats.BASE_REGEN_PCT_PER_5S}" in src
     assert combat_stats.BASE_REGEN_PCT_PER_5S == 0.01 and PlayerCombat().survival.regen_per_5s == 0.01
-    assert not hasattr(Survival, "lifesteal_pct")
+    # 2026-12-17：+24 精炼「嗜血」重新引入 lifesteal_pct（有每秒上限），默认值必须是 0（没有精炼不回血）
+    assert PlayerCombat().survival.lifesteal_pct == 0.0
+    assert PlayerCombat().survival.dodge_chance == 0.0
     for rel in ("src/core/combat_stats.gd", "src/core/effect_resolver.gd", "src/systems/game_manager.gd"):
-        assert "lifesteal" not in (root / "client" / rel).read_text(encoding="utf-8"), rel
+        assert "lifesteal" in (root / "client" / rel).read_text(encoding="utf-8"), rel
 
 
 def test_damage_reduction_capped_at_75():

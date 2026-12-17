@@ -25,6 +25,7 @@ var _equip_affixes: Array = []   # Array[Dictionary]（equipment.json 的 affixe
 var _equip_upgrade: Dictionary = {}  # equipment.json 的 upgrade_curve
 var _equip_milestones: Array = []    # equipment.json 的 milestones（[5,10,15,20]）
 var _equip_guarantee_at: int = 20    # 保底正面的最低等级（equipment.json 顶层 milestone_guarantee_positive_at）
+var _equip_refinements: Array = []   # equipment.json 的 refinements（+24 后精炼；一次性）
 
 
 func _init(rng: RandomNumberGenerator = null) -> void:
@@ -45,6 +46,7 @@ func _load_data() -> void:
 	# 保底正面等级在 equipment.yaml 顶层（不在 upgrade_curve 内）。此前从 upgrade_curve 取不到而落到
 	# 默认值 9 → 实际运行时 +10/+15/+20 全部保底正面，诅咒只剩 +5 一个入口，与数据设计（仅 +20）不符。
 	_equip_guarantee_at = int(equip_d.get("milestone_guarantee_positive_at", 20))
+	_equip_refinements = equip_d.get("refinements", [])
 	for b in _bonds:
 		var bid: String = b.get("id", "")
 		_bond_to_set[bid] = b.get("set", "")
@@ -164,7 +166,7 @@ func draw_bond_offers(n: int = 3, prefer_ids: Array = [], owned_ids: Array = [],
 		w_ids.append(bid)
 		w_vals.append(_base_weight(bid, legendary_mult))
 		w_total += float(w_vals[w_vals.size() - 1])
-	# prefer_ids 额外加权（当前境界需要的羁绊再 ×3 → 合计 ×4）
+	# prefer_ids 额外加权（当前境界需要的羁绊再 ×1 → 合计 ×2；2026-12-17 下调配合种子权重 6）
 	if not prefer_ids.is_empty():
 		var prefer_legal: Array = []
 		for bid in prefer_ids:
@@ -172,8 +174,8 @@ func draw_bond_offers(n: int = 3, prefer_ids: Array = [], owned_ids: Array = [],
 				prefer_legal.append(bid)
 		for bid in prefer_legal:
 			var wi: int = w_ids.find(bid)
-			w_total += float(w_vals[wi]) * 3.0
-			w_vals[wi] = float(w_vals[wi]) * 4.0
+			w_total += float(w_vals[wi]) * 1.0
+			w_vals[wi] = float(w_vals[wi]) * 2.0
 
 	var picked: Dictionary = {}
 	# 实际可选项数 = min(请求数 n, 可选池去重后的大小)
@@ -216,7 +218,7 @@ func _base_weight(bid: String, legendary_mult: float) -> float:
 	if bond_set != "generic" and bond_set != "seed" and bond_set != "":
 		w = 4.0  # 体系羁绊 4 份
 	elif bond_set == "seed":
-		w = 4.0  # 种子 4 份（2026-12-15：原 2，提高其他体系出现概率、鼓励多修）
+		w = 6.0  # 种子 6 份（2026-12-17：4→6，提高其他体系出现概率）
 	if legendary_mult > 0.0:
 		var bd: Dictionary = _find_bond(bid)
 		if not bd.is_empty() and str(bd.get("rarity", "N")) in LEGENDARY_RARITIES:
@@ -252,6 +254,19 @@ func equip_level_reward(level: int) -> Dictionary:
 	if level < 1 or level > incomes.size():
 		return {}
 	return incomes[level - 1]
+
+## +24 后精炼选项（equipment.json 的 refinements）
+func equip_refinements() -> Array:
+	return _equip_refinements
+
+
+## 按 id 查精炼定义（找不到返回空字典）
+func equip_refinement(refinement_id: String) -> Dictionary:
+	for r in _equip_refinements:
+		if str(r.get("id", "")) == refinement_id:
+			return r
+	return {}
+
 
 ## 判断该级是否是里程碑（从 equipment.json 的 milestones 读，不再硬编码）
 func is_milestone_level(level: int) -> bool:
@@ -559,6 +574,9 @@ const _EFFECT_LABELS := {
 	"hp_regen_pct_per_5s": "每5秒回血 %s",
 	"heal_on_kill_pct": "击杀回血 %s",
 	"core_hp_loss_per_5s": "每5秒流失生命 %s",
+	"lifesteal_pct": "吸血 %s",
+	"lifesteal_cap_pct_per_sec": "每秒吸血上限 %s",
+	"dodge_chance": "闪避 %s",
 	"bond_pool_capacity_delta": "羁绊池容量 %s",
 	"legendary_draw_chance_mult": "传说卡出现率 %s",
 }
